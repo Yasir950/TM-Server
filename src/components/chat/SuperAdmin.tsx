@@ -7,6 +7,7 @@ import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { CompanyLogo } from "./Company";
 import { ChannelIcon, Icon } from "../icons";
+import { signOut } from "@/lib/push";
 
 // Rows of the platform_* RPCs in supabase/migrations/*_super_admin.sql
 type Stats = {
@@ -85,7 +86,12 @@ export default function SuperAdminView() {
   const peak = Math.max(1, ...days.map((d) => d.count));
 
   return (
-    <ViewShell icon="shield" title="Super admin" subtitle="Every company and user on the platform">
+    <ViewShell
+      icon="shield"
+      title="Super admin"
+      subtitle="Every company and user on the platform"
+      action={<button className={btnGhost} onClick={signOut}>Sign out</button>}
+    >
       {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(
