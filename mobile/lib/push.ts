@@ -56,7 +56,7 @@ export async function signOut() {
   await supabase.auth.signOut();
 }
 
-// Push links look like /app?c=<channel>&m=<message>[&t=<thread>]; returns the screen to open
+// Push links look like /?c=<channel>&m=<message>[&t=<thread>]; returns the screen to open
 export function routeFor(url?: string): string | null {
   const q = new URLSearchParams((url ?? "").split("?")[1] ?? "");
   const task = q.get("task");

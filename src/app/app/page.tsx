@@ -9,8 +9,8 @@ import { ChatProvider } from "@/components/chat/store";
 import Chat from "@/components/chat/Chat";
 import { getDomainSection, getDomainUrls } from "@/lib/domains";
 
-// The app lives at /app; the public site is at / (app/(site)/page.tsx).
-// Signed-out visitors who just typed /app in a browser get the public site.
+// The app's production URL is the app-domain root, rewritten internally to /app; locally it stays at /app.
+// Signed-out visitors who just typed /app on an unconfigured/local host get the public site.
 // Anything with a query or hash (sign-in/sign-up buttons, invites, message links, email callbacks),
 // the desktop app and the installed home-screen app go straight to sign-in.
 const showPublicSite = (hasQuery: boolean) => {
@@ -19,7 +19,7 @@ const showPublicSite = (hasQuery: boolean) => {
 };
 
 // Cache Components keeps this page alive (hidden) after it sends a signed-out visitor to the site, so the query
-// has to come from useSearchParams: coming back via a Sign in button (/app?signin) then re-renders with the new
+// has to come from useSearchParams: coming back via a Sign in button (/?signin) then re-renders with the new
 // query instead of replaying the old "no query, back to the site" redirect.
 export default function Page() {
   return (

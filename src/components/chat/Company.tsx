@@ -9,10 +9,10 @@ import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { Icon } from "../icons";
 import { CALL } from "@/lib/brand";
-import { domainHref } from "@/lib/domains";
+import { appHref, appPath } from "@/lib/domains";
 
 const INVITE_KEY = "tm-invite";
-export const inviteUrl = (token: string) => domainHref("app", `/app?invite=${encodeURIComponent(token)}`);
+export const inviteUrl = (token: string) => appHref(`/?invite=${encodeURIComponent(token)}`);
 const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
 const roleTag: Record<Role, string> = {
   owner: "bg-tm-blue text-white",
@@ -222,7 +222,7 @@ export function InviteFromUrl() {
   }, [token]);
 
   if (!token || !info) return null;
-  const close = () => (clearInvite(), setToken(null), window.history.replaceState(null, "", "/app"));
+  const close = () => (clearInvite(), setToken(null), window.history.replaceState(null, "", appPath("/")));
   return (
     <Modal title="Company invitation" onClose={close}>
       <div className="space-y-4">
@@ -662,7 +662,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
     let emailMsg = "";
     if (emailChanged) {
-      const { error } = await supabase.auth.updateUser({ email: nextEmail }, { emailRedirectTo: `${window.location.origin}/app` });
+      const { error } = await supabase.auth.updateUser({ email: nextEmail }, { emailRedirectTo: appHref("/") });
       if (!error) {
         setAuthEmail({ current, pending: nextEmail });
         emailMsg = ` Check ${current || "your old inbox"} and ${nextEmail} to confirm the new email address.`;

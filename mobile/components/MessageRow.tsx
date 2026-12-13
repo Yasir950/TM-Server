@@ -3,10 +3,9 @@ import { Alert, Image, Linking, Modal, Pressable, StyleSheet, Text, TextInput, V
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { supabase, displayName, type Attachment, type Message, type Reaction } from "@/lib/supabase";
+import { supabase, displayName, type Attachment, type Message, type Reaction, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { toggleSaved, useSavedIds } from "@/lib/saved";
-import { WEB_URL } from "@/lib/supabase";
 import { timeOf } from "@/lib/format";
 import Body from "./Body";
 import BlockKit, { Unfurl, type Block } from "./BlockKit";
@@ -49,7 +48,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
     const { error } = await supabase.rpc("toggle_pin", { p_id: msg.id });
     if (error) Alert.alert(`Couldn't ${msg.pinned_at ? "unpin" : "pin"}`, error.message);
   };
-  const link = () => Clipboard.setStringAsync(`${WEB_URL}/app?c=${msg.channel_id}&m=${msg.parent_id && !msg.also_in_channel ? msg.parent_id : msg.id}`);
+  const link = () => Clipboard.setStringAsync(webAppUrl(`?c=${msg.channel_id}&m=${msg.parent_id && !msg.also_in_channel ? msg.parent_id : msg.id}`));
 
   const groups = reactions.reduce<Record<string, string[]>>((g, r) => ({ ...g, [r.emoji]: [...(g[r.emoji] ?? []), r.user_id] }), {});
 

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
 import { Icon, type IconName } from "@/components/icons";
-import { domainHref } from "@/lib/domains";
+import { appHref } from "@/lib/domains";
 
 // Public website chrome (app/(site)): server components only, so the marketing pages ship no app code
 
 // Sign-in and sign-up live in the app at "/"; these params open the form instead of bouncing back here
-export const SIGN_IN = domainHref("app", "/app?signin");
-export const SIGN_UP = domainHref("app", "/app?signup");
+export const SIGN_IN = appHref("/?signin");
+export const SIGN_UP = appHref("/?signup");
 
 export const NAVY = "#0f2d4d";
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
-import { supabase, WEB_URL } from "@/lib/supabase";
+import { supabase, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { pickAndUploadImage } from "@/lib/upload";
 import { Avatar, Button, C, Label, field } from "@/components/ui";
@@ -61,7 +61,7 @@ export default function Profile() {
     }
     let extra = "";
     if (emailChanged) {
-      const { error } = await supabase.auth.updateUser({ email: nextEmail }, { emailRedirectTo: `${WEB_URL}/app` });
+      const { error } = await supabase.auth.updateUser({ email: nextEmail }, { emailRedirectTo: webAppUrl() });
       if (!error) {
         setAuthEmail({ current: authEmail.current, pending: nextEmail });
         extra = ` Check ${authEmail.current || "your old inbox"} and ${nextEmail} to confirm the new email address.`;

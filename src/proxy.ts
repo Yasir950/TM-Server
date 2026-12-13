@@ -25,6 +25,14 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  if (url.pathname === "/app" || url.pathname === "/app/") {
+    const origin = urls[section];
+    if (origin) {
+      url.pathname = "/";
+      return NextResponse.redirect(new URL(`${url.pathname}${url.search}`, origin));
+    }
+  }
+
   const publicPath = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
   if (publicPaths.has(publicPath) && urls.site) {
     return NextResponse.redirect(new URL(`${url.pathname}${url.search}`, urls.site));

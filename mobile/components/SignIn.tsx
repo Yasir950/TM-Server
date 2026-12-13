@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { supabase, WEB_URL } from "@/lib/supabase";
+import { supabase, webAppUrl } from "@/lib/supabase";
 import { Button, C } from "./ui";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -17,7 +17,7 @@ export default function SignIn() {
   async function submit() {
     setMsg(null);
     setBusy(true);
-    const redirectTo = `${WEB_URL}/app`;
+    const redirectTo = webAppUrl();
     const res =
       mode === "forgot"
         ? await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo })

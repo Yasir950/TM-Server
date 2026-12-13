@@ -8,8 +8,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
-// The app lives at /app; the rest of the origin is the public site
-const APP = "/app";
+// Production app domains serve the app at /; local development keeps /app.
+const APP = self.location.protocol === "https:" ? "/" : "/app";
 const appWindows = async () =>
   (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((w) => new URL(w.url).pathname.startsWith(APP));
 // Push payloads from older servers link to /?…
@@ -91,7 +91,7 @@ self.addEventListener("notificationclick", (event) => {
   if (event.action === "decline") return;
   // A call answered after it stopped ringing just opens the conversation
   const target = toApp(n.data?.url);
-  const url = n.data?.expires && Date.now() > n.data.expires ? target.replace(/^\/app\?ring=([^&]+).*/, `${APP}?c=$1`) : target;
+  const url = n.data?.expires && Date.now() > n.data.expires ? target.replace(/^\/(?:app)?\?ring=([^&]+).*/, `${APP}?c=$1`) : target;
   event.waitUntil(
     (async () => {
       const [win] = await appWindows();

@@ -7,8 +7,9 @@ if (!value) {
 }
 
 const url = new URL(value);
-if ((url.protocol !== "https:" && url.hostname !== "localhost") || url.pathname !== "/app" || url.search || url.hash) {
-  throw new Error("WORKCHIME_URL must be an HTTPS app URL ending in /app (localhost is allowed for development).");
+const local = url.hostname === "localhost";
+if ((url.protocol !== "https:" && !local) || (local ? url.pathname !== "/app" : url.pathname !== "/") || url.search || url.hash) {
+  throw new Error("WORKCHIME_URL must be an HTTPS app origin; localhost may use /app for development.");
 }
 
 await writeFile(resolve("runtime-config.json"), `${JSON.stringify({ appUrl: url.toString() }, null, 2)}\n`);

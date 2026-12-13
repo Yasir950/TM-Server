@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, WEB_URL, type Project, type Task, type TaskActivity, type TaskComment, type TaskStatus } from "@/lib/supabase";
+import { supabase, displayName, webAppUrl, type Project, type Task, type TaskActivity, type TaskComment, type TaskStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { PRIORITIES, STATUSES, TYPES, canManage, dateValue, dueLabel, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
 import Choice from "@/components/Choice";
@@ -111,7 +111,7 @@ export default function TaskScreen() {
         options={{
           title: key,
           headerRight: () => (
-            <Pressable onPress={() => Clipboard.setStringAsync(`${WEB_URL}/app?task=${task.id}`)} hitSlop={10}>
+            <Pressable onPress={() => Clipboard.setStringAsync(webAppUrl(`?task=${task.id}`))} hitSlop={10}>
               <Text style={{ color: "#fff" }}>Copy link</Text>
             </Pressable>
           ),

@@ -6,6 +6,7 @@ import { supabase, displayName, inDnd, meetingEnd, meetingLive, mentionsMe, type
 import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
+import { appPath } from "@/lib/domains";
 import { AppSkeleton } from "../ui";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
@@ -431,7 +432,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     reload().then(() => {
       // A link wins over the last opened conversation
       const params = new URLSearchParams(location.search);
-      if (params.has("c") || params.has("ring") || params.has("task")) history.replaceState(null, "", "/app");
+      if (params.has("c") || params.has("ring") || params.has("task")) history.replaceState(null, "", appPath("/"));
       if (!openLink(params)) setActiveId((cur) => cur ?? localStorage.getItem("tm:active"));
     });
   }, [reload, openLink]);

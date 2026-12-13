@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { ScrollView, Share, Text, TextInput, View } from "react-native";
-import { supabase, isAdmin, WEB_URL, type Role } from "@/lib/supabase";
+import { supabase, isAdmin, webAppUrl, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import Choice from "@/components/Choice";
 import { Button, C, Label, field } from "@/components/ui";
 
-const inviteUrl = (token: string) => `${WEB_URL}/app?invite=${token}`;
+const inviteUrl = (token: string) => webAppUrl(`?invite=${encodeURIComponent(token)}`);
 
 // Port of InviteModal: one single-use join link per email address, shared from the phone
 export default function Invite() {

@@ -18,6 +18,8 @@ if ((webUrl.protocol !== "https:" && webUrl.protocol !== "http:") || webUrl.path
   throw new Error("EXPO_PUBLIC_WEB_URL must be an HTTP(S) origin without a path, query, or fragment.");
 }
 export const WEB_URL = webUrl.origin;
+const localWebAppPath = webUrl.protocol === "http:" ? "/app" : "";
+export const webAppUrl = (query = "") => `${WEB_URL}${localWebAppPath || "/"}${query}`;
 
 // Mirrors src/lib/supabase.ts (the fields the mobile app uses)
 export type Profile = {

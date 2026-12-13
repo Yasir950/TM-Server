@@ -7,7 +7,7 @@ import { signOut } from "@/lib/push";
 import { Logo, btn, input } from "./ui";
 import { Icon } from "./icons";
 import { APP_NAME } from "@/lib/brand";
-import { domainHref } from "@/lib/domains";
+import { appHref, domainHref } from "@/lib/domains";
 
 type Mode = "signin" | "signup" | "forgot" | "reset";
 
@@ -92,7 +92,7 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
     if (mode === "reset" && password !== confirm) return setMsg({ error: true, text: "Passwords don't match." });
     setBusy(true);
     if (mode === "forgot") {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo ?? domainHref("app", "/app") });
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo ?? appHref("/") });
       setBusy(false);
       if (error) setMsg({ error: true, text: error.message });
       else setMsg({ text: "If an account exists for that email, a reset link is on its way. Check your inbox." });
@@ -108,7 +108,7 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
     const { data, error } =
       mode === "signin"
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? domainHref("app", "/app") } });
+        : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? appHref("/") } });
     setBusy(false);
     if (error) setMsg({ error: true, text: error.message });
     else if (mode === "signup" && !data.session) setMsg({ text: "Check your email to confirm your account." });

@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import Auth from "@/components/Auth";
 import { Logo, btn, btnGhost } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
+import { appHref } from "@/lib/domains";
 
 // Browser half of desktop sign-in: desktop/main.js opens this page with ?state=…. Once the user is signed in
 // here, it hands the desktop app a one-time token through a workchime://auth link.
@@ -46,7 +47,7 @@ export default function DesktopAuth() {
     return (
       <Shell title={`Sign in to the ${APP_NAME} desktop app`}>
         <p className="text-sm text-zinc-500">Open the desktop app and click “Sign in with your browser” to start.</p>
-        <Link href="/app" className={`${btn} mt-6 inline-block`}>Go to {APP_NAME}</Link>
+        <Link href={appHref("/")} className={`${btn} mt-6 inline-block`}>Go to {APP_NAME}</Link>
       </Shell>
     );
   // Email confirmation and password reset links come back to this page, keeping the desktop sign-in going

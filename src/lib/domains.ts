@@ -51,6 +51,18 @@ export function domainHref(section: DomainSection, path: string): string {
   return origin ? new URL(path, origin).toString() : path;
 }
 
+// Production apps use the app-domain root; local development keeps the existing /app route.
+export function appPath(path: string): string {
+  const url = new URL(path, "https://workchime.invalid");
+  const prefix = getOrigin("app") ? "" : "/app";
+  const pathname = `${prefix}${url.pathname === "/" ? "" : url.pathname}` || "/";
+  return `${pathname}${url.search}${url.hash}`;
+}
+
+export function appHref(path: string): string {
+  return domainHref("app", appPath(path));
+}
+
 export function getAuthCookieDomain(): string | null {
   const domain = process.env.NEXT_PUBLIC_AUTH_COOKIE_DOMAIN;
   if (!domain) return null;

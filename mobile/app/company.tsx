@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Image, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, isAdmin, WEB_URL, type Company, type Role } from "@/lib/supabase";
+import { supabase, displayName, isAdmin, webAppUrl, type Company, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { pickAndUploadImage } from "@/lib/upload";
 import Choice from "@/components/Choice";
@@ -11,7 +11,7 @@ import { Avatar, Button, C, GhostButton, Label, Segmented, field } from "@/compo
 type Invite = { id: string; email: string | null; role: Role; token: string; uses: number; max_uses: number | null; expires_at: string };
 type Request = { user_id: string; full_name: string; username: string; email: string; created_at: string };
 const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
-const inviteUrl = (token: string) => `${WEB_URL}/app?invite=${token}`;
+const inviteUrl = (token: string) => webAppUrl(`?invite=${encodeURIComponent(token)}`);
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString([], { dateStyle: "medium" });
 
 // Port of MembersView + CompanyView (src/components/chat/Company.tsx)

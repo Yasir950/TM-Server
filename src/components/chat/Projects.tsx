@@ -18,7 +18,7 @@ import { Avatar, askText, CardSkeleton, Modal, Tabs, btn, btnGhost, input } from
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
-import { domainHref } from "@/lib/domains";
+import { appHref } from "@/lib/domains";
 
 // Jira-style projects and tasks; tables and rules in supabase/migrations/*_projects_tasks.sql
 
@@ -1060,7 +1060,7 @@ export function TaskDialog() {
     else close();
   };
   const copyLink = () => {
-    navigator.clipboard.writeText(domainHref("app", `/app?task=${task.id}`));
+    navigator.clipboard.writeText(appHref(`/?task=${task.id}`));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };

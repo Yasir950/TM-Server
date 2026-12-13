@@ -29,6 +29,8 @@ The Next.js deployment serves three configured origins: `NEXT_PUBLIC_SITE_URL` f
 `NEXT_PUBLIC_APP_URL` for user authentication and workspace features, and `NEXT_PUBLIC_ADMIN_URL` for
 the super-admin console. Requests to `/` on the app and admin origins are internally routed to the
 existing `/app` page. Public paths requested on the app/admin origins are redirected to the site origin.
+Production links and callbacks use the app-domain root; `/app` is retained as an internal route and
+local-development path, and legacy `/app` requests on configured app domains redirect to `/`.
 Super-admin status is checked through the existing `is_super_admin()` database function; platform RPCs
 remain protected by their database authorization checks.
 
@@ -49,18 +51,43 @@ hosting provider (they are not present in this repository):
 
 Add all three hostnames to that provider and enable TLS certificates for each. Ensure the reverse proxy
 preserves the request host so Next.js can select the right section.
-Set the GitHub Actions repository variable `WORKCHIME_URL` to `https://app.workchime.app/app` for
+Set the GitHub Actions repository variable `WORKCHIME_URL` to `https://app.workchime.app` for
 desktop releases. Packaging writes this setting into the installer; the desktop development default
 remains `http://localhost:3000/app`.
 For mobile production builds, set `EXPO_PUBLIC_WEB_URL=https://app.workchime.app` in the EAS build
 environment; local device testing should use a reachable development-server origin.
 
 In Supabase Authentication, set the Site URL to `https://app.workchime.app` and allow redirects to
-`https://app.workchime.app/app`, `https://admin.workchime.app/app`, and
+`https://app.workchime.app/`, `https://admin.workchime.app/`, and
 `https://app.workchime.app/desktop-auth`. OAuth provider callback URLs, if OAuth is enabled later, remain
 the Supabase project's `/auth/v1/callback` URL; configure each provider with its own credentials and that
 callback. Email confirmation and password reset redirects use the app origin, then route super admins to
 the admin origin after the session is established.
+
+### Authentication email branding
+
+The local Supabase config uses the branded confirmation and password-recovery templates in
+`supabase/templates/confirmation.html` and `supabase/templates/recovery.html`. The logo is loaded from
+`{{ .SiteURL }}/logo.png`, so keep the Supabase Site URL set to the public app origin.
+
+For the hosted project, add these designs in Supabase Dashboard → Authentication → Emails → Templates
+(Confirm signup and Reset Password); the local templates are not automatically synced to the hosted project.
+To send hosted confirmation and recovery emails through Resend, verify `workchime.app` in Resend and set
+these values under Supabase Dashboard → Authentication → SMTP Settings:
+
+| Setting | Value |
+| --- | --- |
+| Host | `smtp.resend.com` |
+| Port | `465` |
+| Username | `resend` |
+| Password | A Resend API key |
+| Sender name | `Workchime` |
+| Sender email | `info@workchime.app` |
+
+Publish the SPF/DKIM DNS records Resend provides for the verified domain. Store the API key directly in
+Supabase's SMTP settings; `RESEND_API_KEY` in Vercel is for Workchime's own email routes and is not
+automatically shared with Supabase Auth. Do not commit credentials to the repository. Enable email
+confirmation in hosted Auth settings if signups should require confirmation.
 
 ## Push notifications (app closed)
 
