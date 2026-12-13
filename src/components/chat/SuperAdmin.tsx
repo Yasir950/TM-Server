@@ -68,7 +68,7 @@ type UserRow = {
 const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "–");
 const num = (n: number | undefined) => (n ?? 0).toLocaleString();
 
-export default function SuperAdminView() {
+export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: () => void }) {
   const [tab, setTab] = useState<"companies" | "users" | "requests">("companies");
   const [stats, setStats] = useState<Stats | null>(null);
   const [notice, setNotice] = useState("");
@@ -134,12 +134,12 @@ export default function SuperAdminView() {
       <div className="pt-2">
         <Tabs tabs={[["companies", "Companies"], ["users", "Users"], ["requests", "Requests"]]} value={tab} onChange={setTab} />
       </div>
-      {tab === "companies" ? <Companies notify={setNotice} /> : tab === "users" ? <Users notify={setNotice} /> : <Requests notify={setNotice} />}
+      {tab === "companies" ? <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} /> : tab === "users" ? <Users notify={setNotice} /> : <Requests notify={setNotice} />}
     </ViewShell>
   );
 }
 
-function Companies({ notify }: { notify: (s: string) => void }) {
+function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; onOpenWorkspace?: () => void }) {
   const { company, switchCompany, setActive, reload } = useChat();
   const [rows, setRows] = useState<CompanyRow[] | null>(null);
   const [q, setQ] = useState("");
@@ -162,8 +162,9 @@ function Companies({ notify }: { notify: (s: string) => void }) {
 
   // Enters the company as its owner, optionally straight into one of its conversations
   const enter = async (companyId: string, channelId?: string) => {
-    if (companyId !== company?.id) await switchCompany(companyId);
-    if (channelId) setActive(channelId);
+    if (companyId !== company?.id && !(await switchCompany(companyId))) return;
+    setActive(channelId ?? null);
+    onOpenWorkspace?.();
   };
 
   const remove = async (c: CompanyRow) => {

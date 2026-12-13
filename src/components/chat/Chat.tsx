@@ -25,6 +25,7 @@ export default function Chat() {
   const { activeId, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, showChannelDetails, taskId } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
+  const [adminWorkspace, setAdminWorkspace] = useState(false);
   const isAdminHost = getDomainSection(window.location.host) === "admin";
 
   useEffect(() => {
@@ -40,11 +41,11 @@ export default function Chat() {
 
   if (isAdminHost && !superAdmin)
     return <div className="flex h-full items-center justify-center bg-white p-6 text-center text-sm text-red-600">Super-admin access is required for this domain.</div>;
-  // The admin host always opens the platform overview; operators without a company do the same from the app host.
-  if (superAdmin && (isAdminHost || !company))
+  // The admin host opens the platform overview until a super admin explicitly opens a company.
+  if (superAdmin && (!company || (isAdminHost && !adminWorkspace)))
     return (
       <div className="flex h-full flex-col bg-white pt-[env(safe-area-inset-top)]">
-        <SuperAdminView />
+        <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} />
         <InviteFromUrl />
       </div>
     );
@@ -82,7 +83,7 @@ export default function Chat() {
               pane ? "hidden lg:flex" : open ? "flex" : "hidden md:flex"
             }`}
           >
-            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "platform" && superAdmin ? <SuperAdminView /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
+            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "platform" && superAdmin ? <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
           </main>
           {pane}
         </div>

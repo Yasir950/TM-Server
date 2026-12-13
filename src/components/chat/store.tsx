@@ -31,7 +31,7 @@ type ChatState = {
   members: Record<string, Member>;
   // Platform operator: sees every company and is owner of each (supabase/migrations/*_super_admin.sql)
   superAdmin: boolean;
-  switchCompany: (id: string) => Promise<void>;
+  switchCompany: (id: string) => Promise<boolean>;
   // The docked right pane shows one of: a thread, a member's profile, or a channel's details
   // User whose profile is open
   memberCard: string | null;
@@ -300,7 +300,10 @@ export function ChatProvider({ session, children }: { session: Session; children
   const switchCompany = useCallback(
     async (id: string) => {
       const { error } = await supabase.rpc("switch_company", { p_company: id });
-      if (error) return alert(error.message);
+      if (error) {
+        alert(error.message);
+        return false;
+      }
       setActiveId(null);
       setThread(null);
       setMemberCard(null);
@@ -309,6 +312,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       setProjectId(null);
       setTaskId(null);
       await reload();
+      return true;
     },
     [reload],
   );
