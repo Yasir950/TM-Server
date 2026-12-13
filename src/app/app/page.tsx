@@ -69,7 +69,10 @@ function Home() {
       const shouldMove = (isSuperAdmin && section === "app") || (!isSuperAdmin && section === "admin");
       if (shouldMove && destination) {
         const current = new URL(window.location.href);
-        window.location.replace(`${destination}${current.pathname}${current.search}${current.hash}`);
+        const target = new URL(destination);
+        target.search = current.search;
+        target.hash = current.hash;
+        window.location.replace(target.toString());
         return;
       }
       if (shouldMove && !destination) {
