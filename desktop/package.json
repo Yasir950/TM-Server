@@ -9,10 +9,11 @@
   "scripts": {
     "start": "npm run icon && electron .",
     "icon": "node make-icon.mjs",
-    "dist:win": "npm run icon && electron-builder --win",
-    "dist:mac": "npm run icon && electron-builder --mac",
-    "release:win": "npm run icon && electron-builder --win --publish always",
-    "release:mac": "npm run icon && electron-builder --mac --publish always"
+    "configure-url": "node configure-url.mjs",
+    "dist:win": "npm run configure-url && npm run icon && electron-builder --win",
+    "dist:mac": "npm run configure-url && npm run icon && electron-builder --mac",
+    "release:win": "npm run configure-url && npm run icon && electron-builder --win --publish always",
+    "release:mac": "npm run configure-url && npm run icon && electron-builder --mac --publish always"
   },
   "devDependencies": {
     "electron": "^38.0.0",
@@ -36,6 +37,7 @@
     },
     "files": [
       "main.js",
+      "runtime-config.json",
       "preload.js",
       "picker.html",
       "picker-preload.js",

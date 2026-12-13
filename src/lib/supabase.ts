@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { getAuthCookieDomain } from "@/lib/domains";
 
 // Read before the client consumes and clears the URL hash: true when the page was opened from a password reset email
 export const openedFromRecoveryLink = typeof window !== "undefined" && /[#&]type=recovery\b/.test(window.location.hash);
@@ -11,10 +12,58 @@ if (typeof window !== "undefined") {
   } catch {}
 }
 
-export const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-);
+function createCrossSubdomainStorage() {
+  const domain = getAuthCookieDomain();
+  if (!domain || typeof document === "undefined") return undefined;
+
+  const cookiePrefix = "workchime-auth";
+  const cookieOptions = `; Domain=${domain}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+  const getCookie = (name: string) => {
+    const entry = document.cookie.split("; ").find((cookie) => cookie.startsWith(`${name}=`));
+    return entry ? entry.slice(name.length + 1) : null;
+  };
+  const setCookie = (name: string, value: string) => {
+    document.cookie = `${name}=${value}${cookieOptions}`;
+  };
+  const removeCookie = (name: string) => {
+    document.cookie = `${name}=; Domain=${domain}; Path=/; Max-Age=0; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+  };
+
+  return {
+    getItem(key: string) {
+      const prefix = `${cookiePrefix}-${key.replace(/[^a-z\d-]/gi, "-")}`;
+      const count = Number(getCookie(`${prefix}-count`) ?? 0);
+      if (!Number.isInteger(count) || count < 1 || count > 20) return null;
+      const chunks = Array.from({ length: count }, (_, index) => getCookie(`${prefix}-${index}`));
+      if (chunks.some((chunk) => chunk === null)) return null;
+      return decodeURIComponent(chunks.join(""));
+    },
+    setItem(key: string, value: string) {
+      const prefix = `${cookiePrefix}-${key.replace(/[^a-z\d-]/gi, "-")}`;
+      const chunks = encodeURIComponent(value).match(/.{1,3000}/g) ?? [""];
+      if (chunks.length > 20) throw new Error("The Supabase session is too large for shared subdomain storage.");
+      const previousCount = Number(getCookie(`${prefix}-count`) ?? 0);
+      chunks.forEach((chunk, index) => setCookie(`${prefix}-${index}`, chunk));
+      if (Number.isInteger(previousCount) && previousCount >= 0 && previousCount <= 20) {
+        for (let index = chunks.length; index < previousCount; index++) removeCookie(`${prefix}-${index}`);
+      }
+      setCookie(`${prefix}-count`, String(chunks.length));
+    },
+    removeItem(key: string) {
+      const prefix = `${cookiePrefix}-${key.replace(/[^a-z\d-]/gi, "-")}`;
+      const count = Number(getCookie(`${prefix}-count`) ?? 0);
+      if (Number.isInteger(count) && count > 0 && count <= 20) {
+        for (let index = 0; index < count; index++) removeCookie(`${prefix}-${index}`);
+      }
+      removeCookie(`${prefix}-count`);
+    },
+  };
+}
+
+const crossSubdomainStorage = createCrossSubdomainStorage();
+export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+  auth: crossSubdomainStorage ? { storage: crossSubdomainStorage } : undefined,
+});
 
 export type Profile = {
   id: string;

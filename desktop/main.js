@@ -6,7 +6,9 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const APP_URL = process.env.WORKCHIME_URL || "https://workchime.vercel.app/app";
+const runtimeConfigPath = path.join(__dirname, "runtime-config.json");
+const configuredAppUrl = fs.existsSync(runtimeConfigPath) ? require(runtimeConfigPath).appUrl : null;
+const APP_URL = configuredAppUrl || process.env.WORKCHIME_URL || "http://localhost:3000/app";
 const ORIGIN = new URL(APP_URL).origin;
 // Sign-in links from the website: workchime://auth?state=…&token_hash=…
 const PROTOCOL = "workchime";

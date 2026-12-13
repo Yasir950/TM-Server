@@ -44,3 +44,4 @@ next-env.d.ts
 
 # Desktop installers for local testing (production uses GitHub releases)
 /public/download/
+/desktop/runtime-config.json

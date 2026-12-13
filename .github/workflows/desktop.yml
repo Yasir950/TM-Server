@@ -62,6 +62,7 @@ jobs:
           npm run ${{ matrix.cmd }} -- --publish never
         shell: bash
         env:
+          WORKCHIME_URL: ${{ vars.WORKCHIME_URL }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}

@@ -1,4 +1,5 @@
 import { APP_NAME } from "./brand";
+import { domainHref } from "./domains";
 
 // What the public pricing page shows. The limits the app enforces live in public.plans
 // (supabase/migrations/*_plans.sql); keep these numbers the same as that table.
@@ -24,7 +25,7 @@ export const tiers: Tier[] = [
     per: "forever",
     blurb: "For small teams trying out a better way to work together.",
     cta: "Get started",
-    href: "/app?signup",
+    href: domainHref("app", "/app?signup"),
     highlights: [
       "Up to 10 members",
       "90 days of message history",
@@ -41,7 +42,7 @@ export const tiers: Tier[] = [
     per: "per company / month",
     blurb: "For growing teams that need unlimited history, bigger calls and admin controls.",
     cta: "Start on Pro",
-    href: "/app?signup",
+    href: domainHref("app", "/app?signup"),
     highlights: [
       "Up to 250 members",
       "Unlimited message history",

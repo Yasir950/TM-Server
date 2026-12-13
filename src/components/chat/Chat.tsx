@@ -19,11 +19,13 @@ import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projec
 import { ChannelIcon, Icon, type IconName } from "../icons";
 import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_MAC_URL, DESKTOP_RELEASE, DESKTOP_WIN_URL, RAIL } from "@/lib/brand";
 import { enablePush, signOut } from "@/lib/push";
+import { getDomainSection } from "@/lib/domains";
 
 export default function Chat() {
   const { activeId, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, showChannelDetails, taskId } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
+  const isAdminHost = getDomainSection(window.location.host) === "admin";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -36,8 +38,10 @@ export default function Chat() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // A super admin outside every company lands on the platform overview and opens companies from there
-  if (!company && superAdmin)
+  if (isAdminHost && !superAdmin)
+    return <div className="flex h-full items-center justify-center bg-white p-6 text-center text-sm text-red-600">Super-admin access is required for this domain.</div>;
+  // The admin host always opens the platform overview; operators without a company do the same from the app host.
+  if (superAdmin && (isAdminHost || !company))
     return (
       <div className="flex h-full flex-col bg-white pt-[env(safe-area-inset-top)]">
         <SuperAdminView />
@@ -78,7 +82,7 @@ export default function Chat() {
               pane ? "hidden lg:flex" : open ? "flex" : "hidden md:flex"
             }`}
           >
-            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "platform" ? <SuperAdminView /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
+            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "platform" && superAdmin ? <SuperAdminView /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
           </main>
           {pane}
         </div>

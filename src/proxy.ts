@@ -1,0 +1,43 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { getDomainSection, getDomainUrls } from "@/lib/domains";
+
+const publicPaths = new Set(["/features", "/pricing", "/contact", "/download", "/privacy", "/delete-account"]);
+const appPaths = new Set(["/app", "/desktop-auth", "/call", "/manifest.webmanifest", "/sw.js"]);
+
+export function proxy(request: NextRequest) {
+  const section = getDomainSection(request.headers.get("host") ?? request.nextUrl.host);
+  if (!section) return NextResponse.next();
+
+  const urls = getDomainUrls();
+  const url = request.nextUrl.clone();
+
+  if (section === "site") {
+    const isAppPath = [...appPaths].some((path) => url.pathname === path || url.pathname.startsWith(`${path}/`));
+    if (isAppPath && urls.app) {
+      if (url.pathname === "/app" || url.pathname === "/app/") url.pathname = "/";
+      return NextResponse.redirect(new URL(`${url.pathname}${url.search}`, urls.app));
+    }
+
+    if (url.pathname === "/" && url.search && urls.app) {
+      return NextResponse.redirect(new URL(`/${url.search}`, urls.app));
+    }
+    return NextResponse.next();
+  }
+
+  const publicPath = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+  if (publicPaths.has(publicPath) && urls.site) {
+    return NextResponse.redirect(new URL(`${url.pathname}${url.search}`, urls.site));
+  }
+
+  if (url.pathname === "/") {
+    url.pathname = "/app";
+    return NextResponse.rewrite(url);
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+};

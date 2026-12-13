@@ -37,6 +37,10 @@ npm install
 npx expo install --fix        # aligns every native package with the installed Expo SDK
 ```
 
+Set `EXPO_PUBLIC_WEB_URL` to `https://app.workchime.app` for production builds. For local device testing,
+use a reachable development-server origin (for example, `http://<LAN-IP>:3000`). Configure the same value
+in the EAS build environment for cloud builds; mobile API and auth links use this host.
+
 Calls (react-native-webrtc) and push need a **development build**; Expo Go can't load them:
 
 ```

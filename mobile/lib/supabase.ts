@@ -10,7 +10,14 @@ export const supabase = createClient(process.env.EXPO_PUBLIC_SUPABASE_URL!, proc
 // Tokens only refresh while the app is in the foreground
 AppState.addEventListener("change", (s) => (s === "active" ? supabase.auth.startAutoRefresh() : supabase.auth.stopAutoRefresh()));
 
-export const WEB_URL = process.env.EXPO_PUBLIC_WEB_URL ?? "https://workchime.vercel.app";
+const configuredWebUrl = process.env.EXPO_PUBLIC_WEB_URL;
+if (!configuredWebUrl) throw new Error("Set EXPO_PUBLIC_WEB_URL to the Workchime app origin.");
+
+const webUrl = new URL(configuredWebUrl);
+if ((webUrl.protocol !== "https:" && webUrl.protocol !== "http:") || webUrl.pathname !== "/" || webUrl.search || webUrl.hash) {
+  throw new Error("EXPO_PUBLIC_WEB_URL must be an HTTP(S) origin without a path, query, or fragment.");
+}
+export const WEB_URL = webUrl.origin;
 
 // Mirrors src/lib/supabase.ts (the fields the mobile app uses)
 export type Profile = {

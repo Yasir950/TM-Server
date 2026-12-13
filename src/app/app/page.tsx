@@ -7,13 +7,16 @@ import { supabase, openedFromRecoveryLink } from "@/lib/supabase";
 import Auth, { DesktopSignIn } from "@/components/Auth";
 import { ChatProvider } from "@/components/chat/store";
 import Chat from "@/components/chat/Chat";
+import { getDomainSection, getDomainUrls } from "@/lib/domains";
 
 // The app lives at /app; the public site is at / (app/(site)/page.tsx).
 // Signed-out visitors who just typed /app in a browser get the public site.
 // Anything with a query or hash (sign-in/sign-up buttons, invites, message links, email callbacks),
 // the desktop app and the installed home-screen app go straight to sign-in.
-const showPublicSite = (hasQuery: boolean) =>
-  !hasQuery && !window.location.hash && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
+const showPublicSite = (hasQuery: boolean) => {
+  const section = getDomainSection(window.location.host);
+  return section !== "app" && section !== "admin" && !hasQuery && !window.location.hash && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
+};
 
 // Cache Components keeps this page alive (hidden) after it sends a signed-out visitor to the site, so the query
 // has to come from useSearchParams: coming back via a Sign in button (/app?signin) then re-renders with the new
@@ -32,6 +35,7 @@ function Home() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // Opened from a reset email: ask for a new password before entering the app
   const [recovering, setRecovering] = useState(openedFromRecoveryLink);
+  const [accessResult, setAccessResult] = useState<{ accessToken: string; error: string | null } | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -43,6 +47,48 @@ function Home() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    if (!session) return;
+
+    let active = true;
+    supabase.rpc("is_super_admin").then(({ data, error }) => {
+      if (!active) return;
+      if (error) {
+        setAccessResult({ accessToken: session.access_token, error: `Could not verify your account permissions: ${error.message}` });
+        return;
+      }
+      if (typeof data !== "boolean") {
+        setAccessResult({ accessToken: session.access_token, error: "Could not verify your account permissions: the server returned an invalid role." });
+        return;
+      }
+
+      const isSuperAdmin = data;
+      const section = getDomainSection(window.location.host);
+      const urls = getDomainUrls();
+      const destination = isSuperAdmin ? urls.admin : urls.app;
+      const shouldMove = (isSuperAdmin && section === "app") || (!isSuperAdmin && section === "admin");
+      if (shouldMove && destination) {
+        const current = new URL(window.location.href);
+        window.location.replace(`${destination}${current.pathname}${current.search}${current.hash}`);
+        return;
+      }
+      if (shouldMove && !destination) {
+        setAccessResult({ accessToken: session.access_token, error: "This account belongs on another Workchime domain, but that domain is not configured." });
+        return;
+      }
+      setAccessResult({ accessToken: session.access_token, error: null });
+    }, (error: unknown) => {
+      if (!active) return;
+      const message = error instanceof Error ? error.message : "The permission check failed.";
+      setAccessResult({ accessToken: session.access_token, error: `Could not verify your account permissions: ${message}` });
+    });
+    return () => {
+      active = false;
+    };
+  }, [session]);
+
+  const accessChecked = !session || accessResult?.accessToken === session.access_token;
+  const accessError = session && accessChecked ? accessResult?.error : null;
   const toSite = session === null && !recovering && showPublicSite(params.size > 0);
   useEffect(() => {
     if (toSite) router.replace("/");
@@ -59,7 +105,17 @@ function Home() {
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [signedIn]);
 
-  if (session === undefined || toSite) return null;
+  if (session === undefined || toSite || !accessChecked) return null;
+  if (session && accessError) {
+    return (
+      <div className="flex min-h-full flex-col items-center justify-center bg-white px-4 text-center">
+        <p className="max-w-md text-sm text-red-600" role="alert">{accessError}</p>
+        <button className="mt-4 text-sm font-semibold text-tm-blue hover:underline" onClick={() => supabase.auth.signOut()}>
+          Sign out
+        </button>
+      </div>
+    );
+  }
   // Desktop builds with browser sign-in show only a sign-in button; older ones keep the form
   if (!session) return window.workchime?.signIn ? <DesktopSignIn /> : <Auth key={params.has("signup") ? "signup" : "signin"} signup={params.has("signup")} />;
   if (recovering) return <Auth recovery onDone={() => setRecovering(false)} />;

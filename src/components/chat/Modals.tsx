@@ -7,6 +7,7 @@ import { Avatar, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn,
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
 import { ChannelIcon, Icon, type IconName } from "../icons";
+import { domainHref } from "@/lib/domains";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_\s-]/g, "");
 
@@ -439,7 +440,7 @@ function Webhooks({ channelId }: { channelId: string }) {
       .then(({ data }) => setHooks((data as Webhook[]) ?? []));
   }, [channelId]);
 
-  const url = (h: Webhook) => `${location.origin}/api/webhooks/${h.token}`;
+  const url = (h: Webhook) => domainHref("app", `/api/webhooks/${h.token}`);
 
   async function add(e: React.FormEvent) {
     e.preventDefault();

@@ -14,7 +14,7 @@ alter table public.push_subscriptions enable row level security;
 create policy "own push subscriptions" on public.push_subscriptions for select to authenticated using (user_id = auth.uid());
 
 -- Where to deliver pushes. One row, set from the SQL editor; no policies, so clients can't read the secret:
---   insert into push_config (url, secret) values ('https://workchime.vercel.app', '<PUSH_SECRET>');
+--   insert into push_config (url, secret) values ('https://app.workchime.app', '<PUSH_SECRET>');
 create table public.push_config (
   id boolean primary key default true check (id),
   url text not null check (url ~ '^https?://'),

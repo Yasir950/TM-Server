@@ -23,6 +23,45 @@ Next.js 16 + Supabase (Auth, Postgres, Realtime, Storage).
 
 For quick local testing, turn off "Confirm email" under Auth → Providers → Email.
 
+## Multi-domain deployment
+
+The Next.js deployment serves three configured origins: `NEXT_PUBLIC_SITE_URL` for public pages,
+`NEXT_PUBLIC_APP_URL` for user authentication and workspace features, and `NEXT_PUBLIC_ADMIN_URL` for
+the super-admin console. Requests to `/` on the app and admin origins are internally routed to the
+existing `/app` page. Public paths requested on the app/admin origins are redirected to the site origin.
+Super-admin status is checked through the existing `is_super_admin()` database function; platform RPCs
+remain protected by their database authorization checks.
+
+Set all four domain values in `.env.local` and in the production deployment environment. The auth cookie
+domain preserves the same Supabase session when a role-based login redirect crosses between app and admin
+hosts. It uses `Secure` over HTTPS and `SameSite=Lax`; since the browser Supabase client must read its
+session, the cookie is not HttpOnly and is accessible to JavaScript on all subdomains. Only configure this
+shared domain when every subdomain is trusted.
+
+For production DNS, configure these records using the exact targets and record types supplied by the
+hosting provider (they are not present in this repository):
+
+| Type | Name | Target |
+| --- | --- | --- |
+| A, ALIAS, or ANAME | `@` | Provider's apex-domain target |
+| CNAME (or provider alias) | `app` | Provider's deployment hostname |
+| CNAME (or provider alias) | `admin` | Provider's deployment hostname |
+
+Add all three hostnames to that provider and enable TLS certificates for each. Ensure the reverse proxy
+preserves the request host so Next.js can select the right section.
+Set the GitHub Actions repository variable `WORKCHIME_URL` to `https://app.workchime.app/app` for
+desktop releases. Packaging writes this setting into the installer; the desktop development default
+remains `http://localhost:3000/app`.
+For mobile production builds, set `EXPO_PUBLIC_WEB_URL=https://app.workchime.app` in the EAS build
+environment; local device testing should use a reachable development-server origin.
+
+In Supabase Authentication, set the Site URL to `https://app.workchime.app` and allow redirects to
+`https://app.workchime.app/app`, `https://admin.workchime.app/app`, and
+`https://app.workchime.app/desktop-auth`. OAuth provider callback URLs, if OAuth is enabled later, remain
+the Supabase project's `/auth/v1/callback` URL; configure each provider with its own credentials and that
+callback. Email confirmation and password reset redirects use the app origin, then route super admins to
+the admin origin after the session is established.
+
 ## Push notifications (app closed)
 
 Messages and incoming calls reach people whose app isn't open: browsers through Web Push, the desktop app by
@@ -33,7 +72,7 @@ staying in the tray (closing its window hides it; it opens at login and pops up 
 2. Enable the `pg_net` extension (Database → Extensions) and run
    `supabase/migrations/20261103000000_push_notifications.sql`.
 3. Tell the database where to deliver, in the SQL editor:
-   `insert into push_config (url, secret) values ('https://your-app.example.com', '<PUSH_SECRET>');`
+   `insert into push_config (url, secret) values ('https://app.workchime.app', '<PUSH_SECRET>');`
 
 The URL must be reachable from Supabase, so push doesn't work against `localhost`; use the deployed app or a tunnel.
 Each person enables it once with the "Enable notifications" button in the sidebar.

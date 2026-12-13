@@ -7,6 +7,7 @@ import { signOut } from "@/lib/push";
 import { Logo, btn, input } from "./ui";
 import { Icon } from "./icons";
 import { APP_NAME } from "@/lib/brand";
+import { domainHref } from "@/lib/domains";
 
 type Mode = "signin" | "signup" | "forgot" | "reset";
 
@@ -91,7 +92,7 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
     if (mode === "reset" && password !== confirm) return setMsg({ error: true, text: "Passwords don't match." });
     setBusy(true);
     if (mode === "forgot") {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo ?? `${window.location.origin}/app` });
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo ?? domainHref("app", "/app") });
       setBusy(false);
       if (error) setMsg({ error: true, text: error.message });
       else setMsg({ text: "If an account exists for that email, a reset link is on its way. Check your inbox." });
@@ -107,7 +108,7 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
     const { data, error } =
       mode === "signin"
         ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? `${window.location.origin}/app` } });
+        : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? domainHref("app", "/app") } });
     setBusy(false);
     if (error) setMsg({ error: true, text: error.message });
     else if (mode === "signup" && !data.session) setMsg({ text: "Check your email to confirm your account." });
@@ -139,17 +140,18 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
 
   // A way back to the public site, for browsers only: the desktop app and the installed home-screen app are just the app,
   // and the desktop sign-in page (app/desktop-auth, the only caller with redirectTo) shouldn't be left halfway
+  const siteUrl = domainHref("site", "/");
   const toSite = mode !== "reset" && !redirectTo && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
 
   return (
     <div className="relative flex min-h-full flex-col items-center justify-center bg-white px-4 py-12">
       {toSite && (
-        <Link href="/" className="absolute top-4 left-4 flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-tm-surface hover:text-zinc-900 sm:top-6 sm:left-6">
+        <Link href={siteUrl} className="absolute top-4 left-4 flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-tm-surface hover:text-zinc-900 sm:top-6 sm:left-6">
           <span aria-hidden>←</span> Back to home
         </Link>
       )}
       {toSite ? (
-        <Link href="/" aria-label={`${APP_NAME} home`} className="rounded-xl transition hover:opacity-80">
+        <Link href={siteUrl} aria-label={`${APP_NAME} home`} className="rounded-xl transition hover:opacity-80">
           <Logo height={60} />
         </Link>
       ) : (

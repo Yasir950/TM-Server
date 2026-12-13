@@ -9,9 +9,10 @@ import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { Icon } from "../icons";
 import { CALL } from "@/lib/brand";
+import { domainHref } from "@/lib/domains";
 
 const INVITE_KEY = "tm-invite";
-export const inviteUrl = (token: string) => `${window.location.origin}/app?invite=${token}`;
+export const inviteUrl = (token: string) => domainHref("app", `/app?invite=${encodeURIComponent(token)}`);
 const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
 const roleTag: Record<Role, string> = {
   owner: "bg-tm-blue text-white",
