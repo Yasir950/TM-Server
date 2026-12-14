@@ -92,6 +92,30 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Social proof */}
+      <section className="border-b border-zinc-200 bg-white">
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+          <p className="text-center text-lg font-medium text-zinc-600">
+            Teams around the world manage their projects, tasks and conversations on {APP_NAME}
+          </p>
+          <dl className="mx-auto mt-10 grid max-w-3xl gap-6 sm:grid-cols-2">
+            {[
+              ["50+", "organizations", "users"],
+              ["500+", "users", "messages"],
+            ].map(([n, label, icon]) => (
+              <div key={label} className="flex items-center gap-5 rounded-2xl border border-zinc-200 bg-tm-surface px-7 py-6">
+                <FeatureIcon name={icon as IconName} />
+                <div>
+                  <dt className="sr-only">{label}</dt>
+                  <dd className="text-4xl font-bold tracking-tight text-zinc-900 sm:text-5xl">{n}</dd>
+                  <dd className="mt-1 text-base font-medium text-zinc-500 capitalize">{label}</dd>
+                </div>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
       {/* Pillars */}
       <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
