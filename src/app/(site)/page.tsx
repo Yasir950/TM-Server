@@ -2,6 +2,7 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
 import { Icon, type IconName } from "@/components/icons";
 import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
+import Reviews from "@/components/site/Reviews";
 import { SIGN_UP, NAVY, btnGreen, btnOutlineLight, btnPrimary, Eyebrow, FeatureIcon, Check, CtaBand } from "@/components/site/Site";
 
 const pillars: [IconName, string, string][] = [
@@ -227,6 +228,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <Reviews />
 
       <CtaBand />
     </>

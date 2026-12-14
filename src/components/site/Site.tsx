@@ -30,6 +30,7 @@ export function Wordmark({ light }: { light?: boolean }) {
 const nav: [string, string][] = [
   ["Features", "/features"],
   ["Pricing", "/pricing"],
+  ["Reviews", "/reviews"],
   ["Enterprise", "/contact?topic=enterprise"],
   ["Download", "/download"],
 ];
@@ -100,6 +101,7 @@ const footer: [string, [string, string][]][] = [
       ["Channels & threads", "/features#messaging"],
       ["Meet", "/features#meet"],
       ["Canvas & clips", "/features#collaborate"],
+      ["Customer reviews", "/reviews"],
     ],
   ],
   [

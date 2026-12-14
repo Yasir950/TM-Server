@@ -8,6 +8,7 @@ import { ViewShell } from "./Views";
 import { CompanyLogo } from "./Company";
 import { ChannelIcon, Icon } from "../icons";
 import { signOut } from "@/lib/push";
+import type { Review } from "@/lib/reviews";
 
 // Rows of the platform_* RPCs in supabase/migrations/*_super_admin.sql
 type Stats = {
@@ -69,7 +70,7 @@ const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefi
 const num = (n: number | undefined) => (n ?? 0).toLocaleString();
 
 export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: () => void }) {
-  const [tab, setTab] = useState<"companies" | "users" | "requests">("companies");
+  const [tab, setTab] = useState<"companies" | "users" | "requests" | "reviews">("companies");
   const [stats, setStats] = useState<Stats | null>(null);
   const [notice, setNotice] = useState("");
   const [now] = useState(() => Date.now());
@@ -132,9 +133,9 @@ export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: 
       </section>
 
       <div className="pt-2">
-        <Tabs tabs={[["companies", "Companies"], ["users", "Users"], ["requests", "Requests"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["companies", "Companies"], ["users", "Users"], ["requests", "Requests"], ["reviews", "Reviews"]]} value={tab} onChange={setTab} />
       </div>
-      {tab === "companies" ? <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} /> : tab === "users" ? <Users notify={setNotice} /> : <Requests notify={setNotice} />}
+      {tab === "companies" ? <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} /> : tab === "users" ? <Users notify={setNotice} /> : tab === "requests" ? <Requests notify={setNotice} /> : <Reviews notify={setNotice} />}
     </ViewShell>
   );
 }
@@ -334,6 +335,79 @@ function Requests({ notify }: { notify: (s: string) => void }) {
           </li>
         ))}
         {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">No open requests</li>}
+      </ul>
+    </div>
+  );
+}
+
+// public.reviews from the home page's review form: only approved ones are shown on the site
+function Reviews({ notify }: { notify: (s: string) => void }) {
+  const [rows, setRows] = useState<Review[] | null>(null);
+  const [filter, setFilter] = useState<"pending" | "approved" | "all">("pending");
+
+  const load = useCallback(
+    () =>
+      supabase
+        .from("reviews")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(300)
+        .then(({ data, error }) => (error ? notify(error.message) : setRows(data ?? []))),
+    [notify],
+  );
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const toggle = async (r: Review) => {
+    const { error } = await supabase.from("reviews").update({ approved_at: r.approved_at ? null : new Date().toISOString() }).eq("id", r.id);
+    notify(error ? error.message : r.approved_at ? `Review from ${r.name} hidden from the site` : `Review from ${r.name} approved; it shows on the site within a few minutes`);
+    if (!error) load();
+  };
+
+  const remove = async (r: Review) => {
+    if (!confirm(`Delete the review from ${r.name}? This can't be undone.`)) return;
+    const { error } = await supabase.from("reviews").delete().eq("id", r.id);
+    notify(error ? error.message : `Review from ${r.name} deleted`);
+    if (!error) load();
+  };
+
+  const shown = rows?.filter((r) => filter === "all" || (filter === "approved") === !!r.approved_at);
+  const pending = rows?.filter((r) => !r.approved_at).length ?? 0;
+
+  return (
+    <div className="space-y-3">
+      <Tabs tabs={[["pending", `Waiting${pending ? ` (${pending})` : ""}`], ["approved", "Approved"], ["all", "All"]]} value={filter} onChange={setFilter} />
+      {!shown && <RowSkeleton />}
+      <ul className="divide-y divide-tm-line rounded-2xl border border-tm-line bg-white">
+        {shown?.map((r) => (
+          <li key={r.id} className="p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-amber-500" aria-label={`${r.rating} out of 5 stars`}>
+                {"★".repeat(r.rating)}
+                <span className="text-zinc-300">{"★".repeat(5 - r.rating)}</span>
+              </span>
+              <span className="font-semibold">{r.name}</span>
+              {r.company && <span className="text-sm text-zinc-500">· {r.company}</span>}
+              {r.company_size && <span className="text-sm text-zinc-500">· {r.company_size} people</span>}
+              <span className="text-sm text-zinc-500">· {r.country}</span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${r.approved_at ? "bg-tm-green-light text-tm-green" : "bg-amber-50 text-amber-700"}`}
+              >
+                {r.approved_at ? "On the site" : "Waiting"}
+              </span>
+              <span className="ml-auto text-xs text-zinc-400">{fmtDate(r.created_at)}</span>
+              <button className={btnGhost} onClick={() => toggle(r)}>
+                {r.approved_at ? "Hide" : "Approve"}
+              </button>
+              <button className={`${btnGhost} text-red-600`} onClick={() => remove(r)} title="Delete review">
+                <Icon name="trash" size={16} />
+              </button>
+            </div>
+            <p className="mt-2 text-sm whitespace-pre-wrap text-zinc-700">{r.description}</p>
+          </li>
+        ))}
+        {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">{filter === "pending" ? "No reviews waiting for approval" : "No reviews"}</li>}
       </ul>
     </div>
   );
