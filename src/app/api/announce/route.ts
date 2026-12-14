@@ -19,6 +19,9 @@ type CompanyRow = { id: string; plan: string };
 
 const firstName = (u: { full_name?: string | null; username?: string | null }) => (u.full_name || u.username || "").trim().split(/\s+/)[0] ?? "";
 
+// Sending one by one (when a batch is refused) takes about half a second per email
+export const maxDuration = 300;
+
 export async function POST(req: NextRequest) {
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const body = (await req.json().catch(() => null)) as { campaign?: string; mode?: string } | null;
@@ -58,6 +61,6 @@ export async function POST(req: NextRequest) {
   const mails = (users as UserRow[])
     .filter((u) => u.email && !seen.has(u.email.toLowerCase()) && seen.add(u.email.toLowerCase()))
     .map((u) => ({ to: u.email!, ...renderCampaign(campaign, firstName(u)) }));
-  const sent = await sendBatch(mails);
-  return Response.json({ sent, total: mails.length, upgraded });
+  const { sent, errors } = await sendBatch(mails);
+  return Response.json({ sent, total: mails.length, upgraded, errors: errors.slice(0, 10) });
 }

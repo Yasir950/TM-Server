@@ -443,7 +443,9 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
     const msg =
       mode === "test"
         ? `Test sent to ${body.to}. Check your inbox.`
-        : `Sent to ${body.sent} of ${body.total} users${body.upgraded ? `; ${body.upgraded} ${body.upgraded === 1 ? "company" : "companies"} moved from Free to Pro` : ""}.`;
+        : `Sent to ${body.sent} of ${body.total} users${body.upgraded ? `; ${body.upgraded} ${body.upgraded === 1 ? "company" : "companies"} moved from Free to Pro` : ""}.${
+            body.errors?.length ? ` Failed: ${body.errors.join("; ")}` : ""
+          }`;
     setResult(msg);
     notify(msg);
   };
@@ -457,7 +459,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
             Sent from info@workchime.app to every user, one email each. Companies on Free are moved to Pro first. Moving them back after 3 months is up to you,
             in Companies.
           </div>
-          {result && <div className="mt-1 text-sm text-tm-green">{result}</div>}
+          {result && <div className={`mt-1 text-sm break-words ${result.includes("Failed:") ? "text-red-600" : "text-tm-green"}`}>{result}</div>}
         </div>
         <button className={btnGhost} onClick={() => send("test")} disabled={!!busy}>
           {busy === "test" ? "Sending…" : "Send test to me"}
