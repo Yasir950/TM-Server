@@ -4,12 +4,12 @@ import { APP_NAME } from "@/lib/brand";
 import { revalidateTag } from "next/cache";
 import { sendMail } from "@/lib/mailer";
 import { REVIEWS_TAG } from "@/lib/reviews";
+import { renderEmail, renderText, ADMIN_ORIGIN, SITE_ORIGIN, type EmailContent } from "@/lib/email-layout";
 
 // Review form (/reviews). The review is saved to public.reviews, published right away (the table's insert trigger
 // stamps approved_at), and the team gets an email. Super admins can hide or delete it in Super admin > Reviews.
 
 const TO = process.env.CONTACT_EMAIL || "368yasir@gmail.com";
-const FROM = process.env.CONTACT_FROM;
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -49,24 +49,27 @@ export async function POST(req: NextRequest) {
   // The next visit to the home page or /reviews loads the list fresh, so the new card shows straight away
   revalidateTag(REVIEWS_TAG, { expire: 0 });
 
-  await sendMail(
-    {
-      to: TO,
-      subject: `[${APP_NAME}] New ${rating}-star review from ${row.name}`,
-      text: [
-        `Rating: ${"★".repeat(rating)}${"☆".repeat(5 - rating)}`,
-        `Name: ${row.name}`,
-        row.company && `Company: ${row.company}`,
-        row.company_size && `Company size: ${row.company_size}`,
-        `Country: ${row.country}`,
-        `\n${row.description}`,
-        `\nIt is live on the site. Hide or delete it in ${APP_NAME}: Super admin > Reviews.`,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    },
-    FROM,
-  );
+  const stars = `${"★".repeat(rating)}${"☆".repeat(5 - rating)}`;
+  const content: EmailContent = {
+    eyebrow: "New review",
+    title: `${row.name} left a ${rating}-star review`,
+    extraHtml: `<p style="margin:0 0 18px;color:#f5a524;font-size:24px;letter-spacing:2px;">${stars}</p>`,
+    rows: [
+      ["Name", row.name],
+      ["Company", row.company],
+      ["Company size", row.company_size && `${row.company_size} people`],
+      ["Country", row.country],
+    ],
+    quote: row.description,
+    button: { label: "See it on the site", url: `${SITE_ORIGIN}/#reviews` },
+    footer: `It's live on the site now. Hide or delete it in Super admin > Reviews: ${ADMIN_ORIGIN}`,
+  };
+  await sendMail({
+    to: TO,
+    subject: `[${APP_NAME}] New ${rating}-star review from ${row.name}`,
+    text: `Rating: ${stars}\n\n${renderText(content)}`,
+    html: renderEmail(content),
+  });
   return Response.json({ ok: true });
 }
 

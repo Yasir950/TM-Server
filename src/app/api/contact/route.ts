@@ -2,13 +2,13 @@ import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { APP_NAME } from "@/lib/brand";
 import { sendMail } from "@/lib/mailer";
+import { renderEmail, renderText, ADMIN_ORIGIN, type EmailContent } from "@/lib/email-layout";
 
 // Contact form (public site) and plan upgrade requests (Admin > Plan).
-// Every request is saved to public.contact_requests, then emailed (lib/mailer: Gmail SMTP or Resend) to CONTACT_EMAIL.
+// Every request is saved to public.contact_requests, then emailed (lib/mailer, from EMAIL_FROM) to CONTACT_EMAIL.
 // Without email configured the request is still saved and super admins see it in the app.
 
 const TO = process.env.CONTACT_EMAIL || "368yasir@gmail.com";
-const FROM = process.env.CONTACT_FROM;
 
 const KINDS = ["sales", "upgrade", "general"] as const;
 type Kind = (typeof KINDS)[number];
@@ -16,7 +16,8 @@ const LABEL: Record<Kind, string> = { sales: "Enterprise / sales inquiry", upgra
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
-const sendEmail = (subject: string, text: string, replyTo: string) => sendMail({ to: TO, subject, text, replyTo }, FROM);
+const sendEmail = (subject: string, content: EmailContent, replyTo: string) =>
+  sendMail({ to: TO, subject, text: renderText(content), html: renderEmail(content), replyTo });
 
 export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -40,14 +41,20 @@ export async function POST(req: NextRequest) {
     const info = data as { name: string; email: string; company: string; handle: string; plan: string; members: number };
     const emailed = await sendEmail(
       `[${APP_NAME}] ${info.company} wants ${plan === "pro" ? "Pro" : "Enterprise"}`,
-      [
-        `${info.name} (${info.email}) asked to move ${info.company} (@${info.handle}) from ${info.plan} to ${plan}.`,
-        `Active members: ${info.members}`,
-        note && `\nMessage:\n${note}`,
-        `\nSwitch the plan in ${APP_NAME}: Super admin > Companies.`,
-      ]
-        .filter(Boolean)
-        .join("\n"),
+      {
+        eyebrow: "Upgrade request",
+        title: `${info.company} wants ${plan === "pro" ? "Pro" : "Enterprise"}`,
+        intro: `${info.name} asked to move ${info.company} from ${info.plan} to ${plan}. Reply to this email to reach them.`,
+        rows: [
+          ["Requested by", `${info.name} (${info.email})`],
+          ["Company", `${info.company} (@${info.handle})`],
+          ["Current plan", info.plan],
+          ["Active members", String(info.members)],
+        ],
+        quote: note,
+        button: { label: "Open Super admin", url: ADMIN_ORIGIN },
+        footer: "Switch the plan in Super admin > Companies.",
+      },
       info.email,
     );
     return Response.json({ ok: true, emailed });
@@ -76,16 +83,20 @@ export async function POST(req: NextRequest) {
 
   const emailed = await sendEmail(
     `[${APP_NAME}] ${LABEL[kind]} from ${row.name}${row.company ? `, ${row.company}` : ""}`,
-    [
-      `Name: ${row.name}`,
-      `Email: ${row.email}`,
-      row.company && `Company: ${row.company}`,
-      row.team_size && `Team size: ${row.team_size}`,
-      `Topic: ${LABEL[kind]}`,
-      row.message && `\n${row.message}`,
-    ]
-      .filter(Boolean)
-      .join("\n"),
+    {
+      eyebrow: LABEL[kind],
+      title: `New message from ${row.name}`,
+      intro: "Reply to this email to answer them directly.",
+      rows: [
+        ["Name", row.name],
+        ["Email", row.email],
+        ["Company", row.company],
+        ["Team size", row.team_size],
+        ["Topic", LABEL[kind]],
+      ],
+      quote: row.message,
+      footer: "Sent from the contact form. Also listed in Super admin > Requests.",
+    },
     row.email,
   );
   if (error && !emailed) return Response.json({ error: "Your message couldn't be sent. Please try again later." }, { status: 503 });

@@ -122,6 +122,6 @@ Every company has a plan; the limits live in the `plans` table and are enforced 
 2. Raise the project's upload limit to 250 MB (Dashboard → Storage → Settings) so Pro's file size works.
 3. Payments aren't automated yet: an admin requests an upgrade from Admin → Plan, the request is emailed and listed under
    Super admin → Requests, and a super admin switches the plan in Super admin → Companies.
-4. For the email, set `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`, `CONTACT_FROM`); see `.env.example`.
+4. For the email, set `SMTP_USER`/`SMTP_PASS` or `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`, `EMAIL_FROM`, default `Workchime <info@workchime.app>`); see `.env.example`.
 
 The public pricing page reads its numbers from `src/lib/plans.ts`; keep them in step with the `plans` table.

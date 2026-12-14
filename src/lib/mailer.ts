@@ -2,9 +2,11 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { APP_NAME } from "@/lib/brand";
 
-// One place that sends the app's own emails (contact form, upgrade requests, task notifications).
-// SMTP_USER + SMTP_PASS set (e.g. a Gmail address and its app password): sends over SMTP, no domain needed.
-// Otherwise falls back to Resend (RESEND_API_KEY), which needs a verified domain to reach anyone but the account owner.
+// One place that sends the app's own emails (contact form, reviews, upgrade requests, task notifications).
+// Every email is sent from EMAIL_FROM (default "Workchime <info@workchime.app>").
+// SMTP_USER + SMTP_PASS set: sends over SMTP. Use the info@ mailbox's own SMTP login, or a Gmail account that has
+// info@workchime.app added and verified under Settings > Accounts > "Send mail as" (Gmail otherwise rewrites the From).
+// Otherwise falls back to Resend (RESEND_API_KEY), which needs the sender's domain verified in Resend.
 
 export type Mail = { to: string; subject: string; text: string; html?: string; replyTo?: string };
 
@@ -22,17 +24,13 @@ function smtp() {
   return transport;
 }
 
-// Gmail rewrites any other From address to the signed-in account, so default to it
-function sender(fallback?: string) {
-  if (SMTP_USER && SMTP_PASS) return process.env.EMAIL_FROM_SMTP || `${APP_NAME} <${SMTP_USER}>`;
-  return fallback || process.env.EMAIL_FROM || process.env.CONTACT_FROM || `${APP_NAME} <onboarding@resend.dev>`;
-}
+export const EMAIL_FROM = process.env.EMAIL_FROM || process.env.EMAIL_FROM_SMTP || `${APP_NAME} <info@workchime.app>`;
 
 export const mailConfigured = () => !!(SMTP_USER && SMTP_PASS) || !!process.env.RESEND_API_KEY;
 
-/** Sends one email; returns true when the provider accepted it. Never throws. */
-export async function sendMail(mail: Mail, from?: string): Promise<boolean> {
-  const sentFrom = sender(from);
+/** Sends one email from EMAIL_FROM; returns true when the provider accepted it. Never throws. */
+export async function sendMail(mail: Mail): Promise<boolean> {
+  const sentFrom = EMAIL_FROM;
   if (SMTP_USER && SMTP_PASS) {
     try {
       await smtp().sendMail({ from: sentFrom, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html, replyTo: mail.replyTo });

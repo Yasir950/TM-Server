@@ -1,10 +1,11 @@
 import type { NextRequest } from "next/server";
 import { APP_NAME } from "@/lib/brand";
 import { mailConfigured, sendMail } from "@/lib/mailer";
+import { renderEmail } from "@/lib/email-layout";
 
 // Called by email_to() in the database over pg_net, never by browsers:
 // POST {"to": "...", "template": "task_assigned", "data": {...}} with X-Push-Secret matching PUSH_SECRET.
-// Sent by lib/mailer: Gmail SMTP when SMTP_USER/SMTP_PASS are set, otherwise Resend from EMAIL_FROM.
+// Sent by lib/mailer from EMAIL_FROM, in the shared branded layout (lib/email-layout).
 
 type TaskAssigned = {
   actor: string;
@@ -22,7 +23,6 @@ type TaskAssigned = {
   app_url: string;
 };
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
 const due = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
@@ -46,21 +46,15 @@ function taskAssigned(d: TaskAssigned) {
     "",
     `Open the task: ${url}`,
   ].join("\n");
-  const html = `<!doctype html><html><body style="margin:0;background:#f7f9fc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2430">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #eceff4;border-radius:16px">
-<tr><td style="padding:24px 28px 8px;font-size:14px;color:#6b7280">${esc(APP_NAME)}</td></tr>
-<tr><td style="padding:0 28px;font-size:15px">${esc(d.actor)} assigned you a task</td></tr>
-<tr><td style="padding:12px 28px 4px"><span style="font-size:12px;font-weight:600;color:#1c75bc">${esc(d.key)}</span>
-<div style="font-size:20px;font-weight:600;margin-top:2px">${esc(d.title)}</div></td></tr>
-<tr><td style="padding:12px 28px"><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:14px">
-${rows.map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:#6b7280">${esc(k)}</td><td style="padding:3px 0">${esc(v)}</td></tr>`).join("")}
-</table></td></tr>
-${d.description ? `<tr><td style="padding:4px 28px 12px;font-size:14px;color:#374151;white-space:pre-wrap">${esc(d.description.slice(0, 1000))}</td></tr>` : ""}
-<tr><td style="padding:12px 28px 28px"><a href="${esc(url)}" style="display:inline-block;background:#1c75bc;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:10px">Open task</a></td></tr>
-</table>
-<p style="font-size:12px;color:#9ca3af;margin:16px 0 0">You're getting this because you were assigned a task in ${esc(APP_NAME)}.</p>
-</td></tr></table></body></html>`;
+  const html = renderEmail({
+    eyebrow: d.key,
+    title: d.title,
+    intro: `${d.actor} assigned you a task.`,
+    rows,
+    quote: d.description ? d.description.slice(0, 1000) : undefined,
+    button: { label: "Open task", url },
+    footer: `You're getting this because you were assigned a task in ${APP_NAME}.`,
+  });
   return { subject, text, html };
 }
 
