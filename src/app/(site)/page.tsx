@@ -3,6 +3,7 @@ import { APP_NAME } from "@/lib/brand";
 import { Icon, type IconName } from "@/components/icons";
 import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
 import Reviews from "@/components/site/Reviews";
+import CountUp from "@/components/site/CountUp";
 import { SIGN_UP, NAVY, btnGreen, btnOutlineLight, btnPrimary, Eyebrow, FeatureIcon, Check, CtaBand } from "@/components/site/Site";
 
 const pillars: [IconName, string, string][] = [
@@ -87,18 +88,23 @@ export default function Home() {
             </Link>
           </div>
           {/* Social proof */}
-          <dl className="mx-auto mt-10 flex max-w-xl items-center justify-center divide-x divide-white/15">
-            {[
-              ["50+", "organizations"],
-              ["500+", "users"],
-            ].map(([n, label]) => (
-              <div key={label} className="flex flex-col-reverse px-8 sm:px-12">
-                <dt className="mt-1 text-sm text-white/60">{label}</dt>
-                <dd className="text-3xl font-bold tracking-tight text-white sm:text-4xl">{n}</dd>
+          <dl className="mx-auto mt-10 flex max-w-2xl items-start justify-center divide-x divide-white/15">
+            {(
+              [
+                [50, "+", "organizations"],
+                [500, "+", "users"],
+                [4, "", "platforms: web, Windows, macOS & mobile"],
+              ] as const
+            ).map(([to, suffix, label]) => (
+              <div key={label} className="flex flex-1 flex-col-reverse px-4 sm:px-8">
+                <dt className="mt-1 text-xs text-white/60 sm:text-sm">{label}</dt>
+                <dd className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                  <CountUp to={to} suffix={suffix} />
+                </dd>
               </div>
             ))}
           </dl>
-          <p className="mt-3 text-sm text-white/60">manage their projects, tasks and conversations on {APP_NAME}</p>
+          <p className="mt-4 text-sm text-white/60">Teams manage their projects, tasks and conversations on {APP_NAME}</p>
           <div className="mx-auto mt-14 max-w-6xl">
             <AppWindow />
           </div>
