@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { COMPANY_SIZES } from "@/lib/reviews";
 import { Star } from "@/components/site/Stars";
 
@@ -11,7 +12,7 @@ const optional = <span className="font-normal text-zinc-400">(optional)</span>;
 
 const RATING_WORDS = ["", "Poor", "Fair", "Good", "Very good", "Excellent"];
 
-// Posts to /api/reviews; the review appears on the site once a super admin approves it.
+// Posts to /api/reviews; the review is published on the site right away.
 // `countries` comes from the server so the option list renders the same on both sides.
 export default function ReviewForm({ countries }: { countries: string[] }) {
   const [f, setF] = useState({ rating: 0, name: "", company: "", company_size: "", country: "", description: "", website: "" });
@@ -42,7 +43,8 @@ export default function ReviewForm({ countries }: { countries: string[] }) {
       <div className="flex flex-col items-center justify-center rounded-3xl border border-zinc-200 bg-white p-10 text-center shadow-sm">
         <span className="flex h-14 w-14 items-center justify-center rounded-full bg-tm-green/15 text-2xl text-tm-green">✓</span>
         <h3 className="mt-5 text-2xl font-bold">Thanks for your review, {f.name.split(" ")[0]}!</h3>
-        <p className="mt-2 max-w-sm text-zinc-600">It will appear here once our team has had a look at it.</p>
+        <p className="mt-2 max-w-sm text-zinc-600">It&apos;s now live on our site.</p>
+        <Link href="/#reviews" className="mt-5 text-sm font-semibold text-tm-blue hover:underline">See it on the home page →</Link>
       </div>
     );
 

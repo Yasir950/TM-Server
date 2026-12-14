@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getDomainSection, getDomainUrls } from "@/lib/domains";
 
-const publicPaths = new Set(["/features", "/pricing", "/contact", "/download", "/privacy", "/delete-account"]);
+const publicPaths = new Set(["/features", "/pricing", "/contact", "/download", "/privacy", "/delete-account", "/reviews"]);
 const appPaths = new Set(["/app", "/desktop-auth", "/call", "/manifest.webmanifest", "/sw.js"]);
 
 export function proxy(request: NextRequest) {

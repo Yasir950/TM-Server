@@ -12,6 +12,9 @@ export type Review = {
   created_at: string;
 };
 
+// Cache tag of the published reviews the site shows (components/site/Reviews.tsx)
+export const REVIEWS_TAG = "reviews";
+
 export const COMPANY_SIZES = ["1–10", "11–50", "51–250", "251–1,000", "1,000+"];
 
 // ISO 3166-1 alpha-2 codes; names come from Intl.DisplayNames so they stay correct without a hand-kept list

@@ -340,10 +340,12 @@ function Requests({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-// public.reviews from the home page's review form: only approved ones are shown on the site
+// public.reviews from the review form: published on submit; hiding clears approved_at
 function Reviews({ notify }: { notify: (s: string) => void }) {
   const [rows, setRows] = useState<Review[] | null>(null);
-  const [filter, setFilter] = useState<"pending" | "approved" | "all">("pending");
+  const [filter, setFilter] = useState<"approved" | "hidden" | "all">("approved");
+  // Refresh the site's cached list so the change shows on the home page right away
+  const refreshSite = () => fetch("/api/reviews", { method: "PUT" }).catch(() => {});
 
   const load = useCallback(
     () =>
@@ -361,23 +363,22 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
 
   const toggle = async (r: Review) => {
     const { error } = await supabase.from("reviews").update({ approved_at: r.approved_at ? null : new Date().toISOString() }).eq("id", r.id);
-    notify(error ? error.message : r.approved_at ? `Review from ${r.name} hidden from the site` : `Review from ${r.name} approved; it shows on the site within a few minutes`);
-    if (!error) load();
+    notify(error ? error.message : r.approved_at ? `Review from ${r.name} hidden from the site` : `Review from ${r.name} is back on the site`);
+    if (!error) await Promise.all([load(), refreshSite()]);
   };
 
   const remove = async (r: Review) => {
     if (!confirm(`Delete the review from ${r.name}? This can't be undone.`)) return;
     const { error } = await supabase.from("reviews").delete().eq("id", r.id);
     notify(error ? error.message : `Review from ${r.name} deleted`);
-    if (!error) load();
+    if (!error) await Promise.all([load(), refreshSite()]);
   };
 
   const shown = rows?.filter((r) => filter === "all" || (filter === "approved") === !!r.approved_at);
-  const pending = rows?.filter((r) => !r.approved_at).length ?? 0;
 
   return (
     <div className="space-y-3">
-      <Tabs tabs={[["pending", `Waiting${pending ? ` (${pending})` : ""}`], ["approved", "Approved"], ["all", "All"]]} value={filter} onChange={setFilter} />
+      <Tabs tabs={[["approved", "On the site"], ["hidden", "Hidden"], ["all", "All"]]} value={filter} onChange={setFilter} />
       {!shown && <RowSkeleton />}
       <ul className="divide-y divide-tm-line rounded-2xl border border-tm-line bg-white">
         {shown?.map((r) => (
@@ -392,13 +393,13 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
               {r.company_size && <span className="text-sm text-zinc-500">· {r.company_size} people</span>}
               <span className="text-sm text-zinc-500">· {r.country}</span>
               <span
-                className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${r.approved_at ? "bg-tm-green-light text-tm-green" : "bg-amber-50 text-amber-700"}`}
+                className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${r.approved_at ? "bg-tm-green-light text-tm-green" : "bg-zinc-100 text-zinc-600"}`}
               >
-                {r.approved_at ? "On the site" : "Waiting"}
+                {r.approved_at ? "On the site" : "Hidden"}
               </span>
               <span className="ml-auto text-xs text-zinc-400">{fmtDate(r.created_at)}</span>
               <button className={btnGhost} onClick={() => toggle(r)}>
-                {r.approved_at ? "Hide" : "Approve"}
+                {r.approved_at ? "Hide" : "Show on site"}
               </button>
               <button className={`${btnGhost} text-red-600`} onClick={() => remove(r)} title="Delete review">
                 <Icon name="trash" size={16} />
@@ -407,7 +408,7 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
             <p className="mt-2 text-sm whitespace-pre-wrap text-zinc-700">{r.description}</p>
           </li>
         ))}
-        {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">{filter === "pending" ? "No reviews waiting for approval" : "No reviews"}</li>}
+        {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">{filter === "hidden" ? "No hidden reviews" : "No reviews"}</li>}
       </ul>
     </div>
   );

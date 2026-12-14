@@ -1,10 +1,12 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { APP_NAME } from "@/lib/brand";
+import { revalidateTag } from "next/cache";
 import { sendMail } from "@/lib/mailer";
+import { REVIEWS_TAG } from "@/lib/reviews";
 
-// Review form on the public home page. The review is saved to public.reviews unapproved;
-// a super admin approves it in Super admin > Reviews before it shows on the site. The team also gets an email.
+// Review form (/reviews). The review is saved to public.reviews, published right away (the table's insert trigger
+// stamps approved_at), and the team gets an email. Super admins can hide or delete it in Super admin > Reviews.
 
 const TO = process.env.CONTACT_EMAIL || "368yasir@gmail.com";
 const FROM = process.env.CONTACT_FROM;
@@ -44,6 +46,8 @@ export async function POST(req: NextRequest) {
     console.error("reviews: could not save review", error.message);
     return Response.json({ error: "Your review couldn't be saved. Please try again later." }, { status: 503 });
   }
+  // The next visit to the home page or /reviews loads the list fresh, so the new card shows straight away
+  revalidateTag(REVIEWS_TAG, { expire: 0 });
 
   await sendMail(
     {
@@ -56,12 +60,19 @@ export async function POST(req: NextRequest) {
         row.company_size && `Company size: ${row.company_size}`,
         `Country: ${row.country}`,
         `\n${row.description}`,
-        `\nApprove it in ${APP_NAME}: Super admin > Reviews.`,
+        `\nIt is live on the site. Hide or delete it in ${APP_NAME}: Super admin > Reviews.`,
       ]
         .filter(Boolean)
         .join("\n"),
     },
     FROM,
   );
+  return Response.json({ ok: true });
+}
+
+// Super admin > Reviews calls this after hiding, restoring or deleting a review. It only drops the cached list
+// (the page reloads from the database), so it needs no sign-in.
+export async function PUT() {
+  revalidateTag(REVIEWS_TAG, { expire: 0 });
   return Response.json({ ok: true });
 }

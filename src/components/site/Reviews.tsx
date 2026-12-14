@@ -1,16 +1,17 @@
 import { createClient } from "@supabase/supabase-js";
-import { cacheLife } from "next/cache";
-import { countryNames, type Review } from "@/lib/reviews";
+import { cacheLife, cacheTag } from "next/cache";
+import { countryNames, REVIEWS_TAG, type Review } from "@/lib/reviews";
 import Link from "next/link";
 import { Eyebrow, btnPrimary, btnOutline } from "@/components/site/Site";
 import { Stars } from "@/components/site/Stars";
 import ReviewForm from "@/components/site/ReviewForm";
 
-// Approved reviews (public.reviews, readable by anyone once approved). Cached so the home page stays prerendered;
-// a review approved in Super admin > Reviews shows up within a few minutes.
+// Published reviews (public.reviews rows with approved_at set; readable by anyone). Cached so the home page stays
+// prerendered; /api/reviews drops the cache when a review is added, hidden or deleted.
 async function getApprovedReviews(): Promise<Review[]> {
   "use cache";
   cacheLife("minutes");
+  cacheTag(REVIEWS_TAG);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return [];
@@ -128,7 +129,7 @@ export async function ReviewsPage() {
           <div className="lg:pt-6">
             <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Share your experience</h2>
             <p className="mt-4 text-lg leading-8 text-zinc-600">
-              Using it with your team? Leave a review to help others decide. Reviews are checked by our team before they appear on the site.
+              Using it with your team? Leave a review to help others decide. It will appear on the site right away.
             </p>
           </div>
           <ReviewForm countries={countryNames()} />
