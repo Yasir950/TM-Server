@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { APP_NAME } from "@/lib/brand";
-import { revalidateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { sendMail } from "@/lib/mailer";
 import { REVIEWS_TAG } from "@/lib/reviews";
 import { renderEmail, renderText, ADMIN_ORIGIN, SITE_ORIGIN, type EmailContent } from "@/lib/email-layout";
@@ -10,6 +10,13 @@ import { renderEmail, renderText, ADMIN_ORIGIN, SITE_ORIGIN, type EmailContent }
 // stamps approved_at), and the team gets an email. Super admins can hide or delete it in Super admin > Reviews.
 
 const TO = process.env.CONTACT_EMAIL || "368yasir@gmail.com";
+
+// Drop the cached review list and the pages that show it, so the next visit is fresh rather than served stale once
+function refreshPages() {
+  revalidateTag(REVIEWS_TAG, { expire: 0 });
+  revalidatePath("/");
+  revalidatePath("/reviews");
+}
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 
@@ -47,7 +54,7 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: "Your review couldn't be saved. Please try again later." }, { status: 503 });
   }
   // The next visit to the home page or /reviews loads the list fresh, so the new card shows straight away
-  revalidateTag(REVIEWS_TAG, { expire: 0 });
+  refreshPages();
 
   const stars = `${"★".repeat(rating)}${"☆".repeat(5 - rating)}`;
   const content: EmailContent = {
@@ -76,6 +83,6 @@ export async function POST(req: NextRequest) {
 // Super admin > Reviews calls this after hiding, restoring or deleting a review. It only drops the cached list
 // (the page reloads from the database), so it needs no sign-in.
 export async function PUT() {
-  revalidateTag(REVIEWS_TAG, { expire: 0 });
+  refreshPages();
   return Response.json({ ok: true });
 }

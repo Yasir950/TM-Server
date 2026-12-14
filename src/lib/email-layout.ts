@@ -23,6 +23,8 @@ export type EmailContent = {
   /** Raw HTML placed above the rows (already escaped by the caller) */
   extraHtml?: string;
   button?: { label: string; url: string };
+  /** A second, lighter call to action in its own box under the button */
+  secondary?: { text: string; label: string; url: string };
   /** Small print under the card */
   footer?: string;
 };
@@ -59,6 +61,14 @@ ${
 </td></tr></table>`
     : ""
 }
+${
+  c.secondary
+    ? `<div style="margin:28px 0 0;padding:18px 20px;border:1px solid #e3eaf1;border-radius:12px;background:#f9fbfd;">
+<p style="margin:0 0 12px;color:#334155;font-size:15px;line-height:1.6;">${esc(c.secondary.text)}</p>
+<a href="${esc(c.secondary.url)}" style="color:#1468a8;font-size:15px;font-weight:700;text-decoration:none;">${esc(c.secondary.label)} &rarr;</a>
+</div>`
+    : ""
+}
 </td></tr>
 <tr><td align="center" style="padding:22px 12px;color:#8090a0;font-size:12px;line-height:1.5;">
 ${c.footer ? `${esc(c.footer)}<br>` : ""}${esc(APP_NAME)} · Where your team talks, meets and gets work done
@@ -78,6 +88,7 @@ export function renderText(c: EmailContent): string {
     c.rows?.filter(([, v]) => v).length ? `\n${c.rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}` : "",
     c.quote && `\n${c.quote}`,
     c.button && `\n${c.button.label}: ${c.button.url}`,
+    c.secondary && `\n${c.secondary.text}\n${c.secondary.label}: ${c.secondary.url}`,
     c.footer && `\n--\n${c.footer}`,
   ]
     .filter(Boolean)

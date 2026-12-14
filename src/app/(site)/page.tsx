@@ -86,33 +86,22 @@ export default function Home() {
               Download the app
             </Link>
           </div>
-          <div className="mx-auto mt-16 max-w-6xl">
-            <AppWindow />
-          </div>
-        </div>
-      </section>
-
-      {/* Social proof */}
-      <section className="border-b border-zinc-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-          <p className="text-center text-lg font-medium text-zinc-600">
-            Teams around the world manage their projects, tasks and conversations on {APP_NAME}
-          </p>
-          <dl className="mx-auto mt-10 grid max-w-3xl gap-6 sm:grid-cols-2">
+          {/* Social proof */}
+          <dl className="mx-auto mt-10 flex max-w-xl items-center justify-center divide-x divide-white/15">
             {[
-              ["50+", "organizations", "users"],
-              ["500+", "users", "messages"],
-            ].map(([n, label, icon]) => (
-              <div key={label} className="flex items-center gap-5 rounded-2xl border border-zinc-200 bg-tm-surface px-7 py-6">
-                <FeatureIcon name={icon as IconName} />
-                <div>
-                  <dt className="sr-only">{label}</dt>
-                  <dd className="text-4xl font-bold tracking-tight text-zinc-900 sm:text-5xl">{n}</dd>
-                  <dd className="mt-1 text-base font-medium text-zinc-500 capitalize">{label}</dd>
-                </div>
+              ["50+", "organizations"],
+              ["500+", "users"],
+            ].map(([n, label]) => (
+              <div key={label} className="flex flex-col-reverse px-8 sm:px-12">
+                <dt className="mt-1 text-sm text-white/60">{label}</dt>
+                <dd className="text-3xl font-bold tracking-tight text-white sm:text-4xl">{n}</dd>
               </div>
             ))}
           </dl>
+          <p className="mt-3 text-sm text-white/60">manage their projects, tasks and conversations on {APP_NAME}</p>
+          <div className="mx-auto mt-14 max-w-6xl">
+            <AppWindow />
+          </div>
         </div>
       </section>
 

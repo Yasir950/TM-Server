@@ -70,7 +70,7 @@ const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefi
 const num = (n: number | undefined) => (n ?? 0).toLocaleString();
 
 export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: () => void }) {
-  const [tab, setTab] = useState<"companies" | "users" | "requests" | "reviews">("companies");
+  const [tab, setTab] = useState<"companies" | "users" | "requests" | "reviews" | "email">("companies");
   const [stats, setStats] = useState<Stats | null>(null);
   const [notice, setNotice] = useState("");
   const [now] = useState(() => Date.now());
@@ -133,9 +133,9 @@ export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: 
       </section>
 
       <div className="pt-2">
-        <Tabs tabs={[["companies", "Companies"], ["users", "Users"], ["requests", "Requests"], ["reviews", "Reviews"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["companies", "Companies"], ["users", "Users"], ["requests", "Requests"], ["reviews", "Reviews"], ["email", "Email"]]} value={tab} onChange={setTab} />
       </div>
-      {tab === "companies" ? <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} /> : tab === "users" ? <Users notify={setNotice} /> : tab === "requests" ? <Requests notify={setNotice} /> : <Reviews notify={setNotice} />}
+      {tab === "companies" ? <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} /> : tab === "users" ? <Users notify={setNotice} /> : tab === "requests" ? <Requests notify={setNotice} /> : tab === "reviews" ? <Reviews notify={setNotice} /> : <EmailCampaigns notify={setNotice} />}
     </ViewShell>
   );
 }
@@ -410,6 +410,63 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
         ))}
         {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">{filter === "hidden" ? "No hidden reviews" : "No reviews"}</li>}
       </ul>
+    </div>
+  );
+}
+
+// One-off emails to every user (lib/campaigns, app/api/announce): preview, send a test to yourself, then send to everyone
+const CAMPAIGN = { id: "christmas-2026", name: "Christmas 2026: 3 months of Pro, free" };
+
+function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
+  const [busy, setBusy] = useState<"" | "test" | "all">("");
+  const [result, setResult] = useState("");
+
+  const send = async (mode: "test" | "all") => {
+    if (
+      mode === "all" &&
+      !confirm(
+        "Send the Christmas email to every user now?\n\nEvery company on Free is moved to Pro first, so the gift in the email is real. This can't be undone, and sending twice emails everyone twice.",
+      )
+    )
+      return;
+    setBusy(mode);
+    setResult("");
+    const { data: s } = await supabase.auth.getSession();
+    const res = await fetch("/api/announce", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+      body: JSON.stringify({ campaign: CAMPAIGN.id, mode }),
+    });
+    const body = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok) return notify(body.error || "Sending failed");
+    const msg =
+      mode === "test"
+        ? `Test sent to ${body.to}. Check your inbox.`
+        : `Sent to ${body.sent} of ${body.total} users${body.upgraded ? `; ${body.upgraded} ${body.upgraded === 1 ? "company" : "companies"} moved from Free to Pro` : ""}.`;
+    setResult(msg);
+    notify(msg);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-tm-line bg-white p-4">
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold">{CAMPAIGN.name}</div>
+          <div className="text-sm text-zinc-500">
+            Sent from info@workchime.app to every user, one email each. Companies on Free are moved to Pro first. Moving them back after 3 months is up to you,
+            in Companies.
+          </div>
+          {result && <div className="mt-1 text-sm text-tm-green">{result}</div>}
+        </div>
+        <button className={btnGhost} onClick={() => send("test")} disabled={!!busy}>
+          {busy === "test" ? "Sending…" : "Send test to me"}
+        </button>
+        <button className={btn} onClick={() => send("all")} disabled={!!busy}>
+          {busy === "all" ? "Sending…" : "Send to everyone"}
+        </button>
+      </div>
+      <iframe title="Email preview" src={`/api/announce?campaign=${CAMPAIGN.id}`} className="h-[900px] w-full rounded-2xl border border-tm-line bg-white" />
     </div>
   );
 }
