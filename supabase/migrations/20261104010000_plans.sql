@@ -14,7 +14,7 @@
 create table public.plans (
   id text primary key,
   name text not null,
-  price_cents int,                    -- per company per month; null = custom pricing
+  price_cents int,                    -- per user per month; null = custom pricing
   max_members int,                    -- active members, guests included; null = unlimited
   storage_bytes bigint,               -- total file storage
   max_file_bytes bigint,              -- largest single upload
@@ -34,7 +34,7 @@ create table public.plans (
 
 insert into public.plans values
   ('free', 'Free', 0, 10, 1073741824, 10485760, 90, 365, 2, 2, 2, false, false, false, false, false, false, 1),
-  ('pro', 'Pro', 10000, 250, 26843545600, 262144000, null, null, 10, null, null, true, true, true, true, true, true, 2),
+  ('pro', 'Pro', 100, 250, 26843545600, 262144000, null, null, 10, null, null, true, true, true, true, true, true, 2),
   ('enterprise', 'Enterprise', null, null, null, 262144000, null, null, 10, null, null, true, true, true, true, true, true, 3);
 
 alter table public.plans enable row level security;
