@@ -14,7 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 // The tab icon comes from app/icon.svg
+// The share preview image comes from app/opengraph-image.tsx; metadataBase makes its URL absolute, which link previews need
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://workchime.app"),
   title: APP_NAME,
   applicationName: APP_NAME,
   description: `${APP_NAME} team messaging`,

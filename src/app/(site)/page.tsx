@@ -93,7 +93,7 @@ export default function Home() {
               [
                 [50, "+", "organizations"],
                 [500, "+", "users"],
-                [4, "", "platforms: web, Windows, macOS & mobile"],
+                [4, "", "platforms"],
               ] as const
             ).map(([to, suffix, label]) => (
               <div key={label} className="flex flex-1 flex-col-reverse px-4 sm:px-8">

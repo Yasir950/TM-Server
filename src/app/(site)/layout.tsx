@@ -4,10 +4,14 @@ import { Header, Footer } from "@/components/site/Site";
 import AppOnly from "@/components/site/AppOnly";
 
 // The public website (/, /features, /download, …). On production app domains, / rewrites internally to /app.
+const title = `${APP_NAME}: where your team talks, meets and gets work done`;
+const description = `${APP_NAME} brings channels, direct messages, video meetings, task tracking and workflows together in one place for your whole company.`;
+
 export const metadata: Metadata = {
-  title: { default: `${APP_NAME}: where your team talks, meets and gets work done`, template: `%s | ${APP_NAME}` },
-  description: `${APP_NAME} brings channels, direct messages, video meetings, canvases and workflows together in one place for your whole company.`,
-  openGraph: { siteName: APP_NAME, type: "website" },
+  title: { default: title, template: `%s | ${APP_NAME}` },
+  description,
+  openGraph: { siteName: APP_NAME, type: "website", title, description },
+  twitter: { card: "summary_large_image", title, description },
 };
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
