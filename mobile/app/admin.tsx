@@ -15,7 +15,7 @@ type DlpRule = { id: string; name: string; pattern: string; action: "block" | "r
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
 type Audit = { id: number; actor: string | null; action: string; target: string | null; details: Record<string, unknown>; created_at: string };
 
-const PRO_PRICE = 100;
+const PRO_PRICE = 1; // per user per month, as on the web (src/lib/plans.ts)
 const FEATURES: [keyof Plan, string][] = [
   ["guests", "Guest accounts"],
   ["ai_summaries", "AI summaries"],
@@ -110,16 +110,16 @@ function PlanCard({ notify }: { notify: (s: string) => void }) {
   return (
     <Card title="Plan">
       <Text style={{ fontSize: 22, fontWeight: "800" }}>
-        {plan.name} <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}>{plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / month`}</Text>
+        {plan.name} <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}>{plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / user / month`}</Text>
       </Text>
       {company.upgrade_requested_at && <Text style={{ color: C.blue, fontSize: 12 }}>Upgrade requested {new Date(company.upgrade_requested_at).toLocaleDateString()}. We'll be in touch by email.</Text>}
-      {next && !asking && <Button title={next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/month` : "Talk to us about Enterprise"} onPress={() => setAsking(true)} />}
+      {next && !asking && <Button title={next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/user/month` : "Talk to us about Enterprise"} onPress={() => setAsking(true)} />}
       <GhostButton title="Compare plans" onPress={() => Linking.openURL(`${WEB_URL}/pricing`)} />
       {asking && (
         <View style={{ backgroundColor: "#f6f6f6", borderRadius: 10, padding: 12, gap: 8 }}>
           <Text style={{ color: "#555" }}>
             {next === "pro"
-              ? `Pro is $${PRO_PRICE} a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, AI summaries and every admin tool.`
+              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, AI summaries and every admin tool.`
               : "Tell us what you need and we'll reach out about custom limits and pricing."}
           </Text>
           <TextInput style={[field, { minHeight: 70, textAlignVertical: "top" }]} multiline maxLength={2000} placeholder="Anything we should know? (optional)" value={note} onChangeText={setNote} />

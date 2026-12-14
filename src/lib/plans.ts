@@ -4,7 +4,8 @@ import { appHref } from "./domains";
 // What the public pricing page shows. The limits the app enforces live in public.plans
 // (supabase/migrations/*_plans.sql); keep these numbers the same as that table.
 
-export const PRO_PRICE = 100;
+// Pro is billed per user (member) per month
+export const PRO_PRICE = 1;
 
 export type Tier = {
   id: "free" | "pro" | "enterprise";
@@ -28,6 +29,7 @@ export const tiers: Tier[] = [
     href: appHref("/?signup"),
     highlights: [
       "Up to 10 members",
+      "Projects and task tracker",
       "90 days of message history",
       "1 GB file storage, 10 MB per file",
       "1:1 voice and video calls",
@@ -39,12 +41,13 @@ export const tiers: Tier[] = [
     id: "pro",
     name: "Pro",
     price: `$${PRO_PRICE}`,
-    per: "per company / month",
+    per: "per user / month",
     blurb: "For growing teams that need unlimited history, bigger calls and admin controls.",
     cta: "Start on Pro",
     href: appHref("/?signup"),
     highlights: [
       "Up to 250 members",
+      "Projects and task tracker for the whole team",
       "Unlimited message history",
       "25 GB file storage, 250 MB per file",
       "Group calls with up to 10 people",
@@ -73,6 +76,16 @@ export const tiers: Tier[] = [
 
 type Cell = string | boolean;
 export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
+  [
+    "Task management",
+    [
+      ["Projects and task tracker", true, true, true],
+      ["Kanban boards and list view", true, true, true],
+      ["Assignees, due dates, priorities and labels", true, true, true],
+      ["Comments, change history and My tasks", true, true, true],
+      ["Assignment notifications", true, true, true],
+    ],
+  ],
   [
     "Messaging",
     [
@@ -120,7 +133,7 @@ export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
 ];
 
 export const faqs: [string, string][] = [
-  ["Is the Pro price per user?", `No. Pro is $${PRO_PRICE} a month for the whole company, for up to 250 members.`],
+  ["Is the Pro price per user?", `Yes. Pro is $${PRO_PRICE} per user a month, for up to 250 members, so you only pay for the people on your team.`],
   [
     "What happens to messages older than 90 days on Free?",
     `They are hidden, not deleted, and come back as soon as you upgrade. After a year on Free they are removed to keep ${APP_NAME} fast for everyone.`,

@@ -98,6 +98,7 @@ const footer: [string, [string, string][]][] = [
     "Product",
     [
       ["Features", "/features"],
+      ["Task management", "/features#tasks"],
       ["Channels & threads", "/features#messaging"],
       ["Meet", "/features#meet"],
       ["Canvas & clips", "/features#collaborate"],

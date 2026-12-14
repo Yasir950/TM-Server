@@ -6,12 +6,26 @@ import { SIGN_UP, btnPrimary, btnOutline, Eyebrow, FeatureIcon, CtaBand } from "
 
 export const metadata: Metadata = {
   title: "Features",
-  description: `Everything in ${APP_NAME}: channels, threads, Meet calls, canvases, clips, AI summaries, workflows, webhooks and enterprise admin controls.`,
+  description: `Everything in ${APP_NAME}: a project and task tracker, channels, threads, Meet calls, canvases, clips, AI summaries, workflows, webhooks and enterprise admin controls.`,
 };
 
 type Group = { id: string; eyebrow: string; title: string; intro: string; items: [IconName, string, string][] };
 
 const groups: Group[] = [
+  {
+    id: "tasks",
+    eyebrow: "Task management",
+    title: "Track every task from to do to done",
+    intro: "Give each project a board, break the work into tasks and keep the discussion on the task where everyone can find it.",
+    items: [
+      ["kanban", "Kanban boards", "Drag tasks between To do, In progress, In review and Done, and see what's blocked at a glance."],
+      ["list", "List view and filters", "Switch to a list and filter by assignee, priority, type or label to find the work that matters."],
+      ["check", "Tasks, bugs, stories and epics", "Every task gets a key like WEB-12, a type, a priority, labels, an estimate and a due date."],
+      ["users", "Owners and project teams", "Add people to a project, give each task an owner, and see everything on your plate in My tasks."],
+      ["bell", "Assignment notifications", "People are notified the moment a task is assigned to them, and overdue work is flagged."],
+      ["messages", "Comments and history", "Discuss the work on the task itself, with a full history of who changed what and when."],
+    ],
+  },
   {
     id: "messaging",
     eyebrow: "Messaging",

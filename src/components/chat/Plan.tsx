@@ -88,7 +88,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
           <p className="mt-1 flex items-baseline gap-2">
             <span className="text-2xl font-semibold">{plan.name}</span>
             <span className="text-sm text-zinc-500">
-              {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / month`}
+              {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / user / month`}
             </span>
           </p>
           {company.upgrade_requested_at && (
@@ -99,7 +99,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
         </div>
         {next && !asking && (
           <button className={btn} onClick={() => setAsking(true)}>
-            {next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/month` : "Talk to us about Enterprise"}
+            {next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/user/month` : "Talk to us about Enterprise"}
           </button>
         )}
         <a href="/pricing" target="_blank" rel="noreferrer" className={btnGhost}>
@@ -111,7 +111,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
         <div className="tm-fade mt-4 rounded-xl bg-tm-surface p-4">
           <p className="text-sm text-zinc-600">
             {next === "pro"
-              ? `Pro is $${PRO_PRICE} a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, AI summaries and every admin tool. We'll email you to confirm and switch your company over.`
+              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, AI summaries and every admin tool. We'll email you to confirm and switch your company over.`
               : "Tell us what you need and we'll reach out about custom limits and pricing."}
           </p>
           <textarea className={`${input} mt-3 min-h-20`} placeholder="Anything we should know? (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />

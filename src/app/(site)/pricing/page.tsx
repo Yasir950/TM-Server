@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
-import { tiers, comparison, faqs } from "@/lib/plans";
+import { tiers, comparison, faqs, PRO_PRICE } from "@/lib/plans";
 import { Icon } from "@/components/icons";
 import { Eyebrow, Check, CtaBand, NAVY, btnPrimary, btnOutline } from "@/components/site/Site";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: `${APP_NAME} is free for small teams. Pro is $100 a month per company for unlimited history, group calls, AI summaries and admin controls.`,
+  description: `${APP_NAME} is free for small teams. Pro is $${PRO_PRICE} per user a month for unlimited history, group calls, AI summaries and admin controls.`,
 };
 
 function Cell({ v }: { v: string | boolean }) {
@@ -29,7 +29,7 @@ export default function Pricing() {
           <Eyebrow>Pricing</Eyebrow>
           <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">Simple pricing for every company</h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-zinc-600">
-            Start free. Upgrade when your team needs more. One flat price per company, not per person.
+            Start free. Upgrade when your team needs more. Pro is just {`$${PRO_PRICE}`} per user a month, so you only pay for the people on your team.
           </p>
         </div>
       </section>

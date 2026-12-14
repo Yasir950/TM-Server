@@ -109,7 +109,7 @@ Each person enables it once with the "Enable notifications" button in the sideba
 Every company has a plan; the limits live in the `plans` table and are enforced by the database
 (`supabase/migrations/20261104010000_plans.sql`, which also explains how they were sized from Supabase's quotas).
 
-| | Free | Pro ($100 / company / month) | Enterprise |
+| | Free | Pro ($1 / user / month) | Enterprise |
 |---|---|---|---|
 | Members | 10 | 250 | unlimited |
 | Message history | 90 days (deleted after 1 year) | unlimited | unlimited |
