@@ -1,4 +1,4 @@
-// Server-only: one-off emails to every user, sent from Super admin > Email (app/api/announce).
+// Server-only: one-off emails to company owners, sent from Super admin > Email (app/api/announce).
 import { APP_NAME } from "@/lib/brand";
 import { ADMIN_ORIGIN, SITE_ORIGIN, esc, renderEmail, renderText, type EmailContent } from "@/lib/email-layout";
 

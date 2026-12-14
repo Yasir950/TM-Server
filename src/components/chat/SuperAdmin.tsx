@@ -2,11 +2,12 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { supabase, fmtBytes, type PlanId, type Profile, type Role } from "@/lib/supabase";
-import { Avatar, askText, RowSkeleton, Skeleton, Tabs, btn, btnGhost, input } from "../ui";
+import { Avatar, Mark, askText, RowSkeleton, Skeleton, Tabs, btn, btnGhost, input } from "../ui";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { CompanyLogo } from "./Company";
-import { ChannelIcon, Icon } from "../icons";
+import { ChannelIcon, Icon, type IconName } from "../icons";
+import { APP_NAME, RAIL } from "@/lib/brand";
 import { signOut } from "@/lib/push";
 import type { Review } from "@/lib/reviews";
 
@@ -69,15 +70,124 @@ type UserRow = {
 const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "–");
 const num = (n: number | undefined) => (n ?? 0).toLocaleString();
 
-export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: () => void }) {
-  const [tab, setTab] = useState<"companies" | "users" | "requests" | "reviews" | "email">("companies");
-  const [stats, setStats] = useState<Stats | null>(null);
+type Section = "overview" | "companies" | "users" | "requests" | "reviews" | "email";
+const SECTIONS: [Section, IconName, string, string][] = [
+  ["overview", "home", "Overview", "Platform activity at a glance"],
+  ["companies", "folder", "Companies", "Every company on the platform"],
+  ["users", "users", "Users", "Every account, its companies and access"],
+  ["requests", "messages", "Requests", "Contact form and upgrade requests"],
+  ["reviews", "star", "Reviews", "Customer reviews shown on the website"],
+  ["email", "send", "Email", "Emails to company owners"],
+];
+
+// `standalone` (the admin domain): its own app-style frame with a sidebar.
+// Inside a company workspace (Sidebar > Super admin) the app's sidebar is already there, so sections are tabs.
+export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpenWorkspace?: () => void; standalone?: boolean }) {
+  const { me } = useChat();
+  const [section, setSection] = useState<Section>(standalone ? "overview" : "companies");
   const [notice, setNotice] = useState("");
+
+  const body =
+    section === "overview" ? (
+      <Overview notify={setNotice} />
+    ) : section === "companies" ? (
+      <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} />
+    ) : section === "users" ? (
+      <Users notify={setNotice} />
+    ) : section === "requests" ? (
+      <Requests notify={setNotice} />
+    ) : section === "reviews" ? (
+      <Reviews notify={setNotice} />
+    ) : (
+      <EmailCampaigns notify={setNotice} />
+    );
+  const noticeBar = notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>;
+
+  if (!standalone)
+    return (
+      <ViewShell
+        icon="shield"
+        title="Super admin"
+        subtitle="Every company and user on the platform"
+        action={<button className={btnGhost} onClick={signOut}>Sign out</button>}
+      >
+        {noticeBar}
+        <Overview notify={setNotice} />
+        <div className="pt-2">
+          <Tabs tabs={SECTIONS.filter(([id]) => id !== "overview").map(([id, , label]) => [id, label])} value={section} onChange={setSection} />
+        </div>
+        {body}
+      </ViewShell>
+    );
+
+  const [, icon, title, subtitle] = SECTIONS.find(([id]) => id === section)!;
+  return (
+    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: RAIL }}>
+      <header className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
+        <Mark size={26} className="rounded-[25%]" />
+        <span className="font-semibold text-white">{APP_NAME}</span>
+        <span className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase">Super admin</span>
+        <span className="ml-auto flex items-center gap-2 text-sm text-white/80">
+          <Avatar profile={me} size={26} />
+          <span className="hidden sm:inline">{me.full_name || me.username}</span>
+        </span>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col bg-tm-surface md:flex-row md:gap-2 md:rounded-tl-2xl md:p-2">
+        <aside className="flex shrink-0 flex-col md:w-60">
+          {/* Phones: a scrolling strip of sections; desktop: a column with sign-out at the bottom */}
+          <nav className="flex gap-1 overflow-x-auto px-2 py-2 md:flex-1 md:flex-col md:gap-0.5 md:overflow-visible md:px-0 md:py-1">
+            {SECTIONS.map(([id, ic, label]) => (
+              <button
+                key={id}
+                onClick={() => setSection(id)}
+                className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[15px] whitespace-nowrap transition md:w-full md:py-1.5 ${
+                  section === id ? "tm-raised bg-white font-semibold text-tm-blue" : "text-zinc-600 hover:bg-white/70"
+                }`}
+              >
+                <span className="flex w-5 justify-center">
+                  <Icon name={ic} size={17} />
+                </span>
+                {label}
+              </button>
+            ))}
+          </nav>
+          <button
+            onClick={signOut}
+            className="hidden items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[15px] text-zinc-600 transition hover:bg-white/70 md:flex"
+          >
+            <span className="flex w-5 justify-center">
+              <Icon name="chevronLeft" size={17} />
+            </span>
+            Sign out
+          </button>
+        </aside>
+        <main className="tm-raised flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:rounded-2xl">
+          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-3 md:px-6">
+            <Icon name={icon} size={20} className="text-zinc-500" />
+            <span className="truncate text-lg font-semibold">{title}</span>
+            <span className="hidden truncate text-sm text-zinc-400 sm:inline">{subtitle}</span>
+            <button className={`${btnGhost} ml-auto md:hidden`} onClick={signOut}>
+              Sign out
+            </button>
+          </header>
+          <div key={section} className="tm-fade flex-1 space-y-3 overflow-y-auto p-3 md:p-6">
+            {noticeBar}
+            {body}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+// Platform totals and new companies per day (platform_stats)
+function Overview({ notify }: { notify: (s: string) => void }) {
+  const [stats, setStats] = useState<Stats | null>(null);
   const [now] = useState(() => Date.now());
 
   useEffect(() => {
-    supabase.rpc("platform_stats").then(({ data, error }) => (error ? setNotice(error.message) : setStats(data as Stats)));
-  }, []);
+    supabase.rpc("platform_stats").then(({ data, error }) => (error ? notify(error.message) : setStats(data as Stats)));
+  }, [notify]);
 
   // Last 30 days of new companies, including days with none
   const days = Array.from({ length: 30 }, (_, i) => {
@@ -87,13 +197,7 @@ export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: 
   const peak = Math.max(1, ...days.map((d) => d.count));
 
   return (
-    <ViewShell
-      icon="shield"
-      title="Super admin"
-      subtitle="Every company and user on the platform"
-      action={<button className={btnGhost} onClick={signOut}>Sign out</button>}
-    >
-      {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
+    <>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(
           [
@@ -117,7 +221,7 @@ export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: 
         ))}
       </div>
 
-      <section className="rounded-2xl border border-tm-line bg-white p-5">
+      <section className="mt-2 rounded-2xl border border-tm-line bg-white p-5">
         <h2 className="mb-3 text-sm font-semibold text-zinc-500">New companies per day · last 30 days</h2>
         <div className="flex h-24 items-end gap-0.5">
           {days.map((d) => (
@@ -131,12 +235,7 @@ export default function SuperAdminView({ onOpenWorkspace }: { onOpenWorkspace?: 
           <span>today</span>
         </div>
       </section>
-
-      <div className="pt-2">
-        <Tabs tabs={[["companies", "Companies"], ["users", "Users"], ["requests", "Requests"], ["reviews", "Reviews"], ["email", "Email"]]} value={tab} onChange={setTab} />
-      </div>
-      {tab === "companies" ? <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} /> : tab === "users" ? <Users notify={setNotice} /> : tab === "requests" ? <Requests notify={setNotice} /> : tab === "reviews" ? <Reviews notify={setNotice} /> : <EmailCampaigns notify={setNotice} />}
-    </ViewShell>
+    </>
   );
 }
 
@@ -414,7 +513,7 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-// One-off emails to every user (lib/campaigns, app/api/announce): preview, send a test to yourself, then send to everyone
+// One-off emails to company owners (lib/campaigns, app/api/announce): preview, send a test to yourself, then send
 const CAMPAIGN = { id: "christmas-2026", name: "Christmas 2026: 3 months of Pro, free" };
 
 function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
@@ -425,7 +524,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
     if (
       mode === "all" &&
       !confirm(
-        "Send the Christmas email to every user now?\n\nEvery company on Free is moved to Pro first, so the gift in the email is real. This can't be undone, and sending twice emails everyone twice.",
+        "Send the Christmas email to every company owner now?\n\nEvery company on Free is moved to Pro first, so the gift in the email is real. This can't be undone, and sending twice emails everyone twice.",
       )
     )
       return;
@@ -443,7 +542,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
     const msg =
       mode === "test"
         ? `Test sent to ${body.to}. Check your inbox.`
-        : `Sent to ${body.sent} of ${body.total} users${body.upgraded ? `; ${body.upgraded} ${body.upgraded === 1 ? "company" : "companies"} moved from Free to Pro` : ""}.${
+        : `Sent to ${body.sent} of ${body.total} company owners${body.upgraded ? `; ${body.upgraded} ${body.upgraded === 1 ? "company" : "companies"} moved from Free to Pro` : ""}.${
             body.errors?.length ? ` Failed: ${body.errors.join("; ")}` : ""
           }`;
     setResult(msg);
@@ -456,7 +555,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{CAMPAIGN.name}</div>
           <div className="text-sm text-zinc-500">
-            Sent from info@workchime.app to every user, one email each. Companies on Free are moved to Pro first. Moving them back after 3 months is up to you,
+            Sent from info@workchime.app to each company&apos;s owner, one email each. Companies on Free are moved to Pro first. Moving them back after 3 months is up to you,
             in Companies.
           </div>
           {result && <div className={`mt-1 text-sm break-words ${result.includes("Failed:") ? "text-red-600" : "text-tm-green"}`}>{result}</div>}
@@ -465,7 +564,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
           {busy === "test" ? "Sending…" : "Send test to me"}
         </button>
         <button className={btn} onClick={() => send("all")} disabled={!!busy}>
-          {busy === "all" ? "Sending…" : "Send to everyone"}
+          {busy === "all" ? "Sending…" : "Send to company owners"}
         </button>
       </div>
       <iframe title="Email preview" src={`/api/announce?campaign=${CAMPAIGN.id}`} className="h-[900px] w-full rounded-2xl border border-tm-line bg-white" />

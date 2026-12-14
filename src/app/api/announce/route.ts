@@ -3,11 +3,11 @@ import { createClient } from "@supabase/supabase-js";
 import { mailConfigured, sendBatch, sendMail } from "@/lib/mailer";
 import { findCampaign, renderCampaign, CAMPAIGNS } from "@/lib/campaigns";
 
-// Super admin > Email: one-off emails to every user (lib/campaigns).
+// Super admin > Email: one-off emails to company owners (lib/campaigns).
 // GET ?campaign=<id>        HTML preview of the email (no personal data, so no sign-in needed)
 // POST {campaign, mode}     signed-in super admins only (checked by the super-admin-only RPCs below):
 //   mode "test": sends the email to the signed-in super admin only
-//   mode "all":  moves every Free company to Pro when the campaign grants it, then emails every user, one email each
+//   mode "all":  moves every Free company to Pro when the campaign grants it, then emails each company's owner, one email each
 
 export async function GET(req: NextRequest) {
   const c = findCampaign(req.nextUrl.searchParams.get("campaign")) ?? CAMPAIGNS[0];
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
 }
 
 type UserRow = { id: string; full_name: string; username: string; email: string | null };
-type CompanyRow = { id: string; plan: string };
+type CompanyRow = { id: string; plan: string; owner_name: string | null; owner_email: string | null };
 
 const firstName = (u: { full_name?: string | null; username?: string | null }) => (u.full_name || u.username || "").trim().split(/\s+/)[0] ?? "";
 
@@ -46,10 +46,11 @@ export async function POST(req: NextRequest) {
     return ok ? Response.json({ sent: 1, to: me.email }) : Response.json({ error: "Resend refused the email; check the server logs" }, { status: 502 });
   }
 
+  const { data: companies, error: cErr } = await supabase.rpc("platform_companies");
+  if (cErr) return Response.json({ error: cErr.message }, { status: 500 });
+
   let upgraded = 0;
   if (campaign.grantsPro) {
-    const { data: companies, error: cErr } = await supabase.rpc("platform_companies");
-    if (cErr) return Response.json({ error: cErr.message }, { status: 500 });
     for (const c of (companies as CompanyRow[]).filter((c) => c.plan === "free")) {
       const { error: pErr } = await supabase.rpc("set_company_plan", { p_company: c.id, p_plan: "pro" });
       if (pErr) return Response.json({ error: `Could not move a company to Pro: ${pErr.message}`, upgraded }, { status: 500 });
@@ -57,10 +58,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Company owners only; someone who owns several companies gets one email
   const seen = new Set<string>();
-  const mails = (users as UserRow[])
-    .filter((u) => u.email && !seen.has(u.email.toLowerCase()) && seen.add(u.email.toLowerCase()))
-    .map((u) => ({ to: u.email!, ...renderCampaign(campaign, firstName(u)) }));
+  const mails = (companies as CompanyRow[])
+    .filter((c) => c.owner_email && !seen.has(c.owner_email.toLowerCase()) && seen.add(c.owner_email.toLowerCase()))
+    .map((c) => ({ to: c.owner_email!, ...renderCampaign(campaign, firstName({ full_name: c.owner_name })) }));
   const { sent, errors } = await sendBatch(mails);
   return Response.json({ sent, total: mails.length, upgraded, errors: errors.slice(0, 10) });
 }

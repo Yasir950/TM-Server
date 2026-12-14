@@ -44,10 +44,10 @@ export default function Chat() {
   // The admin host opens the platform overview until a super admin explicitly opens a company.
   if (superAdmin && (!company || (isAdminHost && !adminWorkspace)))
     return (
-      <div className="flex h-full flex-col bg-white pt-[env(safe-area-inset-top)]">
-        <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} />
+      <>
+        <SuperAdminView standalone onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} />
         <InviteFromUrl />
-      </div>
+      </>
     );
   if (!company)
     return (
