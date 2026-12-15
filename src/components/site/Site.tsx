@@ -9,9 +9,9 @@ import { appHref } from "@/lib/domains";
 export const SIGN_IN = appHref("/?signin");
 export const SIGN_UP = appHref("/?signup");
 
-export const NAVY = "#0f2d4d";
+export const NAVY = "#0b105f"; // Midnight
 
-// `animated` has the three dots take turns swapping corners
+// `animated` has a soft highlight sweep across the icon once a minute
 export function Mark({ size = 32, className = "", animated }: { size?: number; className?: string; animated?: boolean }) {
   const src = animated ? "/asset/AppIconAnimated.svg" : "/asset/AppIcon.svg";
   // eslint-disable-next-line @next/next/no-img-element
@@ -20,9 +20,10 @@ export function Mark({ size = 32, className = "", animated }: { size?: number; c
 
 export function Wordmark({ light }: { light?: boolean }) {
   return (
-    <Link href="/" className="inline-flex items-center gap-2.5" aria-label={`${APP_NAME} home`}>
-      <Mark size={32} className="shadow-sm" animated />
-      <span className={`text-xl font-semibold tracking-[-0.02em] ${light ? "text-white" : "text-zinc-900"}`}>{APP_NAME}</span>
+    <Link href="/" className="inline-flex items-center" aria-label={`${APP_NAME} home`}>
+      {/* The horizontal logo artwork: Midnight wordmark on light backgrounds, the reverse (white) one on dark */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={light ? "/asset/LogoReverse.svg" : "/asset/Logo.svg"} alt={APP_NAME} width={144} height={36} className="h-9 w-auto" />
     </Link>
   );
 }
@@ -37,8 +38,9 @@ const nav: [string, string][] = [
 
 export const btnPrimary =
   "inline-flex items-center justify-center gap-2 rounded-xl bg-tm-blue px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-tm-blue-dark active:scale-[0.98]";
-export const btnGreen =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-tm-green px-6 py-3.5 text-base font-semibold text-white shadow-lg shadow-black/10 transition hover:brightness-95 active:scale-[0.98]";
+// The brand gradient (Cyan -> Electric blue), for the main call to action on dark Midnight sections
+export const btnAccent =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-tm-cyan to-tm-blue px-6 py-3.5 text-base font-semibold text-white shadow-lg shadow-black/10 transition hover:brightness-110 active:scale-[0.98]";
 export const btnOutlineLight =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-white/30 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-white/10 active:scale-[0.98]";
 export const btnOutline =
@@ -171,7 +173,7 @@ export function Eyebrow({ children, light }: { children: React.ReactNode; light?
 }
 
 export function FeatureIcon({ name, tone = "blue" }: { name: IconName; tone?: "blue" | "green" | "navy" }) {
-  const tones = { blue: "bg-tm-blue-light text-tm-blue", green: "bg-tm-green-light text-tm-green", navy: "bg-white/10 text-white" };
+  const tones = { blue: "bg-tm-blue-light text-tm-blue", green: "bg-tm-indigo/10 text-tm-indigo", navy: "bg-white/10 text-white" };
   return (
     <span className={`inline-flex h-11 w-11 items-center justify-center rounded-xl ${tones[tone]}`}>
       <Icon name={name} size={22} />
@@ -201,7 +203,7 @@ export function CtaBand() {
           <h2 className="mx-auto max-w-2xl text-3xl font-bold tracking-tight text-white sm:text-5xl">Bring your team together on {APP_NAME}</h2>
           <p className="mx-auto mt-5 max-w-xl text-lg text-white/70">Create a company workspace in a minute, invite your teammates with a link, and start talking.</p>
           <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href={SIGN_UP} className={btnGreen}>
+            <Link href={SIGN_UP} className={btnAccent}>
               Get started
             </Link>
             <Link href="/download" className={btnOutlineLight}>

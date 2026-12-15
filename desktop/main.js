@@ -526,7 +526,7 @@ function createWindow() {
     minWidth: 480,
     minHeight: 400,
     title: "Workchime",
-    backgroundColor: "#0f2d4d",
+    backgroundColor: "#0b105f",
     autoHideMenuBar: true,
     show: !startHidden,
     // Keep realtime and ring timers running at full speed while hidden in the tray

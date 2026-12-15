@@ -89,7 +89,7 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
 
   const body =
     section === "overview" ? (
-      <Overview notify={setNotice} />
+      <Overview notify={setNotice} full />
     ) : section === "companies" ? (
       <Companies notify={setNotice} onOpenWorkspace={onOpenWorkspace} />
     ) : section === "users" ? (
@@ -101,7 +101,15 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
     ) : (
       <EmailCampaigns notify={setNotice} />
     );
-  const noticeBar = notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>;
+  const noticeBar = notice && (
+    <div className="tm-fade-up flex items-center gap-2 rounded-xl border border-tm-blue/15 bg-tm-blue-light px-4 py-2.5 text-sm text-tm-blue-dark">
+      <Icon name="checkCircle" size={16} className="shrink-0" />
+      <span className="min-w-0 flex-1">{notice}</span>
+      <button onClick={() => setNotice("")} className="shrink-0 text-tm-blue-dark/60 hover:text-tm-blue-dark" title="Dismiss">
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  );
 
   if (!standalone)
     return (
@@ -121,56 +129,69 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
     );
 
   const [, icon, title, subtitle] = SECTIONS.find(([id]) => id === section)!;
+  const tone = SECTION_TONE[section];
   return (
-    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: RAIL }}>
-      <header className="flex h-12 shrink-0 items-center gap-3 px-3 md:px-4">
-        <Mark size={26} className="rounded-[25%]" />
-        <span className="font-semibold text-white">{APP_NAME}</span>
-        <span className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-semibold tracking-wide text-white uppercase">Super admin</span>
-        <span className="ml-auto flex items-center gap-2 text-sm text-white/80">
+    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: `linear-gradient(135deg, ${RAIL} 0%, #0d1f9e 60%, #0755f4 140%)` }}>
+      <header className="flex h-14 shrink-0 items-center gap-3 px-3 md:px-5">
+        <Mark size={28} className="rounded-[25%] shadow-lg shadow-black/20" />
+        <span className="text-[17px] font-semibold tracking-tight text-white">{APP_NAME}</span>
+        <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-amber-950 uppercase shadow-sm">
+          <Icon name="shield" size={12} />
+          Super admin
+        </span>
+        <span className="ml-auto flex items-center gap-2.5 rounded-full bg-white/10 py-1 pr-3 pl-1 text-sm text-white/90 ring-1 ring-white/15">
           <Avatar profile={me} size={26} />
           <span className="hidden sm:inline">{me.full_name || me.username}</span>
         </span>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col bg-tm-surface md:flex-row md:gap-2 md:rounded-tl-2xl md:p-2">
+      <div className="flex min-h-0 flex-1 flex-col bg-tm-surface md:flex-row md:gap-3 md:rounded-tl-3xl md:p-3">
         <aside className="flex shrink-0 flex-col md:w-60">
+          <div className="hidden px-3 pt-2 pb-2 text-[11px] font-semibold tracking-wider text-zinc-400 uppercase md:block">Platform</div>
           {/* Phones: a scrolling strip of sections; desktop: a column with sign-out at the bottom */}
-          <nav className="flex gap-1 overflow-x-auto px-2 py-2 md:flex-1 md:flex-col md:gap-0.5 md:overflow-visible md:px-0 md:py-1">
-            {SECTIONS.map(([id, ic, label]) => (
-              <button
-                key={id}
-                onClick={() => setSection(id)}
-                className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[15px] whitespace-nowrap transition md:w-full md:py-1.5 ${
-                  section === id ? "tm-raised bg-white font-semibold text-tm-blue" : "text-zinc-600 hover:bg-white/70"
-                }`}
-              >
-                <span className="flex w-5 justify-center">
-                  <Icon name={ic} size={17} />
-                </span>
-                {label}
-              </button>
-            ))}
+          <nav className="flex gap-1 overflow-x-auto px-2 py-2 md:flex-1 md:flex-col md:gap-1 md:overflow-visible md:px-0 md:py-0">
+            {SECTIONS.map(([id, ic, label]) => {
+              const t = SECTION_TONE[id];
+              const on = section === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => setSection(id)}
+                  className={`group flex shrink-0 items-center gap-3 rounded-xl px-2 py-1.5 text-left text-[15px] whitespace-nowrap transition md:w-full ${
+                    on ? "bg-white font-semibold text-zinc-900 shadow-sm ring-1 ring-tm-line" : "text-zinc-600 hover:bg-white/70 hover:text-zinc-900"
+                  }`}
+                >
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${on ? `${t.solid} text-white shadow-sm` : `${t.soft} ${t.text} group-hover:scale-105`}`}>
+                    <Icon name={ic} size={15} />
+                  </span>
+                  {label}
+                </button>
+              );
+            })}
           </nav>
           <button
             onClick={signOut}
-            className="hidden items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[15px] text-zinc-600 transition hover:bg-white/70 md:flex"
+            className="hidden items-center gap-3 rounded-xl px-2 py-1.5 text-left text-[15px] text-zinc-500 transition hover:bg-red-50 hover:text-red-600 md:flex"
           >
-            <span className="flex w-5 justify-center">
-              <Icon name="chevronLeft" size={17} />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-100">
+              <Icon name="chevronLeft" size={15} />
             </span>
             Sign out
           </button>
         </aside>
-        <main className="tm-raised flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white md:rounded-2xl">
-          <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-3 md:px-6">
-            <Icon name={icon} size={20} className="text-zinc-500" />
-            <span className="truncate text-lg font-semibold">{title}</span>
-            <span className="hidden truncate text-sm text-zinc-400 sm:inline">{subtitle}</span>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white shadow-sm ring-1 ring-tm-line md:rounded-3xl">
+          <header className="flex h-16 shrink-0 items-center gap-3 border-b border-tm-line px-3 md:px-6">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone.solid} text-white shadow-sm`}>
+              <Icon name={icon} size={18} />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-lg leading-tight font-semibold tracking-tight">{title}</span>
+              <span className="hidden truncate text-xs text-zinc-400 sm:block">{subtitle}</span>
+            </span>
             <button className={`${btnGhost} ml-auto md:hidden`} onClick={signOut}>
               Sign out
             </button>
           </header>
-          <div key={section} className="tm-fade flex-1 space-y-3 overflow-y-auto p-3 md:p-6">
+          <div key={section} className="tm-fade flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-tm-surface/60 to-white p-3 md:p-6">
             {noticeBar}
             {body}
           </div>
@@ -180,14 +201,63 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
   );
 }
 
+// Accent colours per section and per stat card (full class names so Tailwind keeps them)
+const TONES = {
+  blue: { solid: "bg-tm-blue", soft: "bg-tm-blue-light", text: "text-tm-blue", bar: "from-tm-blue to-sky-400" },
+  green: { solid: "bg-tm-green", soft: "bg-tm-green-light", text: "text-tm-green", bar: "from-tm-green to-emerald-300" },
+  violet: { solid: "bg-violet-500", soft: "bg-violet-50", text: "text-violet-600", bar: "from-violet-500 to-fuchsia-400" },
+  amber: { solid: "bg-amber-500", soft: "bg-amber-50", text: "text-amber-600", bar: "from-amber-500 to-orange-300" },
+  rose: { solid: "bg-rose-500", soft: "bg-rose-50", text: "text-rose-600", bar: "from-rose-500 to-pink-300" },
+  sky: { solid: "bg-sky-500", soft: "bg-sky-50", text: "text-sky-600", bar: "from-sky-500 to-cyan-300" },
+};
+const SECTION_TONE: Record<Section, (typeof TONES)[keyof typeof TONES]> = {
+  overview: TONES.blue,
+  companies: TONES.violet,
+  users: TONES.green,
+  requests: TONES.amber,
+  reviews: TONES.rose,
+  email: TONES.sky,
+};
+const PLAN_STYLE: Record<PlanId, string> = {
+  free: "bg-zinc-100 text-zinc-700 ring-zinc-200",
+  pro: "bg-tm-blue-light text-tm-blue-dark ring-tm-blue/20",
+  enterprise: "bg-violet-50 text-violet-700 ring-violet-200",
+};
+
+// Initials in a coloured circle, for rows that have a name but no profile
+const Initials = ({ name, size = 36 }: { name: string; size?: number }) => {
+  const colors = ["from-tm-blue to-sky-400", "from-violet-500 to-fuchsia-400", "from-tm-green to-emerald-300", "from-amber-500 to-orange-300", "from-rose-500 to-pink-300"];
+  const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${colors[(name.charCodeAt(0) || 0) % colors.length]} font-semibold text-white`}
+      style={{ width: size, height: size, fontSize: size * 0.38 }}
+    >
+      {letters}
+    </span>
+  );
+};
+
+// A small icon + number, used in list rows
+const Metric = ({ icon, children, title, className = "" }: { icon: IconName; children: React.ReactNode; title?: string; className?: string }) => (
+  <span title={title} className={`inline-flex items-center gap-1.5 rounded-lg bg-tm-surface px-2 py-1 text-xs text-zinc-600 tabular-nums ${className}`}>
+    <Icon name={icon} size={12} className="text-zinc-400" />
+    {children}
+  </span>
+);
+
 // Platform totals and new companies per day (platform_stats)
-function Overview({ notify }: { notify: (s: string) => void }) {
+function Overview({ notify, full }: { notify: (s: string) => void; full?: boolean }) {
+  const { me } = useChat();
   const [stats, setStats] = useState<Stats | null>(null);
+  const [companies, setCompanies] = useState<CompanyRow[] | null>(null);
   const [now] = useState(() => Date.now());
+  const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
     supabase.rpc("platform_stats").then(({ data, error }) => (error ? notify(error.message) : setStats(data as Stats)));
-  }, [notify]);
+    if (full) supabase.rpc("platform_companies").then(({ data, error }) => (error ? notify(error.message) : setCompanies(data ?? [])));
+  }, [notify, full]);
 
   // Last 30 days of new companies, including days with none
   const days = Array.from({ length: 30 }, (_, i) => {
@@ -195,46 +265,182 @@ function Overview({ notify }: { notify: (s: string) => void }) {
     return { day: d, count: stats?.daily_companies.find((x) => x.day === d)?.count ?? 0 };
   });
   const peak = Math.max(1, ...days.map((d) => d.count));
+  const total30 = days.reduce((s, d) => s + d.count, 0);
+  const shownDay = hover !== null ? days[hover] : null;
+  const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+  const cards = [
+    ["Registered companies", stats?.companies, `+${num(stats?.companies_30d)} in 30 days`, "folder", TONES.violet],
+    ["Users", stats?.users, `+${num(stats?.users_30d)} in 30 days`, "users", TONES.green],
+    ["Messages · 7 days", stats?.messages_7d, `${num(stats?.messages)} all time`, "messages", TONES.blue],
+    ["Active users · 7 days", stats?.active_7d, `${num(stats?.channels)} channels`, "zap", TONES.amber],
+  ] as const;
+
+  const plans = (["free", "pro", "enterprise"] as const).map((p) => [p, companies?.filter((c) => c.plan === p).length ?? 0] as const);
+  const planBar = { free: "bg-zinc-300", pro: "bg-tm-blue", enterprise: "bg-violet-500" } as const;
+  const top = [...(companies ?? [])].sort((a, b) => b.messages_7d - a.messages_7d).slice(0, 5);
+  const topPeak = Math.max(1, ...top.map((c) => c.messages_7d));
+  const upgrades = companies?.filter((c) => c.upgrade_requested_at).length ?? 0;
+  const hour = new Date(now).getHours();
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {(
-          [
-            ["Registered companies", stats?.companies, `+${num(stats?.companies_30d)} in 30 days`],
-            ["Users", stats?.users, `+${num(stats?.users_30d)} in 30 days`],
-            ["Messages · 7 days", stats?.messages_7d, `${num(stats?.messages)} all time`],
-            ["Active users · 7 days", stats?.active_7d, `${num(stats?.channels)} channels`],
-          ] as const
-        ).map(([label, v, sub]) => (
-          <div key={label} className="rounded-2xl border border-tm-line bg-white p-4">
-            <div className="text-xs text-zinc-500">{label}</div>
+      {full && (
+        <section
+          className="relative overflow-hidden rounded-3xl p-6 text-white shadow-sm md:p-7"
+          style={{ background: `linear-gradient(120deg, ${RAIL} 0%, #1008d9 55%, #0755f4 100%)` }}
+        >
+          <div className="pointer-events-none absolute -top-16 -right-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
+          <div className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-tm-green/30 blur-3xl" />
+          <div className="relative flex flex-wrap items-end gap-6">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm text-white/70">{hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"},</div>
+              <div className="mt-0.5 text-2xl font-semibold tracking-tight md:text-3xl">{(me.full_name || me.username).split(" ")[0]}</div>
+              <div className="mt-2 text-sm text-white/80">
+                {stats ? (
+                  <>
+                    <b className="font-semibold text-white">{num(stats.companies_30d)}</b> new companies and <b className="font-semibold text-white">{num(stats.users_30d)}</b> new users in the last 30 days.
+                  </>
+                ) : (
+                  "Loading platform activity…"
+                )}
+              </div>
+            </div>
+            {upgrades > 0 && (
+              <span className="flex items-center gap-2 rounded-full bg-amber-400/90 px-3 py-1.5 text-xs font-semibold text-amber-950 shadow">
+                <Icon name="chevronsUp" size={14} />
+                {upgrades} upgrade {upgrades === 1 ? "request" : "requests"} waiting
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {cards.map(([label, v, sub, ic, t]) => (
+          <div key={label} className="group relative overflow-hidden rounded-2xl border border-tm-line bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
+            <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${t.bar}`} />
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-xs font-medium text-zinc-500">{label}</div>
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${t.soft} ${t.text} transition group-hover:scale-110`}>
+                <Icon name={ic} size={16} />
+              </span>
+            </div>
             {stats ? (
               <>
-                <div className="mt-1 text-2xl font-semibold tabular-nums">{num(v)}</div>
-                <div className="text-xs text-zinc-400">{sub}</div>
+                <div className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{num(v)}</div>
+                <div className={`mt-0.5 text-xs font-medium ${sub.startsWith("+") ? "text-tm-green" : "text-zinc-400"}`}>{sub}</div>
               </>
             ) : (
-              <Skeleton className="mt-2 h-7 w-16" />
+              <>
+                <Skeleton className="mt-2 h-8 w-20" />
+                <Skeleton className="mt-2 h-3 w-24" />
+              </>
             )}
           </div>
         ))}
       </div>
 
-      <section className="mt-2 rounded-2xl border border-tm-line bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold text-zinc-500">New companies per day · last 30 days</h2>
-        <div className="flex h-24 items-end gap-0.5">
-          {days.map((d) => (
-            <div key={d.day} className="group flex h-full flex-1 items-end" title={`${d.day}: ${d.count}`}>
-              <div className="w-full rounded-t bg-tm-blue/70 transition group-hover:bg-tm-blue" style={{ height: `${(d.count / peak) * 100}%`, minHeight: d.count ? 2 : 0 }} />
-            </div>
-          ))}
+      <section className="rounded-2xl border border-tm-line bg-white p-5">
+        <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-sm font-semibold text-zinc-800">New companies per day</h2>
+          <span className="text-xs text-zinc-400">last 30 days</span>
+          <span className="ml-auto text-sm tabular-nums">
+            {shownDay ? (
+              <>
+                <b className="font-semibold">{shownDay.count}</b> <span className="text-zinc-500">on {fmtDay(shownDay.day)}</span>
+              </>
+            ) : (
+              <>
+                <b className="font-semibold">{num(total30)}</b> <span className="text-zinc-500">total</span>
+              </>
+            )}
+          </span>
         </div>
-        <div className="mt-1 flex justify-between text-[11px] text-zinc-400">
-          <span>{days[0].day.slice(5)}</span>
-          <span>today</span>
+        <div className="relative">
+          {/* Gridlines at 0, 50% and 100% of the peak */}
+          <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+            {[peak, Math.round(peak / 2), 0].map((v, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="w-5 text-right text-[10px] text-zinc-300 tabular-nums">{v}</span>
+                <div className="flex-1 border-t border-dashed border-zinc-100" />
+              </div>
+            ))}
+          </div>
+          <div className="relative ml-7 flex h-36 items-end gap-1" onMouseLeave={() => setHover(null)}>
+            {days.map((d, i) => (
+              <div key={d.day} className="flex h-full flex-1 cursor-default items-end" onMouseEnter={() => setHover(i)} title={`${fmtDay(d.day)}: ${d.count}`}>
+                <div
+                  className={`w-full rounded-t-md bg-gradient-to-t transition-all duration-300 ${
+                    hover === i ? "from-tm-blue-dark to-tm-blue" : hover === null ? "from-tm-blue/80 to-sky-400/80" : "from-tm-blue/40 to-sky-400/40"
+                  }`}
+                  style={{ height: `${(d.count / peak) * 100}%`, minHeight: d.count ? 3 : 0 }}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="mt-2 ml-7 flex justify-between text-[11px] text-zinc-400">
+          <span>{fmtDay(days[0].day)}</span>
+          <span>{fmtDay(days[15].day)}</span>
+          <span>Today</span>
         </div>
       </section>
+
+      {full && (
+        <div className="grid gap-3 lg:grid-cols-5">
+          <section className="rounded-2xl border border-tm-line bg-white p-5 lg:col-span-2">
+            <h2 className="mb-4 text-sm font-semibold text-zinc-800">Plans</h2>
+            {!companies ? (
+              <RowSkeleton count={3} size={20} />
+            ) : (
+              <>
+                <div className="flex h-3 overflow-hidden rounded-full bg-zinc-100">
+                  {plans.map(([p, n]) => n > 0 && <div key={p} className={`${planBar[p]} transition-all`} style={{ width: `${(n / companies.length) * 100}%` }} />)}
+                </div>
+                <ul className="mt-4 space-y-2.5">
+                  {plans.map(([p, n]) => (
+                    <li key={p} className="flex items-center gap-3 text-sm">
+                      <span className={`h-2.5 w-2.5 rounded-full ${planBar[p]}`} />
+                      <span className="flex-1 capitalize">{p}</span>
+                      <span className="font-semibold tabular-nums">{num(n)}</span>
+                      <span className="w-10 text-right text-xs text-zinc-400 tabular-nums">{companies.length ? Math.round((n / companies.length) * 100) : 0}%</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+          <section className="rounded-2xl border border-tm-line bg-white p-5 lg:col-span-3">
+            <h2 className="mb-4 text-sm font-semibold text-zinc-800">
+              Most active companies <span className="font-normal text-zinc-400">· messages in 7 days</span>
+            </h2>
+            {!companies ? (
+              <RowSkeleton count={5} size={28} />
+            ) : top.length === 0 ? (
+              <p className="py-4 text-sm text-zinc-400">No companies yet</p>
+            ) : (
+              <ul className="space-y-3">
+                {top.map((c, i) => (
+                  <li key={c.id} className="flex items-center gap-3">
+                    <span className="w-4 text-xs font-semibold text-zinc-300 tabular-nums">{i + 1}</span>
+                    <CompanyLogo company={c} size={28} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2 text-sm">
+                        <span className="truncate font-medium">{c.name}</span>
+                        <span className="shrink-0 text-xs text-zinc-500 tabular-nums">{num(c.messages_7d)}</span>
+                      </span>
+                      <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                        <span className="block h-full rounded-full bg-gradient-to-r from-tm-cyan to-tm-blue" style={{ width: `${(c.messages_7d / topPeak) * 100}%` }} />
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
     </>
   );
 }
@@ -296,10 +502,10 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
         {shown && <span className="text-sm text-zinc-500">{shown.length} {shown.length === 1 ? "company" : "companies"}</span>}
       </div>
       {!shown && <RowSkeleton />}
-      <ul className="divide-y divide-tm-line rounded-2xl border border-tm-line bg-white">
+      <ul className="divide-y divide-tm-line overflow-hidden rounded-2xl border border-tm-line bg-white">
         {shown?.map((c) => (
-          <li key={c.id}>
-            <div className="flex flex-wrap items-center gap-3 p-3">
+          <li key={c.id} className={open === c.id ? "bg-tm-surface/40" : ""}>
+            <div className="flex flex-wrap items-center gap-3 p-3 transition hover:bg-tm-surface/60">
               <button onClick={() => expand(c.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                 <Icon name="chevronDown" size={16} className={`shrink-0 text-zinc-400 transition-transform ${open === c.id ? "" : "-rotate-90"}`} />
                 <CompanyLogo company={c} size={36} />
@@ -319,16 +525,20 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
                   </span>
                 </span>
               </button>
-              <span className="flex gap-4 text-xs text-zinc-500 tabular-nums">
-                <span title="Active members">{num(c.members)} members</span>
-                <span title="Channels">{num(c.channels)} channels</span>
-                <span title={`${num(c.messages)} messages all time`}>{num(c.messages_7d)} msgs · 7d</span>
-                <span className="hidden md:inline" title="Last message">last {fmtDate(c.last_activity)}</span>
-                <span title="File storage">{fmtBytes(c.storage_bytes)}</span>
+              <span className="flex flex-wrap gap-1.5">
+                <Metric icon="users" title="Active members">{num(c.members)}</Metric>
+                <Metric icon="hash" title="Channels">{num(c.channels)}</Metric>
+                <Metric icon="messages" title={`${num(c.messages)} messages all time; ${num(c.messages_7d)} in 7 days`}>
+                  {num(c.messages_7d)} · 7d
+                </Metric>
+                <Metric icon="clock" title="Last message" className="hidden md:inline-flex">
+                  {fmtDate(c.last_activity)}
+                </Metric>
+                <Metric icon="archive" title="File storage">{fmtBytes(c.storage_bytes)}</Metric>
               </span>
-              <span className="flex gap-2">
+              <span className="flex items-center gap-2">
                 <select
-                  className="rounded-lg border border-tm-line bg-white px-2 py-1 text-sm font-medium"
+                  className={`cursor-pointer rounded-full border-0 px-3 py-1 text-xs font-semibold ring-1 outline-none ${PLAN_STYLE[c.plan]}`}
                   value={c.plan}
                   onChange={(e) => setPlan(c, e.target.value as PlanId)}
                   title="Plan"
@@ -410,16 +620,22 @@ function Requests({ notify }: { notify: (s: string) => void }) {
         Show handled
       </label>
       {!shown && <RowSkeleton />}
-      <ul className="divide-y divide-tm-line rounded-2xl border border-tm-line bg-white">
+      <ul className="space-y-2">
         {shown?.map((r) => (
-          <li key={r.id} className={`p-4 ${r.handled_at ? "opacity-60" : ""}`}>
+          <li
+            key={r.id}
+            className={`rounded-2xl border border-l-4 border-tm-line bg-white p-4 transition hover:shadow-sm ${r.handled_at ? "opacity-60" : ""} ${
+              r.kind === "general" ? "border-l-zinc-300" : r.kind === "upgrade" ? "border-l-tm-green" : "border-l-tm-blue"
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-2">
+              <Initials name={r.name} size={32} />
+              <span className="font-semibold">{r.name}</span>
               <span
-                className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${r.kind === "general" ? "bg-zinc-100 text-zinc-600" : r.kind === "upgrade" ? "bg-tm-green-light text-tm-green" : "bg-tm-blue-light text-tm-blue-dark"}`}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${r.kind === "general" ? "bg-zinc-100 text-zinc-600" : r.kind === "upgrade" ? "bg-tm-green-light text-tm-green" : "bg-tm-blue-light text-tm-blue-dark"}`}
               >
                 {KIND_LABEL[r.kind]}
               </span>
-              <span className="font-semibold">{r.name}</span>
               <a href={`mailto:${r.email}`} className="text-sm text-tm-blue hover:underline">
                 {r.email}
               </a>
@@ -430,10 +646,15 @@ function Requests({ notify }: { notify: (s: string) => void }) {
                 {r.handled_at ? "Reopen" : "Mark handled"}
               </button>
             </div>
-            {r.message && <p className="mt-2 text-sm whitespace-pre-wrap text-zinc-700">{r.message}</p>}
+            {r.message && <p className="mt-3 rounded-xl bg-tm-surface px-3.5 py-2.5 text-sm whitespace-pre-wrap text-zinc-700">{r.message}</p>}
           </li>
         ))}
-        {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">No open requests</li>}
+        {shown?.length === 0 && (
+          <li className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-tm-line bg-white p-10 text-center text-sm text-zinc-400">
+            <Icon name="checkCircle" size={28} className="text-tm-green" />
+            All caught up. No open requests.
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -479,15 +700,16 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
     <div className="space-y-3">
       <Tabs tabs={[["approved", "On the site"], ["hidden", "Hidden"], ["all", "All"]]} value={filter} onChange={setFilter} />
       {!shown && <RowSkeleton />}
-      <ul className="divide-y divide-tm-line rounded-2xl border border-tm-line bg-white">
+      <ul className="grid gap-3 xl:grid-cols-2">
         {shown?.map((r) => (
-          <li key={r.id} className="p-4">
+          <li key={r.id} className="flex flex-col rounded-2xl border border-tm-line bg-white p-4 transition hover:shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-amber-500" aria-label={`${r.rating} out of 5 stars`}>
-                {"★".repeat(r.rating)}
-                <span className="text-zinc-300">{"★".repeat(5 - r.rating)}</span>
-              </span>
+              <Initials name={r.name} size={32} />
               <span className="font-semibold">{r.name}</span>
+              <span className="text-amber-400" aria-label={`${r.rating} out of 5 stars`}>
+                {"★".repeat(r.rating)}
+                <span className="text-zinc-200">{"★".repeat(5 - r.rating)}</span>
+              </span>
               {r.company && <span className="text-sm text-zinc-500">· {r.company}</span>}
               {r.company_size && <span className="text-sm text-zinc-500">· {r.company_size} people</span>}
               <span className="text-sm text-zinc-500">· {r.country}</span>
@@ -504,10 +726,14 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
                 <Icon name="trash" size={16} />
               </button>
             </div>
-            <p className="mt-2 text-sm whitespace-pre-wrap text-zinc-700">{r.description}</p>
+            <p className="mt-3 flex-1 border-l-2 border-amber-200 pl-3 text-sm whitespace-pre-wrap text-zinc-700 italic">{r.description}</p>
           </li>
         ))}
-        {shown?.length === 0 && <li className="p-6 text-center text-sm text-zinc-400">{filter === "hidden" ? "No hidden reviews" : "No reviews"}</li>}
+        {shown?.length === 0 && (
+          <li className="rounded-2xl border border-dashed border-tm-line bg-white p-10 text-center text-sm text-zinc-400 xl:col-span-2">
+            {filter === "hidden" ? "No hidden reviews" : "No reviews"}
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -618,15 +844,22 @@ function Users({ notify }: { notify: (s: string) => void }) {
         {shown && <span className="text-sm text-zinc-500">{shown.length} {shown.length === 1 ? "user" : "users"}</span>}
       </div>
       {!shown && <RowSkeleton />}
-      <ul className="divide-y divide-tm-line rounded-2xl border border-tm-line bg-white">
+      <ul className="divide-y divide-tm-line overflow-hidden rounded-2xl border border-tm-line bg-white">
         {shown?.map((u) => (
-          <li key={u.id} className="flex flex-wrap items-center gap-3 p-3">
-            <Avatar profile={u as unknown as Profile} size={36} />
+          <li key={u.id} className="flex flex-wrap items-center gap-3 p-3 transition hover:bg-tm-surface/60">
+            <span className={`rounded-full ${u.super_admin ? "p-0.5 ring-2 ring-amber-400" : ""}`}>
+              <Avatar profile={u as unknown as Profile} size={36} />
+            </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-2">
                 <span className="truncate font-semibold text-zinc-900">{u.full_name || u.username}</span>
                 <span className="truncate text-sm text-zinc-400">@{u.username}</span>
-                {u.super_admin && <span className="shrink-0 rounded-md bg-tm-blue px-1.5 py-0.5 text-[10px] font-medium text-white">Super admin</span>}
+                {u.super_admin && (
+                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                    <Icon name="shield" size={10} />
+                    Super admin
+                  </span>
+                )}
               </span>
               <span className="block truncate text-xs text-zinc-500">
                 {u.email} · joined {fmtDate(u.created_at)} · last sign-in {fmtDate(u.last_sign_in_at)}

@@ -44,7 +44,7 @@ export default function Pricing() {
               style={featured ? { background: NAVY } : undefined}
             >
               {featured && (
-                <span className="absolute -top-3 left-8 rounded-full bg-tm-green px-3 py-1 text-xs font-semibold text-white shadow">Recommended</span>
+                <span className="absolute -top-3 left-8 rounded-full bg-gradient-to-r from-tm-cyan to-tm-blue px-3 py-1 text-xs font-semibold text-white shadow">Recommended</span>
               )}
               <h2 className="text-xl font-semibold">{t.name}</h2>
               <p className={`mt-2 min-h-12 text-sm leading-6 ${featured ? "text-white/70" : "text-zinc-600"}`}>{t.blurb}</p>
@@ -54,7 +54,7 @@ export default function Pricing() {
               </p>
               <Link
                 href={t.href}
-                className={`mt-8 ${featured ? "inline-flex items-center justify-center rounded-xl bg-tm-green px-5 py-3 text-sm font-semibold text-white transition hover:brightness-95" : t.id === "enterprise" ? btnOutline : btnPrimary}`}
+                className={`mt-8 ${featured ? "inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-tm-cyan to-tm-blue px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110" : t.id === "enterprise" ? btnOutline : btnPrimary}`}
               >
                 {t.cta}
               </Link>

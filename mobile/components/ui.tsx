@@ -2,7 +2,7 @@ import { Image, Pressable, StyleSheet, Text, View, type PressableProps } from "r
 import { displayName, type Profile } from "@/lib/supabase";
 import { Icon, type IconName } from "@/components/Icon";
 
-export const C = { brand: "#0f2d4d", blue: "#1264a3", text: "#1d1c1d", muted: "#616061", line: "#e8e8e8", bg: "#ffffff", red: "#e01e5a", green: "#2bac76" };
+export const C = { brand: "#0b105f", blue: "#0755f4", text: "#17223d", muted: "#616061", line: "#e8e8e8", bg: "#ffffff", red: "#e01e5a", green: "#2bac76" };
 
 const COLORS = ["#e8912d", "#2bac76", "#1264a3", "#cd2553", "#9b59b6", "#3aa3e3"];
 const colorFor = (id: string) => COLORS[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % COLORS.length];

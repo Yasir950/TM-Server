@@ -11,7 +11,7 @@ export const DESKTOP_AUTO_UPDATE_SINCE = [1, 5, 0];
 export const DESKTOP_RELEASE = "https://github.com/Yasir950/TM-Server/releases/download/desktop-latest";
 
 // Dark app chrome shared by the rail and the top bar
-export const RAIL = "#0f2d4d";
+export const RAIL = "#0b105f"; // Midnight
 
 // Live voice/video/screen-share sessions, named like Google Meet / Teams "Meet now"
 export const CALL = "Meet";

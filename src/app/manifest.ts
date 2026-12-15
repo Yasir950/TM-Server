@@ -12,6 +12,10 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     background_color: RAIL,
     theme_color: RAIL,
-    icons: [{ src: "/asset/AppIcon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+    icons: [
+      { src: "/asset/AppIcon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+      { src: "/asset/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: "/asset/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+    ],
   };
 }

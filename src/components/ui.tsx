@@ -7,7 +7,8 @@ import { APP_NAME, RAIL } from "@/lib/brand";
 import type { MentionUsers } from "@/lib/format";
 import { Icon } from "./icons";
 
-const palette = ["#1c75bc", "#39b54a", "#155a91", "#2d8a3a", "#4a90c9", "#5cb85c"];
+// Avatar backgrounds: the brand blues plus a few darker companions, all readable under white initials
+const palette = ["#0755f4", "#0b105f", "#1008d9", "#0a84c6", "#3b5bdb", "#0e7490"];
 export const avatarColor = (profile?: Profile) => palette[(profile?.id.charCodeAt(0) ?? 0) % palette.length];
 
 // Lowercased username -> what an @mention chip shows
@@ -53,36 +54,34 @@ export function StatusBadge({ profile, withText }: { profile?: Profile; withText
   );
 }
 
-// App mark plus wordmark, scaled by height
-export function Logo({ height = 40 }: { height?: number }) {
+// The horizontal logo (app icon + Midnight wordmark, public/asset/Logo.svg), scaled by height; `light` is the reverse artwork for dark backgrounds
+export function Logo({ height = 40, light }: { height?: number; light?: boolean }) {
   return (
-    <span className="inline-flex items-center select-none" style={{ height, gap: height * 0.28 }}>
-      <Mark size={height * 0.86} className="rounded-[25%] shadow-sm" animated />
-      <span className="font-semibold tracking-[-0.02em] text-zinc-900" style={{ fontSize: height * 0.52 }}>
-        {APP_NAME}
-      </span>
-    </span>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={light ? "/asset/LogoReverse.svg" : "/asset/Logo.svg"}
+      alt={APP_NAME}
+      height={height}
+      width={height * 4}
+      className="shrink-0 select-none"
+      style={{ height, width: "auto" }}
+    />
   );
 }
 
-// The app icon on its own; `animated` has the three dots take turns swapping corners
+// The app icon on its own; `animated` has a soft highlight sweep across it once a minute
 export function Mark({ size = 24, className = "", animated }: { size?: number; className?: string; animated?: boolean }) {
   const src = animated ? "/asset/AppIconAnimated.svg" : "/asset/AppIcon.svg";
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt="" width={size} height={size} className={`shrink-0 select-none ${className}`} />;
 }
 
-// Full-screen loader shown while the app works out who is signed in: the logo's three dots keep swapping corners
+// Full-screen loader shown while the app works out who is signed in: the app icon breathes
 export function LoadingScreen() {
   return (
     <div role="status" aria-label="Loading" className="tm-fade flex h-full min-h-full flex-col items-center justify-center gap-5 bg-white">
-      <svg width={72} height={72} viewBox="0 0 64 64" fill="none" aria-hidden className="tm-loader rounded-[25%] shadow-sm">
-        <rect x="0.5" y="0.5" width="63" height="63" rx="15.5" fill="#fff" stroke="#eceff4" />
-        <circle className="tm-loader-dot tm-loader-a" r="10.5" fill="#1c75bc" />
-        <circle className="tm-loader-dot tm-loader-b" r="10.5" fill="#0f2d4d" />
-        <circle className="tm-loader-dot tm-loader-c" r="10.5" fill="#39b54a" />
-      </svg>
-      <span className="tm-loader-name text-lg font-semibold tracking-[-0.02em] text-zinc-900">{APP_NAME}</span>
+      <Mark size={72} className="tm-loader" animated />
+      <span className="tm-loader-name text-lg font-bold tracking-[-0.02em] text-tm-navy">{APP_NAME}</span>
     </div>
   );
 }

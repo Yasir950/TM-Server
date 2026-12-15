@@ -5,9 +5,9 @@ import { Mark, NAVY } from "./Site";
 // The people and conversations are made-up sample content.
 
 const people = {
-  priya: { name: "Priya Shah", color: "#1c75bc" },
-  marcus: { name: "Marcus Lee", color: "#39b54a" },
-  dana: { name: "Dana Ortiz", color: "#155a91" },
+  priya: { name: "Priya Shah", color: "#0755f4" },
+  marcus: { name: "Marcus Lee", color: "#0a84c6" },
+  dana: { name: "Dana Ortiz", color: "#1008d9" },
   sam: { name: "Sam Okafor", color: "#2d8a3a" },
   bot: { name: "Deploy bot", color: "#4a90c9" },
 };
@@ -567,7 +567,7 @@ export function Devices() {
           <div className="flex-1 space-y-3 p-3">
             {[90, 70, 85].map((w, i) => (
               <div key={i} className="flex gap-2">
-                <span className="h-5 w-5 shrink-0 rounded-md" style={{ background: i % 2 ? "#39b54a" : "#1c75bc" }} />
+                <span className="h-5 w-5 shrink-0 rounded-md" style={{ background: i % 2 ? "#00c4ed" : "#0755f4" }} />
                 <div className="flex-1 space-y-1.5">
                   <div className="h-1.5 w-1/3 rounded bg-zinc-400" />
                   <div className="h-1.5 rounded bg-zinc-200" style={{ width: `${w}%` }} />

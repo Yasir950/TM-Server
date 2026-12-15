@@ -4,7 +4,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
 import Reviews from "@/components/site/Reviews";
 import CountUp from "@/components/site/CountUp";
-import { SIGN_UP, NAVY, btnGreen, btnOutlineLight, btnPrimary, Eyebrow, FeatureIcon, Check, CtaBand } from "@/components/site/Site";
+import { SIGN_UP, NAVY, btnAccent, btnOutlineLight, btnPrimary, Eyebrow, FeatureIcon, Check, CtaBand } from "@/components/site/Site";
 
 const pillars: [IconName, string, string][] = [
   ["kanban", "Projects and tasks", "Plan work on boards and lists, assign owners and due dates, and see what's blocked at a glance."],
@@ -65,21 +65,21 @@ export default function Home() {
       {/* Hero */}
       <section className="relative overflow-hidden" style={{ background: NAVY }}>
         <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-tm-blue/35 blur-3xl" />
-        <div className="pointer-events-none absolute top-60 -right-40 h-80 w-80 rounded-full bg-tm-green/25 blur-3xl" />
+        <div className="pointer-events-none absolute top-60 -right-40 h-80 w-80 rounded-full bg-tm-cyan/25 blur-3xl" />
         <div className="relative mx-auto max-w-7xl px-4 pt-20 pb-16 text-center sm:px-6 sm:pt-28 lg:px-8">
           <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-sm text-white/80">
             <span className="h-2 w-2 rounded-full bg-tm-green" />
             Projects, messaging and meetings in one place
           </p>
           <h1 className="mx-auto mt-7 max-w-4xl text-4xl font-bold tracking-tight text-white sm:text-6xl lg:text-7xl">
-            The place your team <span className="bg-gradient-to-r from-[#6fb6ef] to-tm-green bg-clip-text text-transparent">actually works</span>
+            The place your team <span className="bg-gradient-to-r from-tm-cyan to-[#7c9dff] bg-clip-text text-transparent">actually works</span>
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-white/70 sm:text-xl">
             {APP_NAME} brings your projects, tasks, conversations and calls together, so work moves forward and nobody has to dig through
             email or spreadsheets to see where things stand.
           </p>
           <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href={SIGN_UP} className={btnGreen}>
+            <Link href={SIGN_UP} className={btnAccent}>
               Get started
             </Link>
             <Link href="/download" className={btnOutlineLight}>

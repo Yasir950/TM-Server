@@ -1,21 +1,27 @@
 @import "tailwindcss";
 
-/* True Meridian brand: blue + green on a white base */
+/* Workchime brand (docs/04_Brand_Guidelines, docs/06_Web_Assets/brand-tokens.css):
+   Electric blue on white and Cloud, Midnight for dark chrome, the Cyan -> Electric blue -> Deep indigo gradient for accents.
+   tm-green stays for status only (online, live, accepted, approved): the brand palette has no green. */
 @theme inline {
-  --color-tm-blue: #1c75bc;
-  --color-tm-blue-dark: #155a91;
-  --color-tm-blue-light: #e8f1fa;
-  --color-tm-green: #39b54a;
-  --color-tm-green-light: #eaf7ec;
-  --color-tm-surface: #f7f9fc;
-  --color-tm-line: #eceff4;
-  --font-sans: var(--font-geist-sans);
+  --color-tm-navy: #0b105f; /* Midnight */
+  --color-tm-blue: #0755f4; /* Electric blue */
+  --color-tm-blue-dark: #0544c6;
+  --color-tm-blue-light: #e8effe;
+  --color-tm-cyan: #00c4ed; /* Cyan */
+  --color-tm-indigo: #1008d9; /* Deep indigo */
+  --color-tm-ink: #17223d; /* Ink */
+  --color-tm-green: #12b76a;
+  --color-tm-green-light: #e7f8ef;
+  --color-tm-surface: #f2f6ff; /* Cloud */
+  --color-tm-line: #e3e9f5;
+  --font-sans: var(--font-inter);
   --font-mono: var(--font-geist-mono);
 }
 
 body {
   background: #ffffff;
-  color: #1f2430;
+  color: #17223d;
 }
 
 /* Tailwind v4 resets buttons to the default cursor; give every clickable element a pointer */
@@ -39,14 +45,14 @@ body {
 /* Soft, thin scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #d9dee6 transparent;
+  scrollbar-color: #d5ddec transparent;
 }
 *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #d9dee6;
+  background: #d5ddec;
   border-radius: 8px;
 }
 
@@ -83,42 +89,20 @@ body {
 .tm-dot { animation: tm-dot 1.2s infinite; display: inline-block; }
 /* Flat surfaces: a hairline outline separates raised and floating panels (no shadows) */
 .tm-raised { outline: 1px solid var(--color-tm-line); outline-offset: -1px; }
-.tm-float { outline: 1px solid #e2e6ed; outline-offset: -1px; }
-/* Loading screen: the logo's dots step round the triangle's corners (A bottom-left, B top, C bottom-right), resting between moves */
-@keyframes tm-loader-a {
-  0%, 20% { transform: translate(19.5px, 42.8px); }
-  33.3%, 53.3% { transform: translate(32px, 21.2px); }
-  66.7%, 86.7% { transform: translate(44.5px, 42.8px); }
-  100% { transform: translate(19.5px, 42.8px); }
-}
-@keyframes tm-loader-b {
-  0%, 20% { transform: translate(32px, 21.2px); }
-  33.3%, 53.3% { transform: translate(44.5px, 42.8px); }
-  66.7%, 86.7% { transform: translate(19.5px, 42.8px); }
-  100% { transform: translate(32px, 21.2px); }
-}
-@keyframes tm-loader-c {
-  0%, 20% { transform: translate(44.5px, 42.8px); }
-  33.3%, 53.3% { transform: translate(19.5px, 42.8px); }
-  66.7%, 86.7% { transform: translate(32px, 21.2px); }
-  100% { transform: translate(44.5px, 42.8px); }
-}
+.tm-float { outline: 1px solid #dde4f2; outline-offset: -1px; }
+/* Loading screen: the app icon breathes and the name pulses */
 @keyframes tm-loader-breathe {
   0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.04); }
+  50% { transform: scale(1.05); }
 }
 @keyframes tm-loader-name {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
 }
 .tm-loader { animation: tm-loader-breathe 2.4s ease-in-out infinite; }
-.tm-loader-dot { animation: 2.4s cubic-bezier(0.65, 0, 0.35, 1) infinite; }
-.tm-loader-a { transform: translate(19.5px, 42.8px); animation-name: tm-loader-a; }
-.tm-loader-b { transform: translate(32px, 21.2px); animation-name: tm-loader-b; }
-.tm-loader-c { transform: translate(44.5px, 42.8px); animation-name: tm-loader-c; }
 .tm-loader-name { animation: tm-loader-name 2.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .tm-loader, .tm-loader-dot, .tm-loader-name { animation: none; }
+  .tm-loader, .tm-loader-name { animation: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tm-fade-up, .tm-fade, .tm-pop, .tm-slide-in, .tm-dot, .tm-rise { animation: none; }
