@@ -387,13 +387,27 @@ function applyBadge() {
 // Updates: new versions come from GitHub Releases (package.json build.publish, `npm run release:win`).
 // They download in the background and install by themselves, with no prompt: when the app is quit, or sooner
 // once nobody is using it (no call, ring or share picker open, and the window hidden or the computer idle).
-// The web app is loaded from the server, so it is also reloaded once a day while idle to pick up new deploys.
+// The web app is loaded from the server: every 5 minutes the app asks which deployment is live (/api/version) and,
+// when a new one is out, reloads its window once nobody is using it; as a fallback it also reloads once a day while idle.
 const UPDATE_CHECK_EVERY = 4 * 3600_000;
 const IDLE_CHECK_EVERY = 5 * 60_000;
 const IDLE_SECONDS = 10 * 60;
 const RELOAD_EVERY = 24 * 3600_000;
 let updateReady = false;
 let loadedAt = Date.now();
+// The web app deployment the window last loaded (src/app/api/version), null until known or where there is none
+let loadedVersion = null;
+
+async function liveVersion() {
+  try {
+    const res = await fetch(`${ORIGIN}/api/version`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const { version } = await res.json();
+    return typeof version === "string" && version ? version : null;
+  } catch {
+    return null;
+  }
+}
 
 // Function declarations, since startHidden needs them before the code above has run
 function hiddenMarker() {
@@ -431,12 +445,22 @@ function busy() {
   return !!win && !win.isDestroyed() && win.webContents.isCurrentlyAudible();
 }
 
-function whenIdle() {
-  if (busy()) return;
-  const hidden = !win || win.isDestroyed() || !win.isVisible() || win.isMinimized();
-  if (!hidden && powerMonitor.getSystemIdleTime() < IDLE_SECONDS) return;
-  if (updateReady) return installUpdate(hidden);
-  if (win && !win.isDestroyed() && Date.now() - loadedAt > RELOAD_EVERY) {
+// Hidden in the tray, minimized, or the computer idle for 10 minutes, and not in a call: install an update, or reload
+// the window for a new web deployment (or once a day)
+async function whenIdle() {
+  const unused = () => {
+    if (busy()) return null;
+    const hidden = !win || win.isDestroyed() || !win.isVisible() || win.isMinimized();
+    return hidden || powerMonitor.getSystemIdleTime() >= IDLE_SECONDS ? { hidden } : null;
+  };
+  const now = unused();
+  if (!now) return;
+  if (updateReady) return installUpdate(now.hidden);
+  if (!win || win.isDestroyed()) return;
+  const live = await liveVersion();
+  const deployed = !!live && !!loadedVersion && live !== loadedVersion;
+  // Still unused after the request
+  if ((deployed || Date.now() - loadedAt > RELOAD_EVERY) && unused() && win && !win.isDestroyed()) {
     loadedAt = Date.now();
     win.loadURL(APP_URL);
   }
@@ -478,7 +502,10 @@ function createWindow() {
     },
   });
   win.loadURL(APP_URL);
-  win.webContents.on("did-finish-load", () => (loadedAt = Date.now()));
+  win.webContents.on("did-finish-load", () => {
+    loadedAt = Date.now();
+    liveVersion().then((v) => (loadedVersion = v));
+  });
 
   win.webContents.setWindowOpenHandler(openHandler);
   win.webContents.on("will-navigate", (e, url) => {
