@@ -62,7 +62,7 @@ export default function AdminView() {
   };
 
   return (
-    <ViewShell icon="wrench" title="Admin" subtitle="Plan, analytics, members, retention, activity tracking, workflows, DLP, events and audit log">
+    <ViewShell icon="wrench" title="Admin" subtitle="Plan, analytics, members, retention, activity tracking, workflows, DLP and events">
       {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
       <PlanCard notify={setNotice} />
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">

@@ -26,7 +26,7 @@ const Card = ({ title, hint, children }: { title: string; hint?: string; childre
 // Phase 3 admin cards: Workflow Builder, DLP, Events API, audit log
 // DLP, Events API and the audit log need a plan that includes them (Admin > Plan)
 export default function AdminPlatform({ notify }: { notify: (s: string) => void }) {
-  const { plan } = useChat();
+  const { plan, superAdmin } = useChat();
   return (
     <>
       <Workflows notify={notify} />
@@ -38,7 +38,8 @@ export default function AdminPlatform({ notify }: { notify: (s: string) => void 
           <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>
         )}
       </div>
-      {plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>}
+      {/* The audit log is for platform operators only, not company admins */}
+      {superAdmin && (plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>)}
     </>
   );
 }

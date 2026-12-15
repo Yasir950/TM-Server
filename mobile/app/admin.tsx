@@ -43,7 +43,7 @@ const Locked = ({ title, children }: { title: string; children: React.ReactNode 
 );
 
 export default function Admin() {
-  const { plan } = useChat();
+  const { plan, superAdmin } = useChat();
   const [notice, setNotice] = useState("");
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
@@ -59,7 +59,8 @@ export default function Admin() {
       <Workflows notify={setNotice} />
       {plan?.dlp ? <Dlp notify={setNotice} /> : <Locked title="Data loss prevention">Block or redact sensitive content like card numbers before it's posted.</Locked>}
       {plan?.events_api ? <Events notify={setNotice} /> : <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>}
-      {plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>}
+      {/* The audit log is for platform operators only, not company admins */}
+      {superAdmin && (plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>)}
     </ScrollView>
   );
 }
