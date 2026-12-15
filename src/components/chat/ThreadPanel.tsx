@@ -6,6 +6,7 @@ import { useMessages, toggleReaction } from "./useMessages";
 import { MessageList } from "./ChannelView";
 import Composer from "./Composer";
 import { MobileBack } from "./Views";
+import { SummarizeButton } from "./Summarize";
 
 export default function ThreadPanel({ messageId, channelId }: { messageId: string; channelId: string }) {
   const { me, channels, memberships, setThread, channelTitle, markThreadRead } = useChat();
@@ -29,6 +30,7 @@ export default function ThreadPanel({ messageId, channelId }: { messageId: strin
           <div className="font-semibold">Thread</div>
           <div className="truncate text-xs text-zinc-400">{channel?.kind === "dm" ? channelTitle(channel) : channel ? `#${channel.name}` : ""}</div>
         </div>
+        <SummarizeButton channelId={channelId} threadId={messageId} compact />
         <button onClick={() => setThread(null)} className="hidden rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 md:block" aria-label="Close thread">
           ✕
         </button>

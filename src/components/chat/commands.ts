@@ -1,8 +1,11 @@
 import { supabase, type Channel, type Profile } from "@/lib/supabase";
+import { fetchSummary } from "./Summarize";
 
 export type CommandCtx = {
   me: Profile;
   channel?: Channel;
+  // Set when the command is typed in a thread's composer
+  threadId?: string;
   profiles: Record<string, Profile>;
   reload: () => Promise<void>;
   openReminders: () => void;
@@ -127,13 +130,7 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     }
     case "summarize": {
       if (!channel) fail("/summarize only works in a conversation");
-      const { data: s } = await supabase.auth.getSession();
-      const res = await fetch("/api/ai/summarize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
-        body: JSON.stringify({ channelId: channel!.id }),
-      });
-      const out = await res.json().catch(() => ({ error: "Summary failed" }));
+      const out = await fetchSummary(channel!.id, ctx.threadId);
       return out.summary ? { notice: out.summary } : fail(out.error ?? "Summary failed");
     }
     default:

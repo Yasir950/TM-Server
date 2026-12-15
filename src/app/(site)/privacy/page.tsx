@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: `How ${APP_NAME} collects, uses and protects your information across the web, desktop, Android and iOS apps.`,
 };
 
-const UPDATED = "November 13, 2026";
+const UPDATED = "December 15, 2026";
 
 function H2({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
@@ -81,6 +81,7 @@ export default function Privacy() {
           <li><B>Full-screen notifications (Android):</B> to show an incoming call over the lock screen so you can answer or decline it.</li>
           <li><B>Foreground services (Android):</B> to keep your microphone working during a call and to share your screen when you choose to, while the app is in the background.</li>
           <li><B>Bluetooth:</B> to use Bluetooth headsets in calls.</li>
+          <li><B>Screen recording (desktop):</B> to share your screen in calls, and to take activity screenshots if your company has turned on activity tracking for you (see below).</li>
         </UL>
 
         <H2>How we use information</H2>
@@ -95,15 +96,46 @@ export default function Privacy() {
         <H2>AI summaries</H2>
         <P>
           On paid plans, members can ask for an AI summary of a channel or thread. Only when someone asks for a summary, the recent messages
-          they are allowed to see in that conversation are sent to our AI provider, Anthropic, to generate it. Anthropic processes this content
+          they are allowed to see in that conversation are sent to our AI provider, Google (Gemini API), to generate it. Google processes this content
           on our behalf and does not use it to train its models. Summaries are not created automatically.
+        </P>
+
+        <H2 id="activity-tracking">Activity tracking</H2>
+        <P>
+          On paid plans, a company&apos;s owners and admins can turn on activity tracking for members they choose. It is off by default, and
+          the company decides whether to use it, so the company is responsible for telling its people and for having a lawful basis to do so
+          where they work.
+        </P>
+        <UL>
+          <li>
+            <B>What is collected.</B> While the {APP_NAME} desktop app is running and you are active, it takes a screenshot of each of your
+            screens at the interval your company sets (every 5 to 60 minutes) and records how much of that time you were active or idle,
+            based on keyboard and mouse use. The content of your keystrokes, your camera and your microphone are never recorded. Nothing is
+            captured while your screen is locked or you have been idle for the whole interval, or from the web and mobile apps.
+          </li>
+          <li>
+            <B>How you know.</B> The first time tracking is turned on for you, the app tells you with a notification and a banner, and while
+            it is on the desktop app shows it in the tray or menu bar.
+          </li>
+          <li>
+            <B>Who can see it.</B> Only your company&apos;s owners and admins, in the app. You can see your own screenshots. Screenshots are
+            never sent by email: owners and admins can get a daily email with active time per person only.
+          </li>
+          <li>
+            <B>How long it is kept.</B> Screenshots are stored privately and deleted automatically after the period your company chooses
+            (7 to 365 days, 30 by default). Admins can delete them sooner.
+          </li>
+        </UL>
+        <P>
+          If you have questions about tracking in your workspace, or want to exercise your rights over this data, contact your company&apos;s
+          owner or admin first; the company controls this data, and we process it on its behalf.
         </P>
 
         <H2>Who can see your information</H2>
         <P>
           <B>Your workspace.</B> Members of your company can see your profile and the content you post in conversations they belong to.
-          Company owners and admins can manage members, change message retention, review the audit log and use the other admin tools for
-          their company.
+          Company owners and admins can manage members, change message retention, review the audit log, view activity tracking screenshots
+          of the members they track, and use the other admin tools for their company.
         </P>
         <P>
           <B>Service providers.</B> We use trusted providers that process data only to run the Service for us:
@@ -114,7 +146,7 @@ export default function Privacy() {
           <li><B>Google Firebase Cloud Messaging, Apple Push Notification service and Expo:</B> delivering push notifications to your devices.</li>
           <li><B>Cloudflare:</B> relaying call audio and video when a direct connection is not possible.</li>
           <li><B>Email providers (Resend or Google):</B> sending service emails.</li>
-          <li><B>Anthropic:</B> AI summaries, only when requested on paid plans.</li>
+          <li><B>Google (Gemini API):</B> AI summaries, only when requested on paid plans.</li>
         </UL>
         <P>
           <B>Legal reasons.</B> We may disclose information if required by law, or to protect the rights, property or safety of our users or
@@ -131,7 +163,7 @@ export default function Privacy() {
         <H2>Retention</H2>
         <P>
           We keep your information while your account is active. Company admins can set message retention so older messages are deleted
-          automatically. When you delete a message it is removed from view, and when an account or company is deleted its data is permanently
+          automatically, and activity tracking screenshots are deleted after the period the company sets. When you delete a message it is removed from view, and when an account or company is deleted its data is permanently
           removed from our systems, apart from the limited records described on the <A href="/delete-account">account deletion page</A>.
         </P>
 

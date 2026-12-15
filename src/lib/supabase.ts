@@ -125,6 +125,7 @@ export type Plan = {
   dlp: boolean;
   audit_log: boolean;
   custom_retention: boolean;
+  employee_tracking: boolean;
 };
 
 export const fmtBytes = (n: number) =>

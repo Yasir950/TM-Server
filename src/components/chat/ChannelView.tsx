@@ -14,6 +14,7 @@ import { Avatar, MessageSkeleton, StatusBadge } from "../ui";
 import { ChannelIcon, Icon } from "../icons";
 import { CALL, call } from "@/lib/brand";
 import { InCallIcon } from "./InCall";
+import { SummarizeButton } from "./Summarize";
 
 export default function ChannelView({ channelId }: { channelId: string }) {
   const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails } = useChat();
@@ -137,6 +138,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         )}
         {channel.topic && <span className="hidden truncate text-sm text-zinc-400 lg:inline">{channel.topic}</span>}
         <MeetButton channelId={channelId} onSchedule={channel.archived ? undefined : () => setScheduling(true)} />
+        <SummarizeButton channelId={channelId} />
         {!isDM && (
           <button
             onClick={() => setCanvas(!canvas)}

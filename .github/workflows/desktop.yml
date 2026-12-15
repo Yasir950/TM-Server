@@ -62,7 +62,9 @@ jobs:
           npm run ${{ matrix.cmd }} -- --publish never
         shell: bash
         env:
-          WORKCHIME_URL: ${{ vars.WORKCHIME_URL }}
+          # The app origin the installers load (desktop/configure-url.mjs refuses to build without one); override with the
+          # WORKCHIME_URL repository variable (Settings > Secrets and variables > Actions > Variables)
+          WORKCHIME_URL: ${{ vars.WORKCHIME_URL || 'https://app.workchime.app' }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}

@@ -11,6 +11,16 @@ contextBridge.exposeInMainWorld("workchime", {
     ipcRenderer.on("ring-action", listener);
     return () => ipcRenderer.removeListener("ring-action", listener);
   },
+  // Activity tracker (src/components/chat/Tracking.tsx): configure() starts, changes or stops the timer in main.js and
+  // must be repeated every few minutes, or tracking stops; each capture arrives in onShot as JPEG bytes, one per display
+  tracker: {
+    configure: (cfg) => ipcRenderer.invoke("tracker-config", cfg),
+    onShot: (cb) => {
+      const listener = (_e, shot) => cb(shot);
+      ipcRenderer.on("tracker-shot", listener);
+      return () => ipcRenderer.removeListener("tracker-shot", listener);
+    },
+  },
   signIn: () => ipcRenderer.send("sign-in"),
   takeAuth: () => ipcRenderer.invoke("take-auth"),
   // Unread badge on the taskbar/dock icon (src/components/chat/Chat.tsx): a number for DMs and mentions, a dot for

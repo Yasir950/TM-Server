@@ -1,6 +1,6 @@
 // Workchime desktop: a native window around the hosted web app.
 // Closing the window keeps it running in the tray, so messages and calls still arrive (Electron has no Web Push).
-const { app, BrowserWindow, Menu, Tray, clipboard, ipcMain, nativeImage, shell, session, desktopCapturer, systemPreferences, screen, powerMonitor } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, clipboard, ipcMain, nativeImage, shell, session, desktopCapturer, systemPreferences, screen, powerMonitor } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -104,6 +104,7 @@ async function start() {
     if (action === "answer") showWindow();
     win?.webContents.send("ring-action", action);
   });
+  ipcMain.handle("tracker-config", (e, cfg) => (fromApp(e) ? configureTracker(cfg) : null));
   ipcMain.on("sign-in", (e) => fromApp(e) && beginSignIn());
   ipcMain.on("badge", (e, b) => fromApp(e) && setBadge(b));
   ipcMain.handle("take-auth", (e) => {
@@ -268,6 +269,98 @@ function handleLink(url) {
   win.webContents.send("auth");
 }
 
+// Activity tracker: when the company's admins track this member (src/components/chat/Tracking.tsx asks the server and
+// calls configure every few minutes), take a screenshot of every display each interval and hand the JPEGs to the web app,
+// which uploads them with the member's own session. Never silent: the tray shows it, and a notification says when it starts.
+// Captures are skipped while the screen is locked or the member was idle for the whole interval.
+const SAMPLE_EVERY = 15_000;
+const IDLE_AFTER = 60;
+// The web app re-confirms every 5 minutes; if it stops (signed out, crashed, page gone), so does tracking
+const TRACKER_STALE = 20 * 60_000;
+const tracker = { on: false, intervalMs: 0, sampler: null, shooter: null, active: 0, idle: 0, confirmedAt: 0, company: null };
+
+function configureTracker(cfg) {
+  const on = cfg?.on === true && Number.isInteger(cfg.intervalMin) && cfg.intervalMin >= 5 && cfg.intervalMin <= 60;
+  const intervalMs = on ? cfg.intervalMin * 60_000 : 0;
+  const company = on && typeof cfg.company === "string" ? cfg.company.slice(0, 64) : null;
+  tracker.confirmedAt = Date.now();
+  if (on !== tracker.on || intervalMs !== tracker.intervalMs || company !== tracker.company) {
+    stopTracker();
+    if (on) startTracker(intervalMs, company);
+  }
+  return { on: tracker.on, permission: screenPermission() };
+}
+
+// macOS needs Screen Recording permission (System Settings > Privacy & Security); elsewhere always granted
+function screenPermission() {
+  return process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : "granted";
+}
+
+function startTracker(intervalMs, company) {
+  Object.assign(tracker, { on: true, intervalMs, company, active: 0, idle: 0 });
+  tracker.sampler = setInterval(sampleActivity, SAMPLE_EVERY);
+  tracker.shooter = setInterval(takeScreenshot, intervalMs);
+  noticeTracking(intervalMs / 60_000, company);
+  applyBadge();
+  refreshTrayMenu();
+}
+
+function stopTracker() {
+  clearInterval(tracker.sampler);
+  clearInterval(tracker.shooter);
+  const wasOn = tracker.on;
+  Object.assign(tracker, { on: false, intervalMs: 0, sampler: null, shooter: null, active: 0, idle: 0, company: null });
+  if (wasOn) {
+    applyBadge();
+    refreshTrayMenu();
+  }
+}
+
+function sampleActivity() {
+  if (Date.now() - tracker.confirmedAt > TRACKER_STALE) return stopTracker();
+  const secs = SAMPLE_EVERY / 1000;
+  const locked = powerMonitor.getSystemIdleState(IDLE_AFTER) === "locked";
+  if (!locked && powerMonitor.getSystemIdleTime() < IDLE_AFTER) tracker.active += secs;
+  else tracker.idle += secs;
+}
+
+async function takeScreenshot() {
+  const active = Math.round(tracker.active);
+  const idle = Math.round(tracker.idle);
+  tracker.active = tracker.idle = 0;
+  if (!win || win.isDestroyed() || active < 30 || powerMonitor.getSystemIdleState(IDLE_AFTER) === "locked") return;
+  // macOS: "not-determined" still captures, which is what brings up the permission prompt
+  if (["denied", "restricted"].includes(screenPermission())) return;
+  try {
+    // Scaled to fit 1600x1000 (aspect kept): readable, and about 100-300 KB as JPEG
+    const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } });
+    const images = sources
+      .filter((s) => !s.thumbnail.isEmpty())
+      .slice(0, 6)
+      .map((s) => s.thumbnail.toJPEG(60));
+    if (images.length && tracker.on) win.webContents.send("tracker-shot", { images, active, idle });
+  } catch {}
+}
+
+// Once each time tracking starts or its interval changes (kept on disk, so launching at login doesn't repeat it)
+function noticeTracking(minutes, company) {
+  const file = path.join(app.getPath("userData"), "tracking-notice.json");
+  const key = `${company}:${minutes}`;
+  try {
+    if (JSON.parse(fs.readFileSync(file, "utf8")).key === key) return;
+  } catch {}
+  try {
+    fs.writeFileSync(file, JSON.stringify({ key, at: Date.now() }));
+  } catch {}
+  if (!Notification.isSupported()) return;
+  const n = new Notification({
+    title: "Activity tracking is on",
+    body: `Your company records a screenshot of your screen every ${minutes} minutes while you're active. Your owners and admins can see them.`,
+  });
+  n.on("click", showWindow);
+  n.show();
+}
+
 // Unread badge from the web app (preload.js badge): kept so it can be reapplied when the window comes back from the tray
 let badge = { count: 0, dot: false, icon: null };
 
@@ -287,7 +380,8 @@ function applyBadge() {
   else if (process.platform === "linux") app.setBadgeCount(count);
   // Windows: an overlay on the taskbar button, which exists only while the window is shown
   else if (win && !win.isDestroyed()) win.setOverlayIcon(icon && (count || dot) ? nativeImage.createFromDataURL(icon) : null, label);
-  tray?.setToolTip(label ? `Workchime (${label})` : "Workchime");
+  const tracking = tracker.on ? " · Activity tracking on" : "";
+  tray?.setToolTip(label ? `Workchime (${label})${tracking}` : `Workchime${tracking}`);
 }
 
 // Updates: new versions come from GitHub Releases (package.json build.publish, `npm run release:win`).
@@ -461,23 +555,31 @@ function createTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, "tray.png")).resize({ width: process.platform === "darwin" ? 18 : 16 });
   tray = new Tray(icon);
   tray.setToolTip("Workchime");
-  const menu = () =>
-    Menu.buildFromTemplate([
-      { label: "Open Workchime", click: showWindow },
-      {
-        label: "Open at login",
-        type: "checkbox",
-        checked: app.getLoginItemSettings().openAtLogin,
-        enabled: app.isPackaged,
-        click: (item) => setOpenAtLogin(item.checked),
-      },
-      { type: "separator" },
-      { label: "Quit Workchime", click: () => app.quit() },
-    ]);
   tray.on("click", showWindow);
   // Rebuilt on open so the login checkbox reflects changes made in OS settings
-  tray.on("right-click", () => tray.popUpContextMenu(menu()));
-  if (process.platform !== "win32") tray.setContextMenu(menu());
+  tray.on("right-click", () => tray.popUpContextMenu(trayMenu()));
+  refreshTrayMenu();
+}
+
+// macOS and Linux keep a fixed context menu, so it is set again when what it shows changes (activity tracking)
+function refreshTrayMenu() {
+  if (tray && process.platform !== "win32") tray.setContextMenu(trayMenu());
+}
+
+function trayMenu() {
+  return Menu.buildFromTemplate([
+    { label: "Open Workchime", click: showWindow },
+    ...(tracker.on ? [{ label: `Activity tracking on (every ${tracker.intervalMs / 60_000} min)`, enabled: false }] : []),
+    {
+      label: "Open at login",
+      type: "checkbox",
+      checked: app.getLoginItemSettings().openAtLogin,
+      enabled: app.isPackaged,
+      click: (item) => setOpenAtLogin(item.checked),
+    },
+    { type: "separator" },
+    { label: "Quit Workchime", click: () => app.quit() },
+  ]);
 }
 
 app.on("before-quit", () => (quitting = true));

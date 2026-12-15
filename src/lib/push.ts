@@ -17,6 +17,11 @@ declare global {
       onAuth?: (cb: () => void) => () => void;
       // Taskbar/dock unread badge (components/chat/Chat.tsx Rail); absent in desktop builds before 1.2.0
       badge?: (count: number, dot: boolean) => void;
+      // Activity tracker (components/chat/Tracking.tsx); absent in desktop builds before 1.6.0
+      tracker?: {
+        configure: (cfg: { on: boolean; intervalMin?: number; company?: string }) => Promise<{ on: boolean; permission: string } | null>;
+        onShot: (cb: (shot: { images: Uint8Array[]; active: number; idle: number }) => void) => () => void;
+      };
     };
   }
 }

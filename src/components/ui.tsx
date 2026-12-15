@@ -72,6 +72,21 @@ export function Mark({ size = 24, className = "", animated }: { size?: number; c
   return <img src={src} alt="" width={size} height={size} className={`shrink-0 select-none ${className}`} />;
 }
 
+// Full-screen loader shown while the app works out who is signed in: the logo's three dots keep swapping corners
+export function LoadingScreen() {
+  return (
+    <div role="status" aria-label="Loading" className="tm-fade flex h-full min-h-full flex-col items-center justify-center gap-5 bg-white">
+      <svg width={72} height={72} viewBox="0 0 64 64" fill="none" aria-hidden className="tm-loader rounded-[25%] shadow-sm">
+        <rect x="0.5" y="0.5" width="63" height="63" rx="15.5" fill="#fff" stroke="#eceff4" />
+        <circle className="tm-loader-dot tm-loader-a" r="10.5" fill="#1c75bc" />
+        <circle className="tm-loader-dot tm-loader-b" r="10.5" fill="#0f2d4d" />
+        <circle className="tm-loader-dot tm-loader-c" r="10.5" fill="#39b54a" />
+      </svg>
+      <span className="tm-loader-name text-lg font-semibold tracking-[-0.02em] text-zinc-900">{APP_NAME}</span>
+    </div>
+  );
+}
+
 // Docked right pane beside the conversation, like Slack's profile and channel details: the main view narrows to make room
 export function SidePanel({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (

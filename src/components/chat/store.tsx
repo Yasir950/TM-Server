@@ -7,13 +7,13 @@ import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
-import { AppSkeleton } from "../ui";
+import { LoadingScreen } from "../ui";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows (started, replied to, or mentioned in)
 type ThreadUnread = Record<string, { channelId: string; unread: number; mentions: number }>;
 type Preview = { body: string; user_id: string; created_at: string };
-export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "admin" | "members" | "company" | "platform" | null;
+export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "admin" | "tracking" | "members" | "company" | "platform" | null;
 export type Thread = { id: string; channelId: string };
 // meeting: set when the ring is a scheduled meeting starting, rather than someone calling
 export type Ring = { channelId: string; from: string; title: string; meeting?: string };
@@ -1035,6 +1035,6 @@ export function ChatProvider({ session, children }: { session: Session; children
     [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
-  if (!loaded || !value) return <AppSkeleton />;
+  if (!loaded || !value) return <LoadingScreen />;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

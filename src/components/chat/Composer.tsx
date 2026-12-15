@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, type Editor } from "@tiptap/react";
 import { supabase, displayName, fmtBytes, type Attachment, type Message, type Profile } from "@/lib/supabase";
-import { clock, fileSize, toMrkdwn } from "@/lib/format";
+import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
 import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
@@ -21,6 +21,16 @@ type Props = {
 };
 
 const FORMAT_KEY = "tm:formatbar";
+
+// Mirrors the modes in /api/ai/rewrite
+type RewriteMode = "improve" | "grammar" | "shorter" | "formal" | "friendly";
+const REWRITES: [RewriteMode, string, string][] = [
+  ["improve", "Improve writing", "Clearer, same meaning"],
+  ["grammar", "Fix spelling & grammar", "Only corrections"],
+  ["shorter", "Make shorter", "Concise, keeps key points"],
+  ["formal", "More professional", "Formal tone"],
+  ["friendly", "More friendly", "Warm, casual tone"],
+];
 
 // @here is still understood when typed; the picker offers the one name for it
 const GROUP_MENTIONS = [{ username: "channel", hint: "Notify everyone in this channel" }];
@@ -41,6 +51,10 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
   const [formatting, setFormatting] = useState(() => localStorage.getItem(FORMAT_KEY) !== "0");
   const [recording, setRecording] = useState<"voice" | "video" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // AI rewrite: menu open, request running, and the draft before the last rewrite (for Undo)
+  const [aiMenu, setAiMenu] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [undo, setUndo] = useState<string | null>(null);
 
   const addFiles = (more: File[]) => setFiles((f) => [...f, ...more]);
 
@@ -50,6 +64,8 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
     autoFocus: true,
     onChange: (md) => {
       setText(md);
+      // Typing after a rewrite keeps the new version
+      setUndo(null);
       setSel(0);
       onTyping?.();
     },
@@ -91,6 +107,38 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
     setText(s);
   }
 
+  // Replace the draft with markdown, keeping its formatting
+  function setDraft(md: string) {
+    editor?.chain().setContent(toEditorHtml(md), { emitUpdate: false }).focus("end").run();
+    setText(md);
+  }
+
+  async function rewrite(mode: RewriteMode) {
+    setAiMenu(false);
+    if (!editor || aiBusy) return;
+    const original = toMrkdwn(editor.getJSON());
+    if (!original.trim()) return setError("Write a message first, then use AI to rewrite it.");
+    setAiBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data: s } = await supabase.auth.getSession();
+      const res = await fetch("/api/ai/rewrite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+        body: JSON.stringify({ channelId, text: original, mode }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!out.text) throw new Error(out.error ?? "Rewrite failed");
+      setDraft(out.text);
+      setUndo(original);
+    } catch (e) {
+      setError((e as Error).message === "Failed to fetch" ? "Could not reach the server. Check your connection." : (e as Error).message);
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   async function send() {
     if (!editor) return;
     let body = toMrkdwn(editor.getJSON());
@@ -100,7 +148,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
     setNotice("");
     try {
       if (body.startsWith("/") && !files.length) {
-        const r = await runCommand(body, { me, channel: channels[channelId], profiles, reload, openReminders: () => setView("reminders") });
+        const r = await runCommand(body, { me, channel: channels[channelId], threadId: parentId, profiles, reload, openReminders: () => setView("reminders") });
         if (r && !r.body) {
           setPlain("");
           setNotice(r.notice ?? "");
@@ -133,6 +181,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       setPlain("");
       setFiles([]);
       setAlsoSend(false);
+      setUndo(null);
       onSent?.(data as Message);
     } catch (e) {
       setError((e as Error).message);
@@ -272,6 +321,40 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
           <BarBtn icon="type" title={formatting ? "Hide formatting" : "Show formatting"} active={formatting} onClick={toggleFormatting} />
           <BarBtn icon="smile" title="Emoji" onClick={() => setEmoji(!emoji)} />
           <BarBtn icon="at" title="Mention someone" onClick={insertMention} />
+          <button
+            type="button"
+            title="Rewrite with AI"
+            aria-label="Rewrite with AI"
+            disabled={aiBusy || !!recording}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setAiMenu(!aiMenu)}
+            className={`flex h-7 items-center gap-1 rounded-full text-xs font-semibold transition disabled:opacity-60 ${aiBusy ? "px-2" : "w-7 justify-center"} ${aiMenu || aiBusy ? "bg-tm-blue-light text-tm-blue-dark" : "text-zinc-400 hover:bg-tm-surface hover:text-zinc-700"}`}
+          >
+            <Icon name="zap" size={16} className={aiBusy ? "animate-pulse" : ""} />
+            {aiBusy && "Rewriting…"}
+          </button>
+          {aiMenu && (
+            <>
+              <div className="fixed inset-0 z-10" onMouseDown={() => setAiMenu(false)} />
+              <ul className="tm-pop tm-float absolute bottom-10 left-0 z-20 w-60 overflow-hidden rounded-xl bg-white p-1">
+                <li className="px-3 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Rewrite your message</li>
+                {REWRITES.map(([mode, label, hint]) => (
+                  <li key={mode}>
+                    <button
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => rewrite(mode)}
+                      disabled={!text.trim()}
+                      className="flex w-full flex-col rounded-lg px-3 py-1.5 text-left text-sm transition hover:bg-tm-blue-light hover:text-tm-blue-dark disabled:opacity-40 disabled:hover:bg-transparent"
+                    >
+                      <span className="font-medium">{label}</span>
+                      <span className="text-xs text-zinc-500">{hint}</span>
+                    </button>
+                  </li>
+                ))}
+                {!text.trim() && <li className="px-3 py-1.5 text-xs text-zinc-400">Type a message first.</li>}
+              </ul>
+            </>
+          )}
           {emoji && (
             <EmojiPopover
               className="bottom-10 left-0"
@@ -313,6 +396,22 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         </div>
       </div>
       {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
+      {undo !== null && !error && (
+        <p className="tm-fade mt-1 flex items-center gap-1.5 text-xs text-zinc-500">
+          <Icon name="zap" size={12} className="text-tm-blue" />
+          Message rewritten. Review it before sending.
+          <button
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setDraft(undo);
+              setUndo(null);
+            }}
+            className="font-semibold text-tm-blue hover:underline"
+          >
+            Undo
+          </button>
+        </p>
+      )}
       {notice && !error && <p className="tm-fade mt-1 max-h-60 overflow-y-auto text-xs whitespace-pre-line text-zinc-500">{notice} <span className="text-zinc-400">· only visible to you</span></p>}
       {recording === "video" && (
         <VideoRecorder

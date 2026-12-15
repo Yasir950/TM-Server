@@ -7,6 +7,7 @@ import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import AdminPlatform from "./AdminPlatform";
 import PlanCard, { Locked } from "./Plan";
+import { TrackingSettingsCard } from "./Tracking";
 
 type Stats = {
   members: number;
@@ -61,7 +62,7 @@ export default function AdminView() {
   };
 
   return (
-    <ViewShell icon="wrench" title="Admin" subtitle="Plan, analytics, members, retention, workflows, DLP, events and audit log">
+    <ViewShell icon="wrench" title="Admin" subtitle="Plan, analytics, members, retention, activity tracking, workflows, DLP, events and audit log">
       {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
       <PlanCard notify={setNotice} />
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -152,6 +153,8 @@ export default function AdminView() {
         <p className="mt-2 text-xs text-zinc-400">Leave empty to keep messages forever. Pinned messages are never deleted. Runs daily when pg_cron is enabled.</p>
       </Card>
       )}
+
+      <TrackingSettingsCard notify={setNotice} />
 
       <AdminPlatform notify={setNotice} />
     </ViewShell>

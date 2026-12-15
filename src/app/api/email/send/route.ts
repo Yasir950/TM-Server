@@ -58,6 +58,39 @@ function taskAssigned(d: TaskAssigned) {
   return { subject, text, html };
 }
 
+// Activity tracker daily summary (tracking_daily() in the database): hours only, never screenshots
+type TrackingDigest = {
+  company: string;
+  members: { name: string; shots: number; active_minutes: number; idle_minutes: number }[];
+  path: string;
+  app_url: string;
+};
+
+const hm = (min: number) => (min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min}m`);
+
+function trackingDigest(d: TrackingDigest) {
+  const url = `${d.app_url}${d.path}`;
+  const members = (d.members ?? []).slice(0, 200);
+  const rows: [string, string][] = members.map((m) => [m.name, m.shots ? `${hm(m.active_minutes)} active · ${m.shots} screenshots` : "No activity recorded"]);
+  const subject = `Activity summary for ${d.company}: last 24 hours`;
+  const text = [
+    `Activity tracker summary for ${d.company}, last 24 hours:`,
+    "",
+    ...rows.map(([k, v]) => `${k}: ${v}`),
+    "",
+    `Screenshots are in the app, under Activity tracker: ${url}`,
+  ].join("\n");
+  const html = renderEmail({
+    eyebrow: "Activity tracker",
+    title: `${d.company}: last 24 hours`,
+    intro: "Active time recorded by the desktop app for the members you track. Screenshots are only viewable in the app.",
+    rows,
+    button: { label: "Open activity tracker", url },
+    footer: `You're getting this because you're an owner or admin of ${d.company} in ${APP_NAME}. Turn it off in Admin > Activity tracking.`,
+  });
+  return { subject, text, html };
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.PUSH_SECRET;
   if (!secret || req.headers.get("x-push-secret") !== secret) return Response.json({ error: "forbidden" }, { status: 403 });
@@ -65,9 +98,9 @@ export async function POST(req: NextRequest) {
 
   const { to, template, data } = (await req.json().catch(() => ({}))) as { to?: string; template?: string; data?: unknown };
   if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return Response.json({ error: "invalid_recipient" }, { status: 400 });
-  if (template !== "task_assigned" || !data) return Response.json({ error: "unknown_template" }, { status: 400 });
+  if ((template !== "task_assigned" && template !== "tracking_digest") || !data) return Response.json({ error: "unknown_template" }, { status: 400 });
 
-  const mail = taskAssigned(data as TaskAssigned);
+  const mail = template === "tracking_digest" ? trackingDigest(data as TrackingDigest) : taskAssigned(data as TaskAssigned);
   if (!(await sendMail({ to, ...mail }))) return Response.json({ error: "send_failed" }, { status: 502 });
   return Response.json({ sent: 1 });
 }

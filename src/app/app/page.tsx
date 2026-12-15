@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, openedFromRecoveryLink } from "@/lib/supabase";
 import Auth, { DesktopSignIn } from "@/components/Auth";
+import { LoadingScreen } from "@/components/ui";
 import { ChatProvider } from "@/components/chat/store";
 import Chat from "@/components/chat/Chat";
 import { getDomainSection, getDomainUrls } from "@/lib/domains";
@@ -23,7 +24,7 @@ const showPublicSite = (hasQuery: boolean) => {
 // query instead of replaying the old "no query, back to the site" redirect.
 export default function Page() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<LoadingScreen />}>
       <Home />
     </Suspense>
   );
@@ -108,7 +109,7 @@ function Home() {
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [signedIn]);
 
-  if (session === undefined || toSite || !accessChecked) return null;
+  if (session === undefined || toSite || !accessChecked) return <LoadingScreen />;
   if (session && accessError) {
     return (
       <div className="flex min-h-full flex-col items-center justify-center bg-white px-4 text-center">

@@ -11,6 +11,7 @@ import ThreadPanel from "./ThreadPanel";
 import { BrowseChannels, ChannelDetails, CreateChannel, NewDM } from "./Modals";
 import { QuickSwitcher, RemindersView, SavedView, SearchView, StatusModal, ThreadsView } from "./Views";
 import AdminView from "./Admin";
+import TrackingView, { ActivityTracker } from "./Tracking";
 import SuperAdminView from "./SuperAdmin";
 import { CompanyLogo, CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal } from "./Company";
 import Huddle, { HuddleElsewhere, IncomingHuddle } from "./Huddle";
@@ -26,6 +27,8 @@ export default function Chat() {
   const [switcher, setSwitcher] = useState(false);
   const [tab, setTab] = useState<Tab>("home");
   const [adminWorkspace, setAdminWorkspace] = useState(false);
+  // This member is tracked by the activity tracker (components/chat/Tracking.tsx), so the rail lists it for them too
+  const [tracked, setTracked] = useState(false);
   const isAdminHost = getDomainSection(window.location.host) === "admin";
 
   useEffect(() => {
@@ -73,9 +76,10 @@ export default function Chat() {
   return (
     <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: RAIL }}>
       <DesktopUpdateBar />
+      <ActivityTracker onTracked={setTracked} />
       <TopBar onSwitcher={() => setSwitcher(true)} className={mobileList} />
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
-        <Rail tab={tab} onTab={setTab} className={mobileList} />
+        <Rail tab={tab} onTab={setTab} className={mobileList} tracked={tracked} />
         <div className="flex min-h-0 min-w-0 flex-1 bg-tm-surface md:gap-2 md:rounded-tl-2xl md:p-2">
           <Sidebar tab={tab} className={mobileList} />
           <main
@@ -83,7 +87,7 @@ export default function Chat() {
               pane ? "hidden lg:flex" : open ? "flex" : "hidden md:flex"
             }`}
           >
-            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "platform" && superAdmin ? <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
+            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "tracking" ? <TrackingView /> : view === "platform" && superAdmin ? <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
           </main>
           {pane}
         </div>
@@ -333,10 +337,10 @@ type Tab = "home" | "dms" | "activity";
 const railRing = { boxShadow: `0 0 0 2px ${RAIL}` };
 
 // Slack-style app rail: switches what the sidebar lists
-function Rail({ tab, onTab, className }: { tab: Tab; onTab: (t: Tab) => void; className: string }) {
-  const { me, company, channels, memberships, unread, threadUnread, view, setView, notifications } = useChat();
+function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) => void; className: string; tracked: boolean }) {
+  const { me, company, plan, channels, memberships, unread, threadUnread, view, setView, notifications } = useChat();
   // Views opened from the rail; while one shows, the tab buttons aren't highlighted
-  const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin";
+  const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin" || view === "tracking";
   const tabTo = (t: Tab) => {
     onTab(t);
     if (railView) setView(null);
@@ -376,6 +380,7 @@ function Rail({ tab, onTab, className }: { tab: Tab; onTab: (t: Tab) => void; cl
       <RailButton active={view === "tasks"} onClick={() => setView("tasks")} icon="checkSquare" label="Tasks" />
       <RailButton active={view === "saved"} onClick={() => setView("saved")} icon="bookmark" label="Saved" />
       <RailButton active={view === "reminders"} onClick={() => setView("reminders")} icon="clock" label="Reminders" />
+      {((isAdmin(me) && plan?.employee_tracking) || tracked) && <RailButton active={view === "tracking"} onClick={() => setView("tracking")} icon="eye" label="Tracker" />}
       {isAdmin(me) && <RailButton active={view === "admin"} onClick={() => setView("admin")} icon="wrench" label="Admin" />}
     </nav>
   );

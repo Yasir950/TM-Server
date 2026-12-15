@@ -52,6 +52,7 @@ export const tiers: Tier[] = [
       "25 GB file storage, 250 MB per file",
       "Group calls with up to 10 people",
       "Unlimited webhooks and workflows",
+      "Activity tracker with screenshots from the desktop app",
       "AI summaries, guests, DLP, Events API, audit log and retention",
     ],
   },

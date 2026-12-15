@@ -1,7 +1,7 @@
 {
   "name": "workchime-desktop",
   "productName": "Workchime",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Workchime desktop app",
   "main": "main.js",
   "author": "Workchime",
@@ -86,7 +86,7 @@
       "extendInfo": {
         "NSCameraUsageDescription": "Workchime uses your camera for video in Meet calls.",
         "NSMicrophoneUsageDescription": "Workchime uses your microphone for Meet calls and clips.",
-        "NSScreenCaptureUsageDescription": "Workchime shares your screen in Meet calls."
+        "NSScreenCaptureUsageDescription": "Workchime shares your screen in Meet calls, and takes activity screenshots when your company has turned on activity tracking for you."
       }
     }
   },

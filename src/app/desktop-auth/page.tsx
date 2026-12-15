@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import Auth from "@/components/Auth";
-import { Logo, btn, btnGhost } from "@/components/ui";
+import { LoadingScreen, Logo, btn, btnGhost } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
 import { appHref } from "@/lib/domains";
 
@@ -42,7 +42,7 @@ export default function DesktopAuth() {
     };
   }, [userId, state]);
 
-  if (session === undefined) return null;
+  if (session === undefined) return <LoadingScreen />;
   if (!state)
     return (
       <Shell title={`Sign in to the ${APP_NAME} desktop app`}>
