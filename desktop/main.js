@@ -277,7 +277,20 @@ const SAMPLE_EVERY = 15_000;
 const IDLE_AFTER = 60;
 // The web app re-confirms every 5 minutes; if it stops (signed out, crashed, page gone), so does tracking
 const TRACKER_STALE = 20 * 60_000;
-const tracker = { on: false, intervalMs: 0, sampler: null, shooter: null, active: 0, idle: 0, confirmedAt: 0, company: null };
+const tracker = { on: false, intervalMs: 0, sampler: null, shooter: null, first: null, active: 0, idle: 0, confirmedAt: 0, company: null };
+// After a restart (update, reboot, quit and reopen) the first capture comes when the last one is an interval old,
+// but at least a minute after starting, so restarts don't leave gaps
+const FIRST_AFTER = 60_000;
+const trackerStateFile = () => path.join(app.getPath("userData"), "tracker-state.json");
+
+// What the tracker did, newest last, in <userData>/tracker.log (%APPDATA%\Workchime on Windows), kept under ~200 KB
+function trackerLog(msg) {
+  try {
+    const file = path.join(app.getPath("userData"), "tracker.log");
+    if (fs.existsSync(file) && fs.statSync(file).size > 200_000) fs.renameSync(file, `${file}.old`);
+    fs.appendFileSync(file, `${new Date().toISOString()} ${msg}\n`);
+  } catch {}
+}
 
 function configureTracker(cfg) {
   const on = cfg?.on === true && Number.isInteger(cfg.intervalMin) && cfg.intervalMin >= 5 && cfg.intervalMin <= 60;
@@ -285,6 +298,7 @@ function configureTracker(cfg) {
   const company = on && typeof cfg.company === "string" ? cfg.company.slice(0, 64) : null;
   tracker.confirmedAt = Date.now();
   if (on !== tracker.on || intervalMs !== tracker.intervalMs || company !== tracker.company) {
+    trackerLog(on ? `on: every ${cfg.intervalMin} min` : "off");
     stopTracker();
     if (on) startTracker(intervalMs, company);
   }
@@ -299,7 +313,17 @@ function screenPermission() {
 function startTracker(intervalMs, company) {
   Object.assign(tracker, { on: true, intervalMs, company, active: 0, idle: 0 });
   tracker.sampler = setInterval(sampleActivity, SAMPLE_EVERY);
-  tracker.shooter = setInterval(takeScreenshot, intervalMs);
+  let last = 0;
+  try {
+    last = JSON.parse(fs.readFileSync(trackerStateFile(), "utf8")).at || 0;
+  } catch {}
+  const wait = Math.min(intervalMs, Math.max(FIRST_AFTER, last + intervalMs - Date.now()));
+  trackerLog(`first capture in ${Math.round(wait / 1000)}s`);
+  tracker.first = setTimeout(() => {
+    tracker.first = null;
+    takeScreenshot();
+    tracker.shooter = setInterval(takeScreenshot, intervalMs);
+  }, wait);
   noticeTracking(intervalMs / 60_000, company);
   applyBadge();
   refreshTrayMenu();
@@ -308,8 +332,9 @@ function startTracker(intervalMs, company) {
 function stopTracker() {
   clearInterval(tracker.sampler);
   clearInterval(tracker.shooter);
+  clearTimeout(tracker.first);
   const wasOn = tracker.on;
-  Object.assign(tracker, { on: false, intervalMs: 0, sampler: null, shooter: null, active: 0, idle: 0, company: null });
+  Object.assign(tracker, { on: false, intervalMs: 0, sampler: null, shooter: null, first: null, active: 0, idle: 0, company: null });
   if (wasOn) {
     applyBadge();
     refreshTrayMenu();
@@ -317,7 +342,10 @@ function stopTracker() {
 }
 
 function sampleActivity() {
-  if (Date.now() - tracker.confirmedAt > TRACKER_STALE) return stopTracker();
+  if (Date.now() - tracker.confirmedAt > TRACKER_STALE) {
+    trackerLog("off: the web app stopped confirming");
+    return stopTracker();
+  }
   const secs = SAMPLE_EVERY / 1000;
   const locked = powerMonitor.getSystemIdleState(IDLE_AFTER) === "locked";
   if (!locked && powerMonitor.getSystemIdleTime() < IDLE_AFTER) tracker.active += secs;
@@ -328,9 +356,11 @@ async function takeScreenshot() {
   const active = Math.round(tracker.active);
   const idle = Math.round(tracker.idle);
   tracker.active = tracker.idle = 0;
-  if (!win || win.isDestroyed() || active < 30 || powerMonitor.getSystemIdleState(IDLE_AFTER) === "locked") return;
+  if (!win || win.isDestroyed()) return trackerLog("skipped: no window");
+  if (active < 30) return trackerLog(`skipped: idle (${active}s active, ${idle}s idle)`);
+  if (powerMonitor.getSystemIdleState(IDLE_AFTER) === "locked") return trackerLog("skipped: screen locked");
   // macOS: "not-determined" still captures, which is what brings up the permission prompt
-  if (["denied", "restricted"].includes(screenPermission())) return;
+  if (["denied", "restricted"].includes(screenPermission())) return trackerLog("skipped: no screen recording permission");
   try {
     // Scaled to fit 1600x1000 (aspect kept): readable, and about 100-300 KB as JPEG
     const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } });
@@ -338,8 +368,16 @@ async function takeScreenshot() {
       .filter((s) => !s.thumbnail.isEmpty())
       .slice(0, 6)
       .map((s) => s.thumbnail.toJPEG(60));
-    if (images.length && tracker.on) win.webContents.send("tracker-shot", { images, active, idle });
-  } catch {}
+    if (!images.length) return trackerLog("skipped: no screen image");
+    if (!tracker.on) return;
+    win.webContents.send("tracker-shot", { images, active, idle });
+    trackerLog(`captured ${images.length} screen(s), ${active}s active, ${idle}s idle`);
+    try {
+      fs.writeFileSync(trackerStateFile(), JSON.stringify({ at: Date.now() }));
+    } catch {}
+  } catch (e) {
+    trackerLog(`capture failed: ${e?.message ?? e}`);
+  }
 }
 
 // Once each time tracking starts or its interval changes (kept on disk, so launching at login doesn't repeat it)
@@ -502,6 +540,11 @@ function createWindow() {
     },
   });
   win.loadURL(APP_URL);
+  // The web app's upload results ("tracker: ..." in Tracking.tsx) go into the tracker log too
+  win.webContents.on("console-message", (e, ...old) => {
+    const message = typeof e?.message === "string" ? e.message : old[1];
+    if (typeof message === "string" && message.startsWith("tracker:")) trackerLog(`web: ${message.slice(0, 300)}`);
+  });
   win.webContents.on("did-finish-load", () => {
     loadedAt = Date.now();
     liveVersion().then((v) => (loadedVersion = v));

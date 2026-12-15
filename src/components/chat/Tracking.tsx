@@ -80,11 +80,12 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
       for (const [i, img] of images.entries()) {
         const path = `${t.company_id}/${uid}/${stamp}-${i}.jpg`;
         const { error } = await supabase.storage.from("screenshots").upload(path, new Blob([img as BlobPart], { type: "image/jpeg" }), { contentType: "image/jpeg" });
-        if (error) return console.warn("tracker: upload failed", error.message);
+        if (error) return console.warn(`tracker: upload failed: ${error.message}`);
         paths.push(path);
       }
       const { error } = await supabase.rpc("record_screenshot", { p_paths: paths, p_active_seconds: active, p_idle_seconds: idle });
-      if (error) console.warn("tracker: record failed", error.message);
+      if (error) console.warn(`tracker: record failed: ${error.message}`);
+      else console.info(`tracker: saved ${paths.length} screenshot(s)`);
     });
 
     return () => {
