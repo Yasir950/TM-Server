@@ -4,8 +4,6 @@
 // Owners and admins choose who is tracked (Admin > Activity tracking) and look at the screenshots here; members see
 // only their own. Screenshots are never emailed. Database: supabase/migrations/20261217000000_employee_tracking.sql.
 // Capture: desktop/main.js (configureTracker, takeScreenshot), bridged by desktop/preload.js as window.workchime.tracker.
-// In a browser on a computer, the member shares their entire screen once per session (startWebCapture below); the
-// browser shows its own "sharing your screen" indicator while it runs. Phones' browsers can't capture the screen.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, isAdmin, type Profile } from "@/lib/supabase";
@@ -45,121 +43,6 @@ const activePct = (s: { active_seconds: number; idle_seconds: number }) => {
   return total ? Math.round((s.active_seconds / total) * 100) : 0;
 };
 
-// Uploads one capture (one JPEG per display) and saves its row; shared by the desktop app and the browser
-async function uploadShot(t: MyTracking | null, uid: string, images: Blob[], active: number, idle: number) {
-  if (!t?.tracked || !t.company_id || !images.length) return;
-  const stamp = Date.now();
-  const paths: string[] = [];
-  for (const [i, img] of images.entries()) {
-    const path = `${t.company_id}/${uid}/${stamp}-${i}.jpg`;
-    const { error } = await supabase.storage.from("screenshots").upload(path, img, { contentType: "image/jpeg" });
-    if (error) return console.warn("tracker: upload failed", error.message);
-    paths.push(path);
-  }
-  const { error } = await supabase.rpc("record_screenshot", { p_paths: paths, p_active_seconds: active, p_idle_seconds: idle });
-  if (error) console.warn("tracker: record failed", error.message);
-}
-
-const SAMPLE_EVERY = 60_000;
-const webCaptureSupported = () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getDisplayMedia;
-
-type FrameSource = ImageBitmap | HTMLVideoElement;
-type ImageCaptureLike = { grabFrame: () => Promise<ImageBitmap> };
-
-// Browser capture from a shared screen. A browser can't read system idle time, so activity is measured by sampling a
-// tiny frame every minute: a minute counts as active when the screen changed or the member used this page. As on the
-// desktop, an interval with under 30 active seconds is skipped. Returns a stop function; onEnd runs when sharing stops.
-function startWebCapture(stream: MediaStream, getInterval: () => number, upload: (images: Blob[], active: number, idle: number) => Promise<void>, onEnd: () => void) {
-  const track = stream.getVideoTracks()[0];
-  const video = document.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.srcObject = stream;
-  video.play().catch(() => {});
-  const Capture = (window as unknown as { ImageCapture?: new (t: MediaStreamTrack) => ImageCaptureLike }).ImageCapture;
-  const grabber = Capture ? new Capture(track) : null;
-
-  let active = 0;
-  let idle = 0;
-  let used = false;
-  let prev: Uint8ClampedArray | null = null;
-  let stopped = false;
-  let shooter: ReturnType<typeof setTimeout> | undefined;
-
-  const grab = async (): Promise<FrameSource | null> => {
-    if (track.readyState !== "live") return null;
-    try {
-      if (grabber) return await grabber.grabFrame();
-    } catch {}
-    return video.videoWidth ? video : null;
-  };
-  const size = (f: FrameSource) => (f instanceof HTMLVideoElement ? [f.videoWidth, f.videoHeight] : [f.width, f.height]);
-  const draw = (f: FrameSource, maxW: number, maxH: number) => {
-    const [w, h] = size(f);
-    const scale = Math.min(1, maxW / w, maxH / h);
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(w * scale));
-    c.height = Math.max(1, Math.round(h * scale));
-    c.getContext("2d")!.drawImage(f, 0, 0, c.width, c.height);
-    if (!(f instanceof HTMLVideoElement)) f.close();
-    return c;
-  };
-
-  const markUsed = () => (used = true);
-  const events = ["mousemove", "mousedown", "keydown", "wheel", "touchstart"] as const;
-  events.forEach((e) => window.addEventListener(e, markUsed, { passive: true }));
-
-  const sample = async () => {
-    const f = await grab();
-    let changed = false;
-    if (f) {
-      const c = draw(f, 32, 18);
-      const px = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
-      if (prev && prev.length === px.length) {
-        let diff = 0;
-        for (let i = 0; i < px.length; i += 4) diff += Math.abs(px[i] + px[i + 1] + px[i + 2] - prev[i] - prev[i + 1] - prev[i + 2]) / 3;
-        changed = diff / (px.length / 4) > 2;
-      }
-      prev = px;
-    }
-    if (changed || used) active += SAMPLE_EVERY / 1000;
-    else idle += SAMPLE_EVERY / 1000;
-    used = false;
-  };
-  const sampler = setInterval(sample, SAMPLE_EVERY);
-  sample();
-
-  const shoot = async () => {
-    const a = active;
-    const i = idle;
-    active = idle = 0;
-    if (a >= 30) {
-      const f = await grab();
-      if (f) {
-        const blob = await new Promise<Blob | null>((r) => draw(f, 1600, 1000).toBlob(r, "image/jpeg", 0.6));
-        if (blob) await upload([blob], a, i);
-      }
-    }
-    if (!stopped) shooter = setTimeout(shoot, getInterval() * 60_000);
-  };
-  shooter = setTimeout(shoot, getInterval() * 60_000);
-
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    clearInterval(sampler);
-    clearTimeout(shooter);
-    events.forEach((e) => window.removeEventListener(e, markUsed));
-    stream.getTracks().forEach((t) => t.stop());
-    video.srcObject = null;
-  };
-  track.addEventListener("ended", () => {
-    stop();
-    onEnd();
-  });
-  return stop;
-}
-
 // Mounted once in Chat: asks the server whether this member is tracked, keeps the desktop app's timer in step,
 // uploads what it captures, and tells the member plainly that they are being tracked.
 export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) => void }) {
@@ -170,10 +53,6 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
   const [ackedNow, setAckedNow] = useState("");
   const current = useRef<MyTracking | null>(null);
   const uid = me.id;
-  // Browser capture: the stop function while the member is sharing their screen
-  const webStop = useRef<(() => void) | null>(null);
-  const [sharing, setSharing] = useState(false);
-  const [shareError, setShareError] = useState("");
 
   useEffect(() => {
     const bridge = window.workchime?.tracker;
@@ -193,9 +72,20 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
     const onFocus = () => sync();
     window.addEventListener("focus", onFocus);
 
-    const off = bridge?.onShot(({ images, active, idle }) =>
-      uploadShot(current.current, uid, (images ?? []).map((img) => new Blob([img as BlobPart], { type: "image/jpeg" })), active, idle),
-    );
+    const off = bridge?.onShot(async ({ images, active, idle }) => {
+      const t = current.current;
+      if (!t?.tracked || !t.company_id || !images?.length) return;
+      const stamp = Date.now();
+      const paths: string[] = [];
+      for (const [i, img] of images.entries()) {
+        const path = `${t.company_id}/${uid}/${stamp}-${i}.jpg`;
+        const { error } = await supabase.storage.from("screenshots").upload(path, new Blob([img as BlobPart], { type: "image/jpeg" }), { contentType: "image/jpeg" });
+        if (error) return console.warn("tracker: upload failed", error.message);
+        paths.push(path);
+      }
+      const { error } = await supabase.rpc("record_screenshot", { p_paths: paths, p_active_seconds: active, p_idle_seconds: idle });
+      if (error) console.warn("tracker: record failed", error.message);
+    });
 
     return () => {
       alive = false;
@@ -210,77 +100,14 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
   const tracked = !!mine?.tracked;
   useEffect(() => onTracked(tracked), [tracked, onTracked]);
 
-  // Stop browser capture when tracking is turned off for this member, or on sign-out / company switch
-  useEffect(() => {
-    if (!tracked) return;
-    return () => {
-      webStop.current?.();
-      webStop.current = null;
-      setSharing(false);
-    };
-  }, [tracked, company?.id, uid]);
-
-  const desktop = !!window.workchime?.tracker;
-  const web = !desktop && webCaptureSupported();
-
-  const share = async () => {
-    setShareError("");
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: "monitor", frameRate: 1 },
-        audio: false,
-        // Chromium hints: offer whole screens, and not this tab or switching mid-share
-        ...({ monitorTypeSurfaces: "include", selfBrowserSurface: "exclude", surfaceSwitching: "exclude" } as object),
-      } as DisplayMediaStreamOptions);
-    } catch {
-      return setShareError("Screen sharing was cancelled. Tracking needs it while you use Workchime in a browser.");
-    }
-    const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
-    if (surface && surface !== "monitor") {
-      stream.getTracks().forEach((t) => t.stop());
-      return setShareError("Choose \u201cEntire screen\u201d, not a window or tab.");
-    }
-    webStop.current?.();
-    webStop.current = startWebCapture(
-      stream,
-      () => current.current?.interval_min ?? 10,
-      (images, active, idle) => uploadShot(current.current, uid, images, active, idle),
-      () => {
-        webStop.current = null;
-        setSharing(false);
-      },
-    );
-    setSharing(true);
-  };
-
   if (!tracked) return null;
-
-  // In a browser that can capture, the notice stays until the member shares their screen
-  if (web && !sharing)
-    return (
-      <div className="flex flex-wrap items-center gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-950">
-        <Icon name="eye" size={16} className="shrink-0" />
-        <span className="min-w-0 flex-1">
-          {company?.name ?? "Your company"} has turned on activity tracking for you. Share your entire screen so Workchime can take a screenshot every{" "}
-          {mine!.interval_min} minutes while you&apos;re active. Owners and admins can see them; they&apos;re deleted after {mine!.retention_days} days.
-          {shareError && <span className="mt-0.5 block font-medium text-red-700">{shareError}</span>}
-        </span>
-        <button onClick={share} className="rounded-lg bg-amber-900 px-3 py-1 font-medium text-white hover:bg-amber-800">
-          Share screen
-        </button>
-        <button onClick={() => setView("tracking")} className="rounded-lg px-2 py-1 font-medium hover:bg-amber-100">
-          See my screenshots
-        </button>
-      </div>
-    );
-
   // The notice is shown again whenever tracking starts or its interval changes
   const ackKey = `tm:tracking-ack:${mine!.company_id}:${mine!.interval_min}`;
   let ack = ackedNow === ackKey;
   try {
     ack ||= localStorage.getItem(ackKey) === "1";
   } catch {}
+  const desktop = !!window.workchime?.tracker;
   const denied = desktop && (permission === "denied" || permission === "restricted");
   if (ack && !denied) return null;
   const dismiss = () => {
@@ -295,7 +122,7 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
       <span className="min-w-0 flex-1">
         {denied
           ? "Activity tracking is on for you, but Workchime can't capture your screen. Allow it in System Settings > Privacy & Security > Screen Recording, then restart Workchime."
-          : `${company?.name ?? "Your company"} has turned on activity tracking for you: while ${desktop ? "this app is running" : web ? "this tab is sharing your screen" : "the Workchime desktop app or a computer browser is open"} and you're active, it takes a screenshot of your screen every ${mine!.interval_min} minutes. Owners and admins can see them; they're deleted after ${mine!.retention_days} days.`}
+          : `${company?.name ?? "Your company"} has turned on activity tracking for you: while ${desktop ? "this app" : "the Workchime desktop app"} is running and you're active, it takes a screenshot of your screen every ${mine!.interval_min} minutes. Owners and admins can see them; they're deleted after ${mine!.retention_days} days.`}
       </span>
       <button onClick={() => setView("tracking")} className="rounded-lg bg-sky-900 px-3 py-1 font-medium text-white hover:bg-sky-800">
         See my screenshots
