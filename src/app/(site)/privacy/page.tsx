@@ -110,12 +110,15 @@ export default function Privacy() {
           <li>
             <B>What is collected.</B> While the {APP_NAME} desktop app is running and you are active, it takes a screenshot of each of your
             screens at the interval your company sets (every 5 to 60 minutes) and records how much of that time you were active or idle,
-            based on keyboard and mouse use. The content of your keystrokes, your camera and your microphone are never recorded. Nothing is
-            captured while your screen is locked or you have been idle for the whole interval, or from the web and mobile apps.
+            based on keyboard and mouse use. In a computer browser, {APP_NAME} asks you to share your entire screen, and takes the same
+            screenshots only while you are sharing it; there, activity is estimated from whether your screen changed or you used the
+            {APP_NAME} page. The content of your keystrokes, your camera and your microphone are never recorded. Nothing is captured while
+            your screen is locked or you have been idle for the whole interval, or from the mobile apps.
           </li>
           <li>
             <B>How you know.</B> The first time tracking is turned on for you, the app tells you with a notification and a banner, and while
-            it is on the desktop app shows it in the tray or menu bar.
+            it is on the desktop app shows it in the tray or menu bar. In a browser, capture only starts when you choose to share your
+            screen, and your browser shows that it is being shared.
           </li>
           <li>
             <B>Who can see it.</B> Only your company&apos;s owners and admins, in the app. You can see your own screenshots. Screenshots are
