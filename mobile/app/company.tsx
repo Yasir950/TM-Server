@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Image, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Image, Pressable, ScrollView, Switch, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { supabase, displayName, isAdmin, webAppUrl, type Company, type Role } from "@/lib/supabase";
@@ -194,7 +195,7 @@ function Settings({ company }: { company: Company }) {
 
   return (
     <>
-      {!!notice && <Text style={{ backgroundColor: "#e8f5fa", color: "#0b4c8c", padding: 10, borderRadius: 8, overflow: "hidden" }}>{notice}</Text>}
+      {!!notice && <Text style={{ backgroundColor: "#e8effe", color: "#0544c6", padding: 10, borderRadius: 8, overflow: "hidden" }}>{notice}</Text>}
       {admin && requests.length > 0 && (
         <>
           <Label>Join requests</Label>

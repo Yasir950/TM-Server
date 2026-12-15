@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase, displayName, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
@@ -84,7 +85,7 @@ export default function Search() {
           {FILTERS.map((f) => {
             const on = query.split(/\s+/).includes(f);
             return (
-              <Pressable key={f} onPress={() => toggle(f)} style={{ borderWidth: 1, borderColor: on ? C.blue : C.line, backgroundColor: on ? "#e8f5fa" : "#fff", borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Pressable key={f} onPress={() => toggle(f)} style={{ borderWidth: 1, borderColor: on ? C.blue : C.line, backgroundColor: on ? "#e8effe" : "#fff", borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 }}>
                 <Text style={{ fontFamily: "monospace", fontSize: 12, color: on ? C.blue : C.muted }}>{f}</Text>
               </Pressable>
             );

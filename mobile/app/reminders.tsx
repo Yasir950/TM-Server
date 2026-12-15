@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { supabase, type Reminder } from "@/lib/supabase";
 import { dayLabel, timeOf } from "@/lib/format";
 import WhenPicker from "@/components/WhenPicker";

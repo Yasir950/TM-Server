@@ -25,7 +25,7 @@ export default function TabsLayout() {
     notifications.filter((x) => !x.read_at).length;
   const dmUnread = Object.entries(unread).filter(([id, u]) => channels[id]?.kind === "dm" && u.unread && !memberships[id]?.muted).length;
   return (
-    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", tabBarActiveTintColor: C.brand }}>
+    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: "Inter_600SemiBold" }, tabBarLabelStyle: { fontFamily: "Inter_500Medium" }, tabBarActiveTintColor: C.brand }}>
       <Tabs.Screen
         name="index"
         options={{

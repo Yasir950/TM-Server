@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
+import { Text } from "@/components/Text";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { router } from "expo-router";
 import { supabase, displayName, meetingEnd, meetingLive, type Reaction } from "@/lib/supabase";
@@ -138,7 +139,7 @@ function MeetingBanner({ channelId }: { channelId: string }) {
 }
 
 const s = StyleSheet.create({
-  banner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#e8f5fa", paddingHorizontal: 14, paddingVertical: 8 },
+  banner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#e8effe", paddingHorizontal: 14, paddingVertical: 8 },
   join: { backgroundColor: C.blue, color: "#fff", fontWeight: "700", paddingHorizontal: 12, paddingVertical: 4, borderRadius: 6, overflow: "hidden" },
   day: { textAlign: "center", color: C.muted, fontSize: 12, fontWeight: "600", marginVertical: 10 },
   empty: { textAlign: "center", color: C.muted, padding: 30, transform: [{ scaleY: -1 }] },

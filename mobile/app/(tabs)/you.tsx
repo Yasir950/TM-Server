@@ -1,4 +1,5 @@
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import { useChat } from "@/lib/store";
 import { supabase, activeStatus, displayName, inDnd, isAdmin } from "@/lib/supabase";

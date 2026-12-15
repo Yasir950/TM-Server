@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Image, Pressable, Text, TextInput, View } from "react-native";
+import { Image, Pressable, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { supabase } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { Button, C, GhostButton, Label, Segmented, field } from "./ui";

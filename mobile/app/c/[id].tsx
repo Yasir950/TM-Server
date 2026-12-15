@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useChat } from "@/lib/store";
 import { useCall } from "@/lib/calls";
@@ -32,7 +33,7 @@ export default function ChannelScreen() {
         }}
       />
       {inCall > 0 && (
-        <Pressable onPress={() => router.push(`/call/${id}`)} style={{ backgroundColor: "#e6f6ee", padding: 8, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6 }}>
+        <Pressable onPress={() => router.push(`/call/${id}`)} style={{ backgroundColor: "#e7f8ef", padding: 8, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6 }}>
           <Icon name="headphones" size={15} color="#1d7a4c" />
           <Text style={{ color: "#1d7a4c", fontWeight: "700" }}>
             {inCall} {inCall === 1 ? "person is" : "people are"} in a Meet here · Join

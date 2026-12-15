@@ -12,6 +12,8 @@ import { CallProvider } from "@/lib/calls";
 import CallOverlays from "@/components/CallOverlays";
 import SignIn from "@/components/SignIn";
 import { C } from "@/components/ui";
+import { useFonts } from "@expo-google-fonts/inter";
+import { INTER_FONTS } from "@/components/Text";
 
 const Loading = () => (
   <View style={{ flex: 1, justifyContent: "center" }}>
@@ -21,6 +23,8 @@ const Loading = () => (
 
 export default function Root() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // Inter (the brand typeface) ships inside the app, so this resolves almost at once; on an error the system font is used
+  const [fontsLoaded, fontError] = useFonts(INTER_FONTS);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -28,14 +32,14 @@ export default function Root() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (session === undefined) return <Loading />;
+  if (session === undefined || (!fontsLoaded && !fontError)) return <Loading />;
   if (!session) return <SignIn />;
   return (
     <ChatProvider key={session.user.id} uid={session.user.id} fallback={<Loading />}>
       <CallProvider>
       <StatusBar style="light" />
       <Signals />
-      <Stack screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerBackTitle: "Back" }}>
+      <Stack screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: "Inter_600SemiBold" }, headerBackTitle: "Back" }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="c/[id]" />
         <Stack.Screen name="t/[id]" options={{ title: "Thread" }} />

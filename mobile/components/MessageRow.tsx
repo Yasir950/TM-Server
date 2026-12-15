@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from "react";
-import { Alert, Image, Linking, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Image, Linking, Modal, Pressable, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
@@ -222,7 +223,7 @@ const s = StyleSheet.create({
   replies: { color: C.blue, fontWeight: "700", marginTop: 4 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 },
   chip: { borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: "#f8f8f8" },
-  chipMine: { borderColor: C.blue, backgroundColor: "#e8f5fa" },
+  chipMine: { borderColor: C.blue, backgroundColor: "#e8effe" },
   image: { width: 220, height: 160, borderRadius: 8, marginTop: 4, backgroundColor: "#eee" },
   file: { marginTop: 4, padding: 8, borderWidth: 1, borderColor: C.line, borderRadius: 8 },
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)" },

@@ -1,10 +1,11 @@
-import { Image, Pressable, StyleSheet, Text, View, type PressableProps } from "react-native";
+import { Image, Pressable, StyleSheet, View, type PressableProps } from "react-native";
+import { Text } from "@/components/Text";
 import { displayName, type Profile } from "@/lib/supabase";
 import { Icon, type IconName } from "@/components/Icon";
 
-export const C = { brand: "#0b105f", blue: "#0755f4", text: "#17223d", muted: "#616061", line: "#e8e8e8", bg: "#ffffff", red: "#e01e5a", green: "#2bac76" };
+export const C = { brand: "#0b105f", blue: "#0755f4", text: "#17223d", muted: "#616061", line: "#e3e9f5", bg: "#ffffff", red: "#e01e5a", green: "#12b76a" };
 
-const COLORS = ["#e8912d", "#2bac76", "#1264a3", "#cd2553", "#9b59b6", "#3aa3e3"];
+const COLORS = ["#e8912d", "#12b76a", "#0755f4", "#cd2553", "#9b59b6", "#00c4ed"];
 const colorFor = (id: string) => COLORS[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % COLORS.length];
 
 export function Avatar({ p, size = 36, online }: { p?: Profile; size?: number; online?: boolean }) {

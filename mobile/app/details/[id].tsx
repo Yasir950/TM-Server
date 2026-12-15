@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { supabase, displayName, fmtBytes, WEB_URL, type Membership, type Message } from "@/lib/supabase";
@@ -226,7 +227,7 @@ function Files({ channelId }: { channelId: string }) {
     <>
       {files.map(({ a, m }) => (
         <Pressable key={a.path} onPress={() => router.push(`/c/${channelId}?m=${m.id}`)} style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-          <View style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: "#e8f5fa", alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: "#e8effe", alignItems: "center", justifyContent: "center" }}>
             <Text style={{ fontSize: 10, fontWeight: "800", color: C.blue }}>{a.name.split(".").pop()?.slice(0, 4).toUpperCase()}</Text>
           </View>
           <View style={{ flex: 1 }}>

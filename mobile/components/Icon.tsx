@@ -1,5 +1,6 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
-import { Text, View, type StyleProp, type TextStyle } from "react-native";
+import { View, type StyleProp, type TextStyle } from "react-native";
+import { Text } from "@/components/Text";
 
 // Single-color stroke icons (Feather, the set the web's Lucide-style icons come from). Tinted by `color`, never multicolor emoji.
 const extra = { hand: "hand-back-right-outline", bug: "bug-outline", pin: "pin-outline", equal: "equal" } as const;

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase, type Channel } from "@/lib/supabase";
 import { useChat } from "@/lib/store";

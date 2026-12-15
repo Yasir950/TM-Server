@@ -1,4 +1,5 @@
-import { Modal, Pressable, Text, View } from "react-native";
+import { Modal, Pressable, View } from "react-native";
+import { Text } from "@/components/Text";
 import { router, usePathname } from "expo-router";
 import { displayName } from "@/lib/supabase";
 import { useChat } from "@/lib/store";

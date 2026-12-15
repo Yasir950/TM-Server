@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { ScrollView, Switch, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase } from "@/lib/supabase";
 import { useChat } from "@/lib/store";

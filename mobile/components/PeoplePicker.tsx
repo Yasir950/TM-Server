@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { useChat } from "@/lib/store";
 import { displayName } from "@/lib/supabase";
 import { Avatar, C, field } from "./ui";

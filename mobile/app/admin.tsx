@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Linking, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { dayLabel, timeOf } from "@/lib/format";
@@ -48,7 +49,7 @@ export default function Admin() {
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
       {!!notice && (
-        <Text onPress={() => setNotice("")} style={{ backgroundColor: "#e8f5fa", color: "#0b4c8c", padding: 10, borderRadius: 8, overflow: "hidden" }}>
+        <Text onPress={() => setNotice("")} style={{ backgroundColor: "#e8effe", color: "#0544c6", padding: 10, borderRadius: 8, overflow: "hidden" }}>
           {notice}
         </Text>
       )}

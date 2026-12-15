@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
+import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase, type AppNotification, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
@@ -56,7 +57,7 @@ export default function Activity() {
                 markNotificationsRead([n!.id]);
                 if (n!.task_id) router.push(`/task/${n!.task_id}`);
               }}
-              style={{ flexDirection: "row", gap: 10, padding: 14, borderBottomWidth: 1, borderColor: C.line, backgroundColor: n!.read_at ? C.bg : "#eef6fb" }}
+              style={{ flexDirection: "row", gap: 10, padding: 14, borderBottomWidth: 1, borderColor: C.line, backgroundColor: n!.read_at ? C.bg : "#f2f6ff" }}
             >
               <Avatar p={n!.actor_id ? profiles[n!.actor_id] : undefined} size={36} />
               <View style={{ flex: 1 }}>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { supabase, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { pickAndUploadImage } from "@/lib/upload";

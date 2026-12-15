@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
@@ -27,7 +28,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
   const [alsoSend, setAlsoSend] = useState(false);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
-  const input = useRef<TextInput>(null);
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const rec = useAudioRecorderState(recorder, 200);
 
@@ -249,5 +250,5 @@ const s = StyleSheet.create({
   option: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
   file: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: C.line, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 },
   also: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
-  notice: { backgroundColor: "#f4f8fb", borderRadius: 8, padding: 10, marginBottom: 8 },
+  notice: { backgroundColor: "#f2f6ff", borderRadius: 8, padding: 10, marginBottom: 8 },
 });

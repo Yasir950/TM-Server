@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, NativeModules, Platform, Pressable, StyleSheet, Text, View, findNodeHandle } from "react-native";
+import { FlatList, NativeModules, Platform, Pressable, StyleSheet, View, findNodeHandle } from "react-native";
+import { Text } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { RTCView, ScreenCapturePickerView } from "react-native-webrtc";
 import { displayName } from "@/lib/supabase";

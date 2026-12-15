@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, Switch, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase, fmtBytes, type PlanId, type Profile, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
@@ -40,7 +41,7 @@ export default function SuperAdmin() {
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
       {!!notice && (
-        <Text onPress={() => setNotice("")} style={{ backgroundColor: "#e8f5fa", color: "#0b4c8c", padding: 10, borderRadius: 8, overflow: "hidden" }}>
+        <Text onPress={() => setNotice("")} style={{ backgroundColor: "#e8effe", color: "#0544c6", padding: 10, borderRadius: 8, overflow: "hidden" }}>
           {notice}
         </Text>
       )}

@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import type { Project, Task, TaskStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";

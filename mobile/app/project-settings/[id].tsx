@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { router, useLocalSearchParams } from "expo-router";
 import { supabase, displayName, isAdmin } from "@/lib/supabase";
 import { useChat } from "@/lib/store";

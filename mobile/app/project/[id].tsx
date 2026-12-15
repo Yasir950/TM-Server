@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase, type Task, type TaskStatus, type TaskType } from "@/lib/supabase";
 import { useChat } from "@/lib/store";

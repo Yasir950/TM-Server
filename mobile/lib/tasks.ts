@@ -14,23 +14,23 @@ export const STATUSES: [TaskStatus, string][] = [
 export const statusLabel = Object.fromEntries(STATUSES) as Record<TaskStatus, string>;
 export const statusColor: Record<TaskStatus, [string, string]> = {
   todo: ["#f1f1f1", "#444"],
-  in_progress: ["#e8f5fa", "#0b4c8c"],
+  in_progress: ["#e8effe", "#0544c6"],
   in_review: ["#fff7e6", "#a15c00"],
-  done: ["#e6f6ee", "#1d7a4c"],
+  done: ["#e7f8ef", "#1d7a4c"],
 };
 // Same icons and colors as the web (src/components/chat/Projects.tsx)
 export const PRIORITIES: { id: TaskPriority; label: string; icon: IconName; color: string }[] = [
   { id: "highest", label: "Highest", icon: "chevrons-up", color: "#dc2626" },
   { id: "high", label: "High", icon: "chevron-up", color: "#f97316" },
   { id: "medium", label: "Medium", icon: "equal", color: "#f59e0b" },
-  { id: "low", label: "Low", icon: "chevron-down", color: "#1264a3" },
+  { id: "low", label: "Low", icon: "chevron-down", color: "#0755f4" },
   { id: "lowest", label: "Lowest", icon: "chevrons-down", color: "#38bdf8" },
 ];
 export const priorityOf = (p: TaskPriority) => PRIORITIES.find((x) => x.id === p)!;
 export const TYPES: { id: TaskType; label: string; icon: IconName; color: string }[] = [
-  { id: "task", label: "Task", icon: "check-square", color: "#1264a3" },
+  { id: "task", label: "Task", icon: "check-square", color: "#0755f4" },
   { id: "bug", label: "Bug", icon: "bug", color: "#ef4444" },
-  { id: "story", label: "Story", icon: "bookmark", color: "#2bac76" },
+  { id: "story", label: "Story", icon: "bookmark", color: "#12b76a" },
   { id: "epic", label: "Epic", icon: "zap", color: "#a855f7" },
 ];
 export const typeOf = (t: TaskType) => TYPES.find((x) => x.id === t)!;

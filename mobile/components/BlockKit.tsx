@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Image, Linking, Pressable, Text, View } from "react-native";
+import { Image, Linking, Pressable, View } from "react-native";
+import { Text } from "@/components/Text";
 import { WEB_URL } from "@/lib/supabase";
 import Body from "./Body";
 import { C } from "./ui";

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ScrollView, Share, Text, TextInput, View } from "react-native";
+import { ScrollView, Share, View } from "react-native";
+import { Text, TextInput } from "@/components/Text";
 import { supabase, isAdmin, webAppUrl, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import Choice from "@/components/Choice";
