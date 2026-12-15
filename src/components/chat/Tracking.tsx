@@ -295,29 +295,60 @@ export default function TrackingView() {
   const [overview, setOverview] = useState<Overview[] | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [who, setWho] = useState<string | null>(admin ? null : me.id);
+  const [intervalMin, setIntervalMin] = useState(10);
+  // Bumped once per capture interval (and when the window regains focus) while today is shown, so new screenshots appear
+  const [tick, setTick] = useState(0);
+  const live = day === today();
 
   useEffect(() => {
     if (!company) return;
     supabase
       .from("tracking_settings")
-      .select("enabled")
+      .select("enabled,interval_min")
       .eq("company_id", company.id)
       .maybeSingle()
-      .then(({ data }) => setEnabled(!!data?.enabled));
-  }, [company]);
+      .then(({ data }) => {
+        setEnabled(!!data?.enabled);
+        if (data?.interval_min) setIntervalMin(data.interval_min);
+      });
+  }, [company, tick]);
+
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => setTick((t) => t + 1), intervalMin * 60_000);
+    const onFocus = () => setTick((t) => t + 1);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [live, intervalMin]);
 
   useEffect(() => {
     if (!admin) return;
+    let alive = true;
     const [from, to] = dayRange(day);
     supabase.rpc("tracking_overview", { p_from: from, p_to: to }).then(({ data }) => {
+      if (!alive) return;
       const rows = ((data ?? []) as Overview[]).map((r) => ({ ...r, shots: Number(r.shots), active_seconds: Number(r.active_seconds), idle_seconds: Number(r.idle_seconds) }));
       rows.sort((a, b) => b.active_seconds - a.active_seconds || displayName(profiles[a.user_id]).localeCompare(displayName(profiles[b.user_id])));
       setOverview(rows);
       setWho((w) => w ?? rows[0]?.user_id ?? null);
     });
-  }, [admin, day, profiles]);
+    return () => {
+      alive = false;
+    };
+  }, [admin, day, profiles, tick]);
 
-  const dayPicker = <input type="date" className={`${input} w-40 py-1.5`} value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} />;
+  const dayPicker = (
+    <span className="flex items-center gap-2">
+      {live && <span className="hidden text-xs text-zinc-400 md:inline">Updates every {intervalMin} min</span>}
+      <button className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-tm-surface hover:text-zinc-800" onClick={() => setTick((t) => t + 1)} title="Refresh" aria-label="Refresh">
+        ↻
+      </button>
+      <input type="date" className={`${input} w-40 py-1.5`} value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} />
+    </span>
+  );
 
   if (!plan?.employee_tracking)
     return (
@@ -365,24 +396,27 @@ export default function TrackingView() {
               </ul>
             )}
           </section>
-          {who ? <MemberDay key={`${who}:${day}`} userId={who} day={day} canDelete /> : <div />}
+          {who ? <MemberDay key={`${who}:${day}`} userId={who} day={day} refresh={tick} canDelete /> : <div />}
         </div>
       ) : (
-        <MemberDay key={day} userId={me.id} day={day} canDelete={false} />
+        <MemberDay key={day} userId={me.id} day={day} refresh={tick} canDelete={false} />
       )}
     </ViewShell>
   );
 }
 
 // One member's screenshots on one day, by hour, with a full-size viewer
-function MemberDay({ userId, day, canDelete }: { userId: string; day: string; canDelete: boolean }) {
+function MemberDay({ userId, day, refresh, canDelete }: { userId: string; day: string; refresh: number; canDelete: boolean }) {
   const { company, profiles } = useChat();
   const [shots, setShots] = useState<Shot[] | null>(null);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<number | null>(null);
+  // Signed URLs last an hour: on a refresh only new screenshots are signed, unless the earlier ones are about to expire
+  const signedRef = useRef<{ urls: Record<string, string>; at: number }>({ urls: {}, at: 0 });
 
   useEffect(() => {
     if (!company) return;
+    let alive = true;
     const [from, to] = dayRange(day);
     supabase
       .from("screenshots")
@@ -392,18 +426,26 @@ function MemberDay({ userId, day, canDelete }: { userId: string; day: string; ca
       .gte("taken_at", from)
       .lt("taken_at", to)
       .order("taken_at")
-      .then(async ({ data }) => {
+      .then(async ({ data, error }) => {
+        if (!alive || error) return;
         const list = (data ?? []) as Shot[];
         setShots(list);
-        const paths = list.flatMap((s) => s.paths);
-        const signed: Record<string, string> = {};
+        const fresh = Date.now() - signedRef.current.at < 45 * 60_000;
+        const known = fresh ? signedRef.current.urls : {};
+        const paths = list.flatMap((s) => s.paths).filter((p) => !known[p]);
+        const signed: Record<string, string> = { ...known };
         for (let i = 0; i < paths.length; i += 200) {
           const { data: batch } = await supabase.storage.from("screenshots").createSignedUrls(paths.slice(i, i + 200), 3600);
           for (const b of batch ?? []) if (b.path && b.signedUrl) signed[b.path] = b.signedUrl;
         }
+        if (!alive) return;
+        signedRef.current = { urls: signed, at: fresh ? signedRef.current.at : Date.now() };
         setUrls(signed);
       });
-  }, [company, userId, day]);
+    return () => {
+      alive = false;
+    };
+  }, [company, userId, day, refresh]);
 
   const byHour = useMemo(() => {
     const groups: { hour: string; items: { shot: Shot; index: number }[] }[] = [];
