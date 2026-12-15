@@ -1,11 +1,13 @@
 // Native glue for lock-screen calls and screen sharing, applied at `expo prebuild` / EAS build.
 // iOS: registers for PushKit VoIP pushes and reports each one to CallKit before iOS's deadline (it must happen in
 //      native code, before JS is running). The JS side is mobile/lib/callkit.ts.
-// Android: lets the incoming-call screen show over the lock screen, and gives notifee's foreground service the
-//      mediaProjection type that screen sharing needs.
+// Android: lets the incoming-call screen show over the lock screen, and turns on react-native-webrtc's own
+//      MediaProjectionService for screen sharing, and types notifee's foreground service as microphone for calls
+//      that carry on in the background. That service starts only after the user allows screen recording;
+//      Android 14+ kills the app if a mediaProjection foreground service starts before that consent.
 const fs = require("fs");
 const path = require("path");
-const { withAppDelegate, withAndroidManifest, withDangerousMod, AndroidConfig } = require("expo/config-plugins");
+const { withAppDelegate, withAndroidManifest, withDangerousMod, withMainApplication, AndroidConfig } = require("expo/config-plugins");
 
 const BRIDGE = `
 // Workchime: lock-screen calls (plugins/withVoip.js)
@@ -74,13 +76,26 @@ function withIos(config) {
 }
 
 function withAndroid(config) {
+  config = withMainApplication(config, (c) => {
+    if (c.modResults.language !== "kt") throw new Error("withVoip expects a Kotlin MainApplication (Expo SDK 50+)");
+    let src = c.modResults.contents;
+    if (!src.includes("enableMediaProjectionService"))
+      src = src.replace(
+        /(override fun onCreate\(\)\s*\{)/,
+        "$1\n    // Workchime: screen sharing runs in react-native-webrtc's foreground service (plugins/withVoip.js)\n    com.oney.WebRTCModule.WebRTCModuleOptions.getInstance().enableMediaProjectionService = true",
+      );
+    if (!src.includes("enableMediaProjectionService")) throw new Error("withVoip: MainApplication.onCreate not found");
+    c.modResults.contents = src;
+    return c;
+  });
   return withAndroidManifest(config, (c) => {
     const manifest = c.modResults;
     manifest.manifest.$["xmlns:tools"] = "http://schemas.android.com/tools";
+    // A call in the background runs inside notifee's foreground service, typed microphone (lib/callkit.ts startOngoingCall)
     const app = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
     const name = "app.notifee.core.ForegroundService";
     app.service = (app.service ?? []).filter((s) => s.$["android:name"] !== name);
-    app.service.push({ $: { "android:name": name, "android:exported": "false", "android:foregroundServiceType": "mediaProjection", "tools:replace": "android:foregroundServiceType" } });
+    app.service.push({ $: { "android:name": name, "android:exported": "false", "android:foregroundServiceType": "microphone", "tools:replace": "android:foregroundServiceType" } });
     // The incoming-call screen opens the app over the lock screen
     const main = AndroidConfig.Manifest.getMainActivityOrThrow(manifest);
     main.$["android:showWhenLocked"] = "true";

@@ -1,13 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { router } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, MediaStream, mediaDevices, type MediaStreamTrack } from "react-native-webrtc";
 import InCallManager from "react-native-incall-manager";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { supabase, displayName, inDnd, meetingEnd, meetingLive, WEB_URL } from "./supabase";
+import { supabase, displayName, inDnd, keepAuthForCall, meetingEnd, meetingLive, WEB_URL } from "./supabase";
 import { useChat } from "./store";
-import { answerSystemCall, endSystemCall, onSystemAnswer, onSystemHangup, startShareService, stopShareService, systemRinging } from "./callkit";
+import { answerSystemCall, endSystemCall, onSystemAnswer, onSystemHangup, startOngoingCall, stopOngoingCall, systemRinging } from "./callkit";
 
 // Meet calls, compatible with the web and desktop apps (src/components/chat/Huddle.tsx and store.tsx):
 // mesh WebRTC over Supabase Realtime. Room huddle:<channel>, one presence entry per device, the lower key offers,
@@ -378,6 +378,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     };
 
     InCallManager.start({ media: "audio" });
+    keepAuthForCall(true);
     (async () => {
       const servers = iceServers().then((s) => (ice = s));
       try {
@@ -386,6 +387,8 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
         sending[MIC] = mic.getAudioTracks()[0];
         sending[MIC]!.enabled = !state.current.muted;
         setLocal((l) => [mic, l[1], l[2]]);
+        // Android: keeps the microphone and the app running when the person leaves the app
+        startOngoingCall(channelId);
       } catch {
         setError("Microphone unavailable. You can still listen.");
       }
@@ -436,7 +439,8 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
       roomRef.current = null;
       supabase.removeChannel(ch);
       InCallManager.stop();
-      stopShareService();
+      stopOngoingCall();
+      keepAuthForCall(false);
       setPresent({});
       setRemotes({});
       setLocal([null, null, null]);
@@ -498,22 +502,40 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     [], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  // Phones block the camera in the background: turn it off there so others see the avatar instead of a frozen
+  // frame, and back on when the person returns. Audio keeps running (startOngoingCall, iOS background modes).
+  const cameraPaused = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (!channelId) return;
+      if (s === "background" && state.current.camera) {
+        cameraPaused.current = true;
+        toggle("camera");
+      } else if (s === "active" && cameraPaused.current) {
+        cameraPaused.current = false;
+        if (!state.current.camera) toggle("camera");
+      }
+    });
+    return () => sub.remove();
+  }, [channelId, toggle]);
+  useEffect(() => {
+    cameraPaused.current = false;
+  }, [channelId]);
+
   const stopShare = useCallback(() => {
     if (!state.current.sharing && !tracks.current[SCREEN]) return;
     tracks.current[SCREEN]?.stop();
     swap(SCREEN, null);
     setLocal((l) => [l[0], null, l[2]]);
-    stopShareService();
     publish({ ...state.current, sharing: false });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The screen goes out on the screen slot, like a desktop share: Android through MediaProjection (inside a
-  // foreground service), iOS through the ReplayKit broadcast extension in targets/broadcast
+  // The screen goes out on the screen slot, like a desktop share: Android through MediaProjection (react-native-webrtc
+  // starts its foreground service once screen recording is allowed), iOS through the ReplayKit broadcast extension in targets/broadcast
   const shareScreen = useCallback(
     async (showPicker?: () => void) => {
       if (state.current.sharing) return stopShare();
       try {
-        await startShareService();
         if (Platform.OS === "ios") showPicker?.();
         const screen = await mediaDevices.getDisplayMedia();
         const track = screen.getVideoTracks()[0];
@@ -523,7 +545,6 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
         setLocal((l) => [l[0], screen, l[2]]);
         publish({ ...state.current, sharing: true });
       } catch {
-        stopShareService();
         Alert.alert("Screen sharing didn't start", "Allow screen recording when asked, then try again.");
       }
     },

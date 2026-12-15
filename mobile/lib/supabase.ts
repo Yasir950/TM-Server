@@ -7,8 +7,15 @@ export const supabase = createClient(process.env.EXPO_PUBLIC_SUPABASE_URL!, proc
   auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
 });
 
-// Tokens only refresh while the app is in the foreground
-AppState.addEventListener("change", (s) => (s === "active" ? supabase.auth.startAutoRefresh() : supabase.auth.stopAutoRefresh()));
+// Tokens only refresh while the app is in the foreground, or while a call runs in the background:
+// an expired token would drop the call's Realtime channel after about an hour
+let inCall = false;
+const refreshAuth = () => (AppState.currentState === "active" || inCall ? supabase.auth.startAutoRefresh() : supabase.auth.stopAutoRefresh());
+AppState.addEventListener("change", refreshAuth);
+export function keepAuthForCall(on: boolean) {
+  inCall = on;
+  refreshAuth();
+}
 
 const configuredWebUrl = process.env.EXPO_PUBLIC_WEB_URL;
 if (!configuredWebUrl) throw new Error("Set EXPO_PUBLIC_WEB_URL to the Workchime app origin.");

@@ -1,4 +1,4 @@
-import { AppState, Platform } from "react-native";
+import { AppState, PermissionsAndroid, Platform } from "react-native";
 import RNCallKeep from "react-native-callkeep";
 import VoipPushNotification from "react-native-voip-push-notification";
 import notifee, { AndroidCategory, AndroidForegroundServiceType, AndroidImportance, AndroidVisibility, EventType, type Event } from "@notifee/react-native";
@@ -16,6 +16,9 @@ type Ring = { channel: string; from?: string; caller?: string; where?: string; k
 export type SystemAnswer = { channel: string; from?: string; answered: boolean };
 
 let pendingAnswer: SystemAnswer | null = null;
+// Android's ongoing-call notification and the call it is for (see startOngoingCall)
+const ONGOING = "ongoing-call";
+let ongoing: string | null = null;
 const answerListeners = new Set<(a: SystemAnswer) => void>();
 const hangupListeners = new Set<(channel: string) => void>();
 
@@ -153,6 +156,13 @@ const cancelIncomingCall = (channel: string) => notifee.cancelNotification(callN
 
 async function onNotifee({ type, detail }: Event) {
   const d = detail.notification?.data as { channel?: string; from?: string } | undefined;
+  if (detail.notification?.id === ONGOING && d?.channel) {
+    if (type === EventType.ACTION_PRESS && detail.pressAction?.id === "hangup") {
+      hangupListeners.forEach((l) => l(d.channel!));
+      stopOngoingCall();
+    }
+    return;
+  }
   if (!d?.channel || !detail.notification?.id?.startsWith("call:")) return;
   const from = d.from || undefined;
   if (type === EventType.ACTION_PRESS && detail.pressAction?.id === "decline") {
@@ -192,6 +202,8 @@ if (Platform.OS === "android") {
     } else if (r.kind === "cancel" || r.kind === "handled") await cancelIncomingCall(r.channel);
   });
   Notifications.registerTaskAsync(CALL_TASK).catch(() => {});
+  // The ongoing-call notification runs as this foreground service until the call ends (see startOngoingCall)
+  notifee.registerForegroundService(() => new Promise(() => {}));
   notifee.onBackgroundEvent(onNotifee);
   notifee.onForegroundEvent(onNotifee);
   // Opened from the call screen or its Answer button from a cold start
@@ -201,8 +213,6 @@ if (Platform.OS === "android") {
     cancelIncomingCall(d.channel);
     emitAnswer({ channel: d.channel, from: d.from || undefined, answered: n.pressAction.id === "answer" });
   });
-  // Screen sharing needs a running foreground service (see startShareService)
-  notifee.registerForegroundService(() => new Promise(() => {}));
 }
 
 // Shared by both platforms ---------------------------------------------------------------------------
@@ -227,17 +237,47 @@ export function endSystemCall(channel: string) {
   RNCallKeep.endCall(channel.toUpperCase());
 }
 
-// Android: MediaProjection only runs inside a foreground service of that type
-export async function startShareService() {
-  if (Platform.OS !== "android") return;
-  await notifee.createChannel({ id: "screen-share", name: "Screen sharing", importance: AndroidImportance.LOW });
-  await notifee.displayNotification({
-    id: "screen-share",
-    title: "Sharing your screen",
-    body: "Everyone in the Meet can see your screen",
-    android: { channelId: "screen-share", asForegroundService: true, ongoing: true, foregroundServiceTypes: [AndroidForegroundServiceType.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION] },
-  });
+// Android: background calls ------------------------------------------------------------------------
+// Android 11+ cuts the microphone of an app in the background unless a foreground service of type microphone
+// runs, and it must start while the app is in front, after the microphone is granted. It shows as an ongoing
+// "call in progress" notification with Hang up. iOS keeps calls running through the audio/voip background modes.
+export async function startOngoingCall(channel: string) {
+  if (Platform.OS !== "android" || ongoing === channel) return;
+  // A microphone service without the microphone permission crashes the app
+  if (!(await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO))) return;
+  ongoing = channel;
+  try {
+    await notifee.createChannel({ id: ONGOING, name: "Ongoing calls", importance: AndroidImportance.LOW });
+    await notifee.displayNotification({
+      id: ONGOING,
+      title: "Call in progress",
+      body: "Tap to return to the call",
+      data: { channel },
+      android: {
+        channelId: ONGOING,
+        category: AndroidCategory.CALL,
+        asForegroundService: true,
+        foregroundServiceTypes: [AndroidForegroundServiceType.FOREGROUND_SERVICE_TYPE_MICROPHONE],
+        ongoing: true,
+        autoCancel: false,
+        showChronometer: true,
+        timestamp: Date.now(),
+        pressAction: { id: "default", launchActivity: "default" },
+        actions: [{ title: "Hang up", pressAction: { id: "hangup" } }],
+      },
+    });
+  } catch (e) {
+    console.warn("ongoing call", e);
+    if (ongoing === channel) ongoing = null;
+    return;
+  }
+  // Ended while the notification was still being posted
+  if (ongoing !== channel) notifee.stopForegroundService().catch(() => {});
 }
-export const stopShareService = () => {
-  if (Platform.OS === "android") notifee.stopForegroundService().catch(() => {});
-};
+
+export function stopOngoingCall() {
+  if (Platform.OS !== "android" || !ongoing) return;
+  ongoing = null;
+  notifee.stopForegroundService().catch(() => {});
+  notifee.cancelNotification(ONGOING).catch(() => {});
+}
