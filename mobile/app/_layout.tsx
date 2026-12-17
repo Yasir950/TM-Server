@@ -4,6 +4,7 @@ import * as Linking from "expo-linking";
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
+import * as SplashScreen from "expo-splash-screen";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { ChatProvider, useChat } from "@/lib/store";
@@ -13,7 +14,11 @@ import CallOverlays from "@/components/CallOverlays";
 import SignIn from "@/components/SignIn";
 import { C } from "@/components/ui";
 import { useFonts } from "@expo-google-fonts/inter";
-import { INTER_FONTS } from "@/components/Text";
+import { FONT, INTER_FONTS } from "@/components/Text";
+
+// The branded splash (app.json) stays up until Inter and the saved session are ready, so text never flashes in the system font
+SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ fade: true, duration: 200 });
 
 const Loading = () => (
   <View style={{ flex: 1, justifyContent: "center" }}>
@@ -32,14 +37,19 @@ export default function Root() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  if (session === undefined || (!fontsLoaded && !fontError)) return <Loading />;
+  const ready = session !== undefined && (fontsLoaded || !!fontError);
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync().catch(() => {});
+  }, [ready]);
+
+  if (!ready) return null;
   if (!session) return <SignIn />;
   return (
     <ChatProvider key={session.user.id} uid={session.user.id} fallback={<Loading />}>
       <CallProvider>
       <StatusBar style="light" />
       <Signals />
-      <Stack screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: "Inter_600SemiBold" }, headerBackTitle: "Back" }}>
+      <Stack screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="c/[id]" />
         <Stack.Screen name="t/[id]" options={{ title: "Thread" }} />

@@ -1,5 +1,5 @@
 import { createContext, forwardRef, useContext } from "react";
-import { StyleSheet, Text as RNText, TextInput as RNTextInput, type TextInputProps, type TextProps, type TextStyle } from "react-native";
+import { Platform, StyleSheet, Text as RNText, TextInput as RNTextInput, type TextInputProps, type TextProps, type TextStyle } from "react-native";
 import {
   Inter_400Regular,
   Inter_400Regular_Italic,
@@ -27,6 +27,20 @@ export const INTER_FONTS = {
   Inter_800ExtraBold_Italic,
 };
 
+// Named faces for places that take a fontFamily directly (navigation headers, tab labels, badges)
+export const FONT = {
+  regular: "Inter_400Regular",
+  medium: "Inter_500Medium",
+  semibold: "Inter_600SemiBold",
+  bold: "Inter_700Bold",
+} as const;
+
+// "monospace" only exists on Android; iOS needs a real family name or it warns and falls back to the system font
+export const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
+
+// Text still grows with the phone's text-size setting, but stops before fixed rows, badges and chips break apart
+export const MAX_FONT_SCALE = 1.4;
+
 const WEIGHTS: Record<string, string> = {
   "100": "400Regular", "200": "400Regular", "300": "400Regular", "400": "400Regular", normal: "400Regular",
   "500": "500Medium", "600": "600SemiBold", "700": "700Bold", bold: "700Bold", "800": "800ExtraBold", "900": "800ExtraBold",
@@ -44,7 +58,7 @@ export function interFont(style?: Face): TextStyle {
 // Nested Text inherits its parent's weight and slant, as plain React Native text does
 const Parent = createContext<Face>({});
 
-export const Text = forwardRef<RNText, TextProps>(function Text({ style, children, ...props }, ref) {
+export const Text = forwardRef<RNText, TextProps>(function Text({ style, children, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
   const parent = useContext(Parent);
   const own = StyleSheet.flatten(style) ?? {};
   const face: Face = {
@@ -53,7 +67,7 @@ export const Text = forwardRef<RNText, TextProps>(function Text({ style, childre
     fontFamily: own.fontFamily ?? parent.fontFamily,
   };
   return (
-    <RNText ref={ref} {...props} style={[style, interFont(face)]}>
+    <RNText ref={ref} maxFontSizeMultiplier={maxFontSizeMultiplier} {...props} style={[style, interFont(face)]}>
       <Parent.Provider value={face}>{children}</Parent.Provider>
     </RNText>
   );
@@ -62,8 +76,8 @@ export const Text = forwardRef<RNText, TextProps>(function Text({ style, childre
 // Placeholders in a muted Ink that reads on white; the platform default hint color is too faint (near invisible on Android)
 export const PLACEHOLDER = "#7a8499";
 
-export const TextInput = forwardRef<RNTextInput, TextInputProps>(function TextInput({ style, placeholderTextColor = PLACEHOLDER, ...props }, ref) {
-  return <RNTextInput ref={ref} {...props} placeholderTextColor={placeholderTextColor} style={[{ color: "#17223d" }, style, interFont(StyleSheet.flatten(style))]} />;
+export const TextInput = forwardRef<RNTextInput, TextInputProps>(function TextInput({ style, placeholderTextColor = PLACEHOLDER, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
+  return <RNTextInput ref={ref} {...props} maxFontSizeMultiplier={maxFontSizeMultiplier} placeholderTextColor={placeholderTextColor} style={[{ color: "#17223d" }, style, interFont(StyleSheet.flatten(style))]} />;
 });
 
 export type { TextProps, TextInputProps };

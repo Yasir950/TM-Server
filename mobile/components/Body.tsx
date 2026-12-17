@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { Linking, StyleSheet, View } from "react-native";
-import { Text } from "@/components/Text";
+import { Text, MONO } from "@/components/Text";
 import { useChat } from "@/lib/store";
 import { C } from "./ui";
 
@@ -83,12 +83,12 @@ function inline(s: string, key: string, users: Set<string>, chans: Set<string>):
 }
 
 const st = StyleSheet.create({
-  code: { fontFamily: "monospace", backgroundColor: "#f6f6f6", color: "#c01343", fontSize: 13 },
+  code: { fontFamily: MONO, backgroundColor: "#f6f6f6", color: "#c01343", fontSize: 13 },
   link: { color: C.blue },
   mention: { color: C.blue, backgroundColor: "#e8effe", fontWeight: "600" },
 });
 const s = StyleSheet.create({
   text: { fontSize: 15, color: C.text, lineHeight: 21 },
-  pre: { fontFamily: "monospace", fontSize: 13, backgroundColor: "#f8f8f8", borderWidth: 1, borderColor: C.line, borderRadius: 6, padding: 8, marginVertical: 4 },
+  pre: { fontFamily: MONO, fontSize: 13, backgroundColor: "#f8f8f8", borderWidth: 1, borderColor: C.line, borderRadius: 6, padding: 8, marginVertical: 4 },
   quote: { borderLeftWidth: 4, borderColor: "#ddd", paddingLeft: 10, marginVertical: 2 },
 });

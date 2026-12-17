@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
-import { Text, TextInput } from "@/components/Text";
+import { Text, TextInput, MONO } from "@/components/Text";
 import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { dayLabel, timeOf } from "@/lib/format";
@@ -336,7 +336,7 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
         <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Switch value={r.enabled} onValueChange={async () => (await supabase.from("dlp_rules").update({ enabled: !r.enabled }).eq("id", r.id), load())} />
           <Text style={{ flex: 1 }}>
-            <Text style={{ fontWeight: "700" }}>{r.name}</Text> <Text style={{ fontFamily: "monospace", fontSize: 12, color: C.muted }}>{r.pattern}</Text>
+            <Text style={{ fontWeight: "700" }}>{r.name}</Text> <Text style={{ fontFamily: MONO, fontSize: 12, color: C.muted }}>{r.pattern}</Text>
           </Text>
           <Text style={{ color: C.muted, textTransform: "capitalize" }}>{r.action}</Text>
           <Text style={{ color: C.red }} onPress={async () => (await supabase.from("dlp_rules").delete().eq("id", r.id), load())}>
@@ -346,7 +346,7 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
       ))}
       {!rules.length && <Text style={{ color: C.muted }}>No rules</Text>}
       <TextInput style={field} placeholder="Name" value={f.name} onChangeText={(name) => setF({ ...f, name })} />
-      <TextInput style={[field, { fontFamily: "monospace" }]} autoCapitalize="none" placeholder="\b\d{4}([ -]?\d{4}){3}\b" value={f.pattern} onChangeText={(pattern) => setF({ ...f, pattern })} />
+      <TextInput style={[field, { fontFamily: MONO }]} autoCapitalize="none" placeholder="\b\d{4}([ -]?\d{4}){3}\b" value={f.pattern} onChangeText={(pattern) => setF({ ...f, pattern })} />
       <Choice
         value={f.action}
         options={[
@@ -381,7 +381,7 @@ function Events({ notify }: { notify: (s: string) => void }) {
         <View key={s.id} style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Switch value={s.enabled} onValueChange={async () => (await supabase.from("event_subscriptions").update({ enabled: !s.enabled }).eq("id", s.id), load())} />
-            <Text style={{ flex: 1, fontFamily: "monospace", fontSize: 12 }} numberOfLines={1}>
+            <Text style={{ flex: 1, fontFamily: MONO, fontSize: 12 }} numberOfLines={1}>
               {s.url}
             </Text>
             <Text style={{ color: C.blue }} onPress={() => setShown(shown === s.id ? null : s.id)}>
@@ -393,7 +393,7 @@ function Events({ notify }: { notify: (s: string) => void }) {
           </View>
           <Text style={{ color: C.muted, fontSize: 12 }}>{s.events.join(", ")}</Text>
           {shown === s.id && (
-            <Text selectable style={{ fontFamily: "monospace", fontSize: 12 }}>
+            <Text selectable style={{ fontFamily: MONO, fontSize: 12 }}>
               {s.secret}
             </Text>
           )}
@@ -437,7 +437,7 @@ function AuditLog() {
             {dayLabel(r.created_at)} {timeOf(r.created_at)}
           </Text>
           <Text style={{ fontSize: 13 }}>
-            <Text style={{ fontWeight: "700" }}>{r.actor ? displayName(profiles[r.actor]) : "System"}</Text> <Text style={{ fontFamily: "monospace", color: C.blue }}>{r.action}</Text>{" "}
+            <Text style={{ fontWeight: "700" }}>{r.actor ? displayName(profiles[r.actor]) : "System"}</Text> <Text style={{ fontFamily: MONO, color: C.blue }}>{r.action}</Text>{" "}
             <Text style={{ color: C.muted }}>{r.target}</Text> {Object.keys(r.details).length > 0 && <Text style={{ color: "#999", fontSize: 11 }}>{JSON.stringify(r.details)}</Text>}
           </Text>
         </View>

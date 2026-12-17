@@ -2,6 +2,7 @@ import { ActionSheetIOS, Alert, Platform, Pressable } from "react-native";
 import { Tabs, router } from "expo-router";
 import { useChat } from "@/lib/store";
 import { C } from "@/components/ui";
+import { FONT } from "@/components/Text";
 import { Icon, type IconName } from "@/components/Icon";
 
 const NEW: [string, string][] = [
@@ -25,7 +26,7 @@ export default function TabsLayout() {
     notifications.filter((x) => !x.read_at).length;
   const dmUnread = Object.entries(unread).filter(([id, u]) => channels[id]?.kind === "dm" && u.unread && !memberships[id]?.muted).length;
   return (
-    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: "Inter_600SemiBold" }, tabBarLabelStyle: { fontFamily: "Inter_500Medium" }, tabBarActiveTintColor: C.brand }}>
+    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: FONT.semibold }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11 }, tabBarActiveTintColor: C.brand }}>
       <Tabs.Screen
         name="index"
         options={{

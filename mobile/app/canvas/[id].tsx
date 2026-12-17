@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
-import { Text, TextInput } from "@/components/Text";
+import { Text, TextInput, MONO } from "@/components/Text";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { supabase, displayName } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
@@ -74,7 +74,7 @@ export default function Canvas() {
         <TextInput
           autoFocus
           multiline
-          style={{ flex: 1, padding: 16, fontFamily: "monospace", fontSize: 14, textAlignVertical: "top" }}
+          style={{ flex: 1, padding: 16, fontFamily: MONO, fontSize: 14, textAlignVertical: "top" }}
           placeholder={"# Project notes\n\n- [ ] A task\n- [x] A finished task"}
           value={draft}
           onChangeText={edit}
