@@ -55,21 +55,26 @@ const mention = "rounded bg-tm-blue-light px-1 font-medium text-tm-blue";
 
 // The app's left rail, as in components/chat/Chat.tsx: workspace, Home, DMs, Activity, Tasks, Saved, Reminders
 function Rail() {
-  const items: [IconName, number?][] = [["home"], ["dms", 2], ["bell", 3], ["checkSquare"], ["bookmark"], ["clock"]];
+  const items: [IconName, string, number?][] = [["home", "Home"], ["dms", "DMs", 2], ["bell", "Activity", 3], ["checkSquare", "Tasks"], ["bookmark", "Saved"], ["clock", "Reminders"]];
   return (
-    <div className="hidden w-16 shrink-0 flex-col items-center gap-3 pt-4 sm:flex" style={{ background: NAVY }}>
+    <div className="hidden w-16 shrink-0 flex-col items-center gap-1 pt-4 sm:flex" style={{ background: NAVY }}>
       <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[30%] bg-white text-sm font-bold text-tm-blue ring-2 ring-white/20">AS</span>
-      {items.map(([n, count], i) => (
-        <span key={n} className={`relative flex h-10 w-10 items-center justify-center rounded-xl ${i === 0 ? "bg-white/20 text-white" : "text-white/70"}`}>
-          <Icon name={n} size={20} />
-          {count && (
-            <span
-              className="absolute -top-1 -right-1.5 min-w-[18px] rounded-full bg-tm-green px-1 text-center text-[10px] leading-[18px] font-bold text-white"
-              style={{ boxShadow: `0 0 0 2px ${NAVY}` }}
-            >
-              {count}
-            </span>
-          )}
+      {items.map(([n, label, count], i) => (
+        <span key={n} className="flex min-h-[52px] flex-col items-center gap-1">
+          <span className={`relative flex h-10 w-10 items-center justify-center rounded-xl ${i === 0 ? "bg-white/20 text-white" : "text-white/70"}`}>
+            <Icon name={n} size={20} />
+            {count && (
+              <span
+                className="absolute -top-1 -right-1.5 min-w-[18px] rounded-full bg-tm-green px-1 text-center text-[10px] leading-[18px] font-bold text-white"
+                style={{ boxShadow: `0 0 0 2px ${NAVY}` }}
+              >
+                {count}
+              </span>
+            )}
+          </span>
+          <span className={`text-[9px] leading-3 ${i === 0 ? "text-white" : "text-white/70"}`}>
+            {label}
+          </span>
         </span>
       ))}
     </div>

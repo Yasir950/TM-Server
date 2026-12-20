@@ -175,8 +175,8 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
 
   return (
     <header className={`${className} h-12 shrink-0 items-center gap-3 px-3 md:gap-4 md:px-4`} style={{ background: RAIL }}>
-      {/* Lines up over the 48px rail on desktop */}
-      <span className="flex shrink-0 justify-center md:-ml-4 md:w-12">
+      {/* Lines up over the 64px rail on desktop */}
+      <span className="flex shrink-0 justify-center md:-ml-4 md:w-16">
         <AppMenu />
       </span>
       <form
@@ -368,7 +368,7 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) =>
   return (
     // Bottom tab bar on phones, left rail from md up
     <nav
-      className={`${className} shrink-0 justify-around border-t border-white/10 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-12 md:flex-col md:items-center md:justify-start md:gap-2 md:border-0 md:pt-3 md:pb-0`}
+      className={`${className} shrink-0 justify-around overflow-y-auto border-t border-white/10 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:border-0 md:pt-3 md:pb-1`}
       style={{ background: RAIL }}
     >
       <button onClick={() => tabTo("home")} title={company?.name} className="mb-2 hidden rounded-[30%] md:block ring-2 ring-white/20 transition hover:ring-white/50">
@@ -387,7 +387,7 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) =>
 }
 
 const RailButton = ({ active, onClick, icon, label, count, dot }: { active: boolean; onClick: () => void; icon: IconName; label: string; count?: number; dot?: boolean }) => (
-  <button onClick={onClick} title={label} className="group flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold md:flex-none">
+  <button onClick={onClick} title={label} className="group flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold md:min-h-[52px] md:flex-none">
     <span
       className={`relative flex h-10 w-10 items-center justify-center rounded-xl transition md:h-9 md:w-9 ${
         active ? "bg-white/20 text-white" : "text-white/70 group-hover:bg-white/10 group-hover:text-white"
@@ -401,7 +401,7 @@ const RailButton = ({ active, onClick, icon, label, count, dot }: { active: bool
       )}
       {!count && dot && <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-white" style={railRing} />}
     </span>
-    <span className={`md:sr-only ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
+    <span className={`max-w-14 text-center leading-3 md:text-[9px] ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
   </button>
 );
 
