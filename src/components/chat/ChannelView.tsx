@@ -329,7 +329,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
 
   const newIdx = lastRead ? messages.findIndex((m) => m.created_at > lastRead && m.user_id !== me.id) : -1;
   return (
-    <div ref={box} onScroll={onScroll} className="flex-1 overflow-y-auto pb-2">
+    <div ref={box} onScroll={onScroll} className={`flex-1 overflow-y-auto pb-2 ${inThread ? "pt-4" : ""}`}>
       {!hasMore && !loading && intro}
       {loading && <div className="pt-3"><MessageSkeleton count={inThread ? 3 : 8} /></div>}
       {messages.map((m, i) => {

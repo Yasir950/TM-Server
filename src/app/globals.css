@@ -224,6 +224,9 @@ body {
 .tm-desktop-titlebar a {
   -webkit-app-region: no-drag;
 }
+.tm-desktop-window-controls {
+  -webkit-app-region: no-drag;
+}
 
 /* Soft, thin scrollbars */
 * {

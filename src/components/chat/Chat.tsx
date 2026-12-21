@@ -199,7 +199,7 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
   };
 
   return (
-    <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar mt-0" : "mt-2"} mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
+    <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar" : ""} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
       {/* Lines up over the 64px rail on desktop */}
       <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:border-r md:border-white/10 md:shadow-[1px_0_1px_rgb(0_0_0/0.3)]">
         <AppMenu />
@@ -276,7 +276,7 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
         )}
       </div>
       {windowControls && (
-        <div className="flex h-10 shrink-0 items-stretch">
+        <div className="tm-desktop-window-controls relative z-20 flex h-10 shrink-0 items-stretch">
           <button type="button" onClick={windowControls.minimize} title="Minimize" aria-label="Minimize window" className="flex w-11 items-center justify-center text-white/75 transition hover:bg-white/10">
             <Icon name="windowMinimize" size={14} />
           </button>
