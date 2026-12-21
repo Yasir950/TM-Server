@@ -159,19 +159,12 @@ function Empty() {
 }
 
 function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: string }) {
-  const { me, setView, query, canGoBack, canGoForward, goBack, goForward } = useChat();
+  const { setView, query, canGoBack, canGoForward, goBack, goForward } = useChat();
   const [draft, setDraft] = useState({ query, text: query });
   const q = draft.query === query ? draft.text : query;
   const windowControls = window.workchime?.windowControls;
   const desktopTitlebar = !!windowControls;
-  const [menu, setMenu] = useState(false);
-  const [statusModal, setStatusModal] = useState(false);
-  const [profileModal, setProfileModal] = useState(false);
   const [maximized, setMaximized] = useState(false);
-  const status = activeStatus(me);
-  const dnd = inDnd(me);
-  const dark = useResolvedTheme() === "dark";
-  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controls = window.workchime?.windowControls;
@@ -180,23 +173,6 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
     controls.isMaximized().then(setMaximized);
     return unsubscribe;
   }, []);
-
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc);
-    };
-  }, [menu]);
-
-  const setDnd = async (hours: number | null) => {
-    await pauseNotifications(me.id, hours);
-    setMenu(false);
-  };
 
   return (
     <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar" : ""} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
@@ -234,47 +210,7 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
           Ctrl K
         </button>
       </form>
-      <div className="relative" ref={menuRef}>
-        <button onClick={() => setMenu(!menu)} aria-label="Your profile and preferences" aria-haspopup="true" aria-expanded={menu} className="flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10">
-          {status && <span title={status.text}>{status.emoji || <Icon name="messages" size={16} className="text-white/80" />}</span>}
-          {dnd && (
-            <span title="Notifications paused">
-              <Icon name="moon" size={16} className="text-white/80" />
-            </span>
-          )}
-          <Avatar profile={me} size={30} online />
-        </button>
-        {menu && (
-          <div className="tm-pop tm-float absolute top-11 right-0 z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm">
-            <div className="flex items-center gap-3 px-2 py-2">
-              <Avatar profile={me} size={40} online />
-              <div className="min-w-0">
-                <div className="truncate font-semibold">{displayName(me)}</div>
-                <div className="truncate text-xs text-zinc-500">{status ? `${status.emoji} ${status.text}` : `@${me.username}`}</div>
-              </div>
-            </div>
-            <MenuItem icon="user" onClick={() => { setProfileModal(true); setMenu(false); }}>Edit profile</MenuItem>
-            <MenuItem icon="smile" onClick={() => { setStatusModal(true); setMenu(false); }}>{status ? "Edit status" : "Set a status"}</MenuItem>
-            {/* Phones have no room on the bottom tab bar for the rail's sun/moon button */}
-            <div className="md:hidden">
-              <MenuItem icon={dark ? "sun" : "moon"} onClick={() => setThemePref(dark ? "light" : "dark")}>{dark ? "Light mode" : "Dark mode"}</MenuItem>
-            </div>
-            <div className="my-1 h-px bg-tm-line" />
-            {dnd ? (
-              <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
-            ) : (
-              <>
-                <div className="px-3 pt-1 pb-0.5 text-xs text-zinc-400">Pause notifications</div>
-                {[[0.5, "30 minutes"], [1, "1 hour"], [8, "8 hours"], [24, "24 hours"]].map(([h, label]) => (
-                  <MenuItem key={h} icon="moon" onClick={() => setDnd(h as number)}>{label}</MenuItem>
-                ))}
-              </>
-            )}
-            <div className="my-1 h-px bg-tm-line" />
-            <MenuItem onClick={signOut}>Sign out</MenuItem>
-          </div>
-        )}
-      </div>
+      {!desktopTitlebar && <ProfileMenu placement="header" />}
       {windowControls && (
         <div className="tm-desktop-window-controls relative z-20 flex h-10 shrink-0 items-stretch">
           <button type="button" onClick={windowControls.minimize} title="Minimize" aria-label="Minimize window" className="flex w-11 items-center justify-center text-white/75 transition hover:bg-white/10">
@@ -294,9 +230,92 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
           </button>
         </div>
       )}
+    </header>
+  );
+}
+
+function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
+  const { me } = useChat();
+  const [menu, setMenu] = useState(false);
+  const [statusModal, setStatusModal] = useState(false);
+  const [profileModal, setProfileModal] = useState(false);
+  const status = activeStatus(me);
+  const dnd = inDnd(me);
+  const dark = useResolvedTheme() === "dark";
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
+
+  const setDnd = async (hours: number | null) => {
+    await pauseNotifications(me.id, hours);
+    setMenu(false);
+  };
+  const menuPosition = placement === "rail" ? "bottom-0 left-full ml-3" : "top-11 right-0";
+
+  return (
+    <>
+      <div className={`relative ${placement === "rail" ? "hidden md:block" : ""}`} ref={menuRef}>
+        <button
+          onClick={() => setMenu(!menu)}
+          aria-label="Your profile and preferences"
+          aria-haspopup="true"
+          aria-expanded={menu}
+          title="Profile and preferences"
+          className={placement === "rail" ? "flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/10" : "flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10"}
+        >
+          {placement === "header" && status && <span title={status.text}>{status.emoji || <Icon name="messages" size={16} className="text-white/80" />}</span>}
+          {placement === "header" && dnd && (
+            <span title="Notifications paused">
+              <Icon name="moon" size={16} className="text-white/80" />
+            </span>
+          )}
+          <Avatar profile={me} size={30} online />
+        </button>
+        {menu && (
+          <div className={`tm-pop tm-float absolute ${menuPosition} z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm`}>
+            <div className="flex items-center gap-3 px-2 py-2">
+              <Avatar profile={me} size={40} online />
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{displayName(me)}</div>
+                <div className="truncate text-xs text-zinc-500">{status ? `${status.emoji} ${status.text}` : `@${me.username}`}</div>
+              </div>
+            </div>
+            <MenuItem icon="user" onClick={() => { setProfileModal(true); setMenu(false); }}>Edit profile</MenuItem>
+            <MenuItem icon="smile" onClick={() => { setStatusModal(true); setMenu(false); }}>{status ? "Edit status" : "Set a status"}</MenuItem>
+            {placement === "header" && (
+              <div className="md:hidden">
+                <MenuItem icon={dark ? "sun" : "moon"} onClick={() => setThemePref(dark ? "light" : "dark")}>{dark ? "Light mode" : "Dark mode"}</MenuItem>
+              </div>
+            )}
+            <div className="my-1 h-px bg-tm-line" />
+            {dnd ? (
+              <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
+            ) : (
+              <>
+                <div className="px-3 pt-1 pb-0.5 text-xs text-zinc-400">Pause notifications</div>
+                {[[0.5, "30 minutes"], [1, "1 hour"], [8, "8 hours"], [24, "24 hours"]].map(([h, label]) => (
+                  <MenuItem key={h} icon="moon" onClick={() => setDnd(h as number)}>{label}</MenuItem>
+                ))}
+              </>
+            )}
+            <div className="my-1 h-px bg-tm-line" />
+            <MenuItem onClick={signOut}>Sign out</MenuItem>
+          </div>
+        )}
+      </div>
       {statusModal && <StatusModal onClose={() => setStatusModal(false)} />}
       {profileModal && <ProfileModal onClose={() => setProfileModal(false)} />}
-    </header>
+    </>
   );
 }
 
@@ -451,21 +470,28 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
   useEffect(() => () => window.workchime?.badge?.(0, false), []);
 
   return (
-    // Bottom tab bar on phones, left rail from md up
-    <nav
-      aria-label="Main"
-      className={`${className} relative z-10 shrink-0 justify-around overflow-y-auto bg-tm-rail border-t border-white/10 md:border-t-0 md:border-r md:shadow-[1px_0_1px_rgb(0_0_0/0.3)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
-    >
-      <RailButton active={!railView && tab === "home"} onClick={() => tabTo("home")} icon="home" label="Home" dot={homeUnread} />
-      <RailButton active={!railView && tab === "dms"} onClick={() => tabTo("dms")} icon="dms" label="DMs" count={dmUnread} />
-      <RailButton active={!railView && tab === "activity"} onClick={() => tabTo("activity")} icon="bell" label="Activity" count={mentions} />
-      <RailButton active={view === "tasks"} onClick={() => setView("tasks")} icon="checkSquare" label="Tasks" />
-      <RailButton active={view === "saved"} onClick={() => setView("saved")} icon="bookmark" label="Saved" />
-      <RailButton active={view === "reminders"} onClick={() => setView("reminders")} icon="clock" label="Reminders" />
-      {((isAdmin(me) && plan?.employee_tracking) || tracked) && <RailButton active={view === "tracking"} onClick={() => setView("tracking")} icon="eye" label="Tracker" />}
-      {isAdmin(me) && <RailButton active={view === "admin"} onClick={() => setView("admin")} icon="wrench" label="Admin" />}
-      <ThemeToggle />
-    </nav>
+    <>
+      {/* Bottom tab bar on phones, left rail from md up */}
+      <nav
+        aria-label="Main"
+        className={`${className} relative z-10 shrink-0 justify-around overflow-y-auto bg-tm-rail border-t border-white/10 md:border-t-0 md:border-r md:shadow-[1px_0_1px_rgb(0_0_0/0.3)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
+      >
+        <RailButton active={!railView && tab === "home"} onClick={() => tabTo("home")} icon="home" label="Home" dot={homeUnread} />
+        <RailButton active={!railView && tab === "dms"} onClick={() => tabTo("dms")} icon="dms" label="DMs" count={dmUnread} />
+        <RailButton active={!railView && tab === "activity"} onClick={() => tabTo("activity")} icon="bell" label="Activity" count={mentions} />
+        <RailButton active={view === "tasks"} onClick={() => setView("tasks")} icon="checkSquare" label="Tasks" />
+        <RailButton active={view === "saved"} onClick={() => setView("saved")} icon="bookmark" label="Saved" />
+        <RailButton active={view === "reminders"} onClick={() => setView("reminders")} icon="clock" label="Reminders" />
+        {((isAdmin(me) && plan?.employee_tracking) || tracked) && <RailButton active={view === "tracking"} onClick={() => setView("tracking")} icon="eye" label="Tracker" />}
+        {isAdmin(me) && <RailButton active={view === "admin"} onClick={() => setView("admin")} icon="wrench" label="Admin" />}
+        <ThemeToggle />
+      </nav>
+      {window.workchime?.windowControls && (
+        <div className="fixed bottom-1 left-3 z-50 hidden md:block">
+          <ProfileMenu placement="rail" />
+        </div>
+      )}
+    </>
   );
 }
 
