@@ -13,8 +13,11 @@ const TASK = /^(\s*)[-*] \[( |x)\] ?(.*)$/i;
 const HEADING = /^\s*(#{1,3})\s+(.*)$/;
 const BULLET = /^(\s*)[-*•] (.*)$/;
 const NUMBERED = /^(\s*)(\d+)[.)] (.*)$/;
-// Text pasted from Windows or other apps can carry \r\n or bare \r line breaks, which hid every heading and checkbox
-const linesOf = (body: string) => body.replace(/\r\n?/g, "\n").split("\n");
+// Text pasted from Windows or other apps can carry \r\n, bare \r, or the Unicode line/paragraph separators
+// (U+2028/U+2029, U+0085) that some editors and phone keyboards insert. Those aren't "\n", and JS "." won't match
+// them, so a whole canvas rendered as one raw line with no heading or checkboxes. Every break becomes "\n".
+const normalize = (body: string) => body.replace(/\r\n?|[\u2028\u2029\u0085]/g, "\n");
+const linesOf = (body: string) => normalize(body).split("\n");
 
 // A shared markdown doc per channel. Lines like "- [ ] task" render as a checklist anyone can tick.
 export default function Canvas({ channelId, onClose }: { channelId: string; onClose: () => void }) {
@@ -40,7 +43,8 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
     };
   }, [channelId]);
 
-  const save = async (body: string) => {
+  const save = async (raw: string) => {
+    const body = normalize(raw);
     const { data, error } = await supabase
       .from("canvases")
       .upsert({ channel_id: channelId, body, updated_at: new Date().toISOString(), updated_by: me.id })
@@ -79,7 +83,7 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
           </span>
         )}
         <button
-          onClick={() => (draft === null ? setDraft(row?.body ?? "") : (clearTimeout(saveTimer.current), save(draft), setDraft(null)))}
+          onClick={() => (draft === null ? setDraft(normalize(row?.body ?? "")) : (clearTimeout(saveTimer.current), save(draft), setDraft(null)))}
           className="ml-auto rounded-lg px-2 py-1 text-sm text-tm-blue hover:bg-tm-surface"
         >
           {draft === null ? "Edit" : "Done"}

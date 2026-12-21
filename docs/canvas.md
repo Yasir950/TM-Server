@@ -42,8 +42,8 @@ RLS policies:
 | Aspect | Web | Mobile |
 |---|---|---|
 | Entry point | Channel header button, side panel | Details screen button, stack screen `canvas/[id]` |
-| Checklist regex | `- ` or `* `, `[x]` case-insensitive, space after `]` optional | Only `- [ ] ` with a space required |
-| Line endings | Normalises `\r\n` / `\r` | Splits on `\n` only |
+| Checklist regex | `- ` or `* `, `[x]` case-insensitive, space after `]` optional | Same as web |
+| Line endings | `\r\n`, `\r`, U+2028, U+2029 and U+0085 all count as line breaks, and are stored as `\n` on save | Same as web |
 | Headings | Rendered with inline formatting | Plain bold text |
 | Bullets / numbered lists | Rendered with markers and indent | Rendered as plain formatted lines |
 | Progress | Badge in the panel header | In the screen title |
@@ -61,4 +61,5 @@ RLS policies:
 - Ticking a checkbox works by line index, so a remote edit that shifts lines just before you tick can toggle the wrong line.
 - Non-members of a public channel can read the canvas but get an RLS error if they try to save.
 - Archived channels are not blocked by the canvas policies.
-- The web and mobile parsers differ (see the table), so a `* [ ]` item is a checkbox on the web but plain text on mobile.
+- The web and mobile parsers differ only in rendering (see the table): mobile shows headings as plain bold text and bullets as plain lines.
+- Before December 21, 2026, a body saved with Unicode line separators (U+2028/U+2029, inserted by some editors and keyboards) rendered as one raw line. Such bodies now render correctly and are rewritten with `\n` on their next save.

@@ -101,6 +101,14 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
         mentionsMe(msg, me.id) && !mine ? "bg-tm-green-light/50 shadow-[inset_3px_0_0_var(--color-tm-green)]" : ""
       } ${highlight ? "bg-tm-blue-light" : msg.pinned_at ? "bg-amber-50/60" : ""}`}
       onMouseLeave={() => setPicker(false)}
+      // Right-click (and long-press on Android browsers, which fires contextmenu) opens the same menu as "⋯ More
+      // actions" (Edit / Delete for your own messages). Links, images and selected text keep the browser's own menu.
+      onContextMenu={(e) => {
+        if (editing || (e.target as HTMLElement).closest("a, img, input, textarea") || window.getSelection()?.toString()) return;
+        e.preventDefault();
+        setPicker(false);
+        setMenu(true);
+      }}
     >
       <div className="w-9 shrink-0">
         {grouped ? (

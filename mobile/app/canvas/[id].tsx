@@ -10,7 +10,12 @@ import { C } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 
 type Row = { channel_id: string; body: string; updated_by: string | null; updated_at: string };
-const TASK = /^(\s*)- \[( |x)\] (.*)$/i;
+const TASK = /^(\s*)[-*] \[( |x)\] ?(.*)$/i;
+const HEADING = /^\s*(#{1,3})\s+(.*)$/;
+// Same as the web canvas: \r\n, bare \r and the Unicode line/paragraph separators (U+2028/U+2029, U+0085) all count
+// as line breaks; otherwise a canvas typed or pasted with them shows as one raw line
+const normalize = (body: string) => body.replace(/\r\n?|[\u2028\u2029\u0085]/g, "\n");
+const linesOf = (body: string) => normalize(body).split("\n");
 
 // Port of Canvas: a shared markdown doc per channel; "- [ ] task" lines are a checklist anyone can tick
 export default function Canvas() {
@@ -37,7 +42,8 @@ export default function Canvas() {
     };
   }, [id]);
 
-  const save = async (body: string) => {
+  const save = async (raw: string) => {
+    const body = normalize(raw);
     const { data, error } = await supabase.from("canvases").upsert({ channel_id: id, body, updated_at: new Date().toISOString(), updated_by: me.id }).select().single();
     setError(error ? error.message : "");
     if (data) setRow(data);
@@ -49,12 +55,12 @@ export default function Canvas() {
   };
   const toggle = (i: number) => {
     if (!row) return;
-    const lines = row.body.split("\n");
+    const lines = linesOf(row.body);
     lines[i] = lines[i].replace(TASK, (_, ind, x, t) => `${ind}- [${x.trim() ? " " : "x"}] ${t}`);
     save(lines.join("\n"));
   };
 
-  const lines = row?.body.split("\n") ?? [];
+  const lines = row ? linesOf(row.body) : [];
   const tasks = lines.filter((l) => TASK.test(l));
   const done = tasks.filter((l) => /\[x\]/i.test(l)).length;
 
@@ -64,7 +70,7 @@ export default function Canvas() {
         options={{
           title: tasks.length ? `Canvas · ${done}/${tasks.length} done` : "Canvas",
           headerRight: () => (
-            <Pressable onPress={() => (draft === null ? setDraft(row?.body ?? "") : (clearTimeout(timer.current), save(draft), setDraft(null)))} hitSlop={10}>
+            <Pressable onPress={() => (draft === null ? setDraft(normalize(row?.body ?? "")) : (clearTimeout(timer.current), save(draft), setDraft(null)))} hitSlop={10}>
               <Text style={{ color: "#fff", fontWeight: "700" }}>{draft === null ? "Edit" : "Done"}</Text>
             </Pressable>
           ),
@@ -93,7 +99,7 @@ export default function Canvas() {
                   </View>
                 </Pressable>
               );
-            const h = /^(#{1,3}) (.*)$/.exec(l);
+            const h = HEADING.exec(l);
             if (h)
               return (
                 <Text key={i} style={{ fontWeight: "800", fontSize: [22, 19, 16][h[1].length - 1], marginTop: 6 }}>

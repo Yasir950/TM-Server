@@ -452,7 +452,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
   const { me } = useChat();
   const [emails, setEmails] = useState("");
   const [role, setRole] = useState<Role>("member");
-  const [links, setLinks] = useState<{ email: string; token: string }[]>([]);
+  const [links, setLinks] = useState<{ email: string; token: string; existing?: boolean }[]>([]);
   const [emailed, setEmailed] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -463,7 +463,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
     const { data, error } = await supabase.rpc("invite_members", { p_emails: list, p_role: role });
     setError(error?.message ?? "");
     if (data) {
-      const created = data as { email: string; token: string }[];
+      const created = data as { email: string; token: string; existing: boolean }[];
       setLinks(created);
       setEmails("");
       const r = await emailInvites(created.map((l) => l.token));
@@ -495,7 +495,10 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
             {links.map((l) => (
               <div key={l.token} className="flex items-center gap-2">
                 <span className="flex-1 truncate">{l.email}</span>
-                <span className={emailed.has(l.email) ? "text-xs text-green-700" : "text-xs text-zinc-500"}>{emailed.has(l.email) ? "Emailed" : "Not emailed"}</span>
+                {/* A re-invite reuses the pending invite (same link) and re-sends it, at most once every 10 minutes */}
+                <span className={emailed.has(l.email) ? "text-xs text-green-700" : "text-xs text-zinc-500"}>
+                  {emailed.has(l.email) ? (l.existing ? "Already invited · emailed again" : "Emailed") : l.existing && !error ? "Already invited · emailed in the last 10 min" : "Not emailed"}
+                </span>
                 <button className="text-tm-blue hover:underline" onClick={() => navigator.clipboard.writeText(inviteUrl(l.token))}>Copy link</button>
               </div>
             ))}

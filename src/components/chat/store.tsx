@@ -52,6 +52,8 @@ type ChatState = {
   focusId: string | null;
   view: View;
   query: string;
+  // Bumped by every setView("search"), so searching the same words again re-runs the search
+  searchRun: number;
   huddle: string | null;
   // Set when this tab rejoined its call after a reload, with the state it had
   huddleResume: HuddleResume | null;
@@ -190,6 +192,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [focusId, setFocusId] = useState<string | null>(null);
   const [view, setViewState] = useState<View>(null);
   const [query, setQuery] = useState("");
+  const [searchRun, setSearchRun] = useState(0);
   const [huddleResume, setHuddleResume] = useState<HuddleResume | null>(() => pendingResume);
   const [huddle, setHuddleState] = useState<string | null>(() => pendingResume?.channelId ?? null);
   useEffect(() => {
@@ -374,6 +377,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     setHeldRead(null);
     setViewState(v);
     setQuery(q);
+    if (v === "search") setSearchRun((n) => n + 1);
     setThread(null);
     setChannelDetails(null);
     setProjectId(null);
@@ -1017,6 +1021,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             focusId,
             view,
             query,
+            searchRun,
             huddle,
             huddleResume,
             huddleElsewhere: elsewhere?.channelId ?? null,
@@ -1053,7 +1058,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

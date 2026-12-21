@@ -24,7 +24,7 @@ The `Onboarding` screen, also opened as "Add or join a company" from the company
 
 ### Invites
 
-- **Email invites** ("Invite people"): enter addresses separated by commas or new lines, or import a CSV, then pick a role. `invite_members` creates one single-use invite per address (`max_uses = 1`, expires in 30 days). The client then calls `POST /api/invites/email` to send them. The modal shows a copyable link per address and whether it was emailed.
+- **Email invites** ("Invite people"): enter addresses separated by commas or new lines, or import a CSV, then pick a role. `invite_members` creates one single-use invite per address (`max_uses = 1`, expires in 30 days), or, when the address already has a pending invite, reuses it (same link, new role and inviter; returned with `existing = true`). The client (web and mobile) then calls `POST /api/invites/email` to send them; an invite is emailed at most once every 10 minutes, and a failed send clears `emailed_at` again (`release_invite_emails`). The modal shows a copyable link per address and whether it was emailed.
 - **Pending invitations** in the Members view (`pending_invites`) list unused email invites with "Resend email" and "Copy link". Admins also get "Revoke". A member who can invite sees only the invites they sent.
 - **Invite links** (admins, Company view > "Invitations and invite links"): role member or guest, expiry of 1, 7 or 30 days, optional max uses. These are made by `create_invite_link`.
 - **Opening a link**: `?invite=<token>` is saved to `localStorage["tm-invite"]` before sign-in (see [Authentication](authentication.md)). After sign-in, `InviteFromUrl` shows the company name, logo and role from `invite_info`, with "Join <company>" or "Not now".

@@ -116,8 +116,18 @@ export function SavedView() {
   );
 }
 
+// Prefix match on every word ("check" finds "checklist"), all words required. Plain websearch only matched whole
+// words, so new messages worded slightly differently from the search never showed. Text splits on anything but
+// letters and digits, as Postgres' parser does ("re-test" -> re, test), so nothing typed can break the tsquery syntax.
+const prefixQuery = (text: string) =>
+  text
+    .split(/[^\p{L}\p{N}_]+/u)
+    .filter(Boolean)
+    .map((w) => `${w}:*`)
+    .join(" & ");
+
 export function SearchView() {
-  const { query, profiles, channels, setView } = useChat();
+  const { query, searchRun, profiles, channels, setView } = useChat();
   const [results, setResults] = useState<Message[] | null>(null);
   const toggle = (f: string) => {
     const has = query.split(/\s+/).includes(f);
@@ -155,15 +165,16 @@ export function SearchView() {
       if (take(/\bhas:link\b()/i) !== undefined) q = q.ilike("body", "%http%");
       if (take(/\bhas:pin\b()/i) !== undefined) q = q.not("pinned_at", "is", null);
       if (take(/\bis:thread\b()/i) !== undefined) q = q.not("parent_id", "is", null);
-      text = text.trim();
-      if (text) q = q.textSearch("fts", text, { type: "websearch", config: "simple" });
+      const words = prefixQuery(text);
+      if (words) q = q.textSearch("fts", words, { config: "simple" });
       const { data } = await q.order("created_at", { ascending: false }).limit(50);
       if (live) setResults((data as Message[]) ?? []);
     })();
     return () => {
       live = false;
     };
-  }, [query, profiles, channels]);
+    // searchRun: searching the same words again (say, after new messages arrived) runs the search again
+  }, [query, searchRun, profiles, channels]);
 
   return (
     <ViewShell icon="search" title={`Results for “${query}”`} subtitle={results ? (results.length === 50 ? "50+ messages" : plural(results.length, "message")) : undefined}>

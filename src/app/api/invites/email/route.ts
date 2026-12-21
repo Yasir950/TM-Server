@@ -35,6 +35,7 @@ export async function POST(req: NextRequest) {
 
   const sent: string[] = [];
   const failed: string[] = [];
+  const failedTokens: string[] = [];
   for (const i of (data ?? []) as Claimed[]) {
     const url = joinUrl(req, i.token);
     const content: EmailContent = {
@@ -51,6 +52,10 @@ export async function POST(req: NextRequest) {
       html: renderEmail(content),
     });
     (ok ? sent : failed).push(i.email);
+    if (!ok) failedTokens.push(i.token);
   }
+  // claim_invite_emails stamped emailed_at before sending; take it back for the ones Resend refused, so Members
+  // doesn't say "emailed" and Resend email works straight away
+  if (failedTokens.length) await supabase.rpc("release_invite_emails", { p_tokens: failedTokens });
   return Response.json({ sent, failed });
 }
