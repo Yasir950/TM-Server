@@ -1,0 +1,76 @@
+# Slash commands
+
+Typing a message that starts with `/` in the composer runs a client-side command instead of posting text. Commands are implemented twice: [src/components/chat/commands.ts](../src/components/chat/commands.ts) for web/desktop and [mobile/lib/commands.ts](../mobile/lib/commands.ts) for mobile. The mobile file is a port, and both files have the same command list.
+
+## What users can do
+
+Typing `/` followed by letters (with nothing else in the box) opens a picker of the matching commands with hints. On the web, Up/Down move the selection and Tab, or Enter on an incomplete name, fills in the command. Clicking a command also fills it in.
+
+| Command | Syntax | Effect | Where it works |
+|---|---|---|---|
+| `/remind` | `/remind me in 20m <text>` · `/remind me at 15:30 <text>` · `/remind me tomorrow <text>` | Creates a row in `reminders` and shows "I'll remind you ..." | Anywhere |
+| `/reminders` | `/reminders` | Opens the Reminders view (web) or the `/reminders` screen (mobile) | Anywhere |
+| `/status` | `/status <emoji> <text>` · `/status clear` | Sets or clears `profiles.status_emoji/status_text` (text is truncated to 100 chars, no expiry) | Anywhere |
+| `/dnd` | `/dnd 30m` · `/dnd 2h` · `/dnd off` (no argument means 1h) | Sets `profiles.dnd_until` or clears it | Anywhere |
+| `/topic` | `/topic <text>` (empty clears it) | Updates `channels.topic` (truncated to 250 chars) | Channels only |
+| `/invite` | `/invite @user [@user ...]` | Upserts `channel_members` rows for matching usernames | Channels only |
+| `/leave` | `/leave` | Deletes your `channel_members` row and reloads the sidebar | Channels only |
+| `/me` | `/me <action>` | Posts `_<action>_` (italic) | Anywhere |
+| `/shrug` | `/shrug <text>` | Posts `<text> ¯\_(ツ)_/¯` | Anywhere |
+| `/summarize` | `/summarize` | Shows an AI summary as a notice only you can see ([AI features](ai-features.md)) | Any conversation, paid plans |
+
+Notices returned by commands appear under the composer with "· only visible to you". Errors appear in red, as do unknown commands: "Unknown command /x. Type / to see available commands."
+
+## Parsing rules
+- A command only runs when the body starts with `/` **and no files are attached**. With attachments, the text is posted literally.
+- The match is `^/(\w+)\s*(.*)$`. The command name is case-insensitive and the argument is trimmed.
+- **Durations** (`parseDuration`): a number (decimals allowed) followed by `m|min|mins|minute(s)|h|hr|hrs|hour(s)|d|day(s)`, for example `20m`, `1.5 hours`, `3 days`.
+- **Reminder times** (`parseWhen`, after removing a leading `me `):
+  - `in <duration> <text>`: now plus the duration.
+  - `at HH:MM <text>`: today at that local time, or tomorrow if that time has already passed.
+  - `tomorrow <text>`: tomorrow at 09:00 local time.
+  - A leading `to ` in the reminder text is dropped (`/remind me in 1h to call Sam`).
+- **/status:** the emoji is the first word only if it contains an `Extended_Pictographic` character. Without an emoji, the whole argument is the text.
+- **/invite:** every `@?[\w.-]+` token is matched against the usernames of loaded profiles (case-insensitive). Unknown names are ignored silently. If no names match, the usage message is shown.
+- **Channels only** commands fail in DMs with "/<cmd> only works in channels".
+- `/me` and `/shrug` return a `body` that replaces the typed text. The Composer then posts it as a normal message (with mention resolution).
+
+## How it works
+`runCommand(input, ctx)` returns:
+- `null` if the input does not look like a command (the input is then sent as text),
+- `{ body }` to post that text instead,
+- `{ notice }` or `{}` to post nothing (and optionally show a private notice).
+
+It throws an `Error` for usage failures, and the composer shows the message. All writes go directly to Supabase with the user's session, so RLS decides what is allowed. For example, `/topic` needs the `members update channel` policy.
+
+Reminders are delivered by `fire_reminders()` ([20261102020000_phase2_collaboration.sql](../supabase/migrations/20261102020000_phase2_collaboration.sql)), which posts "Reminder: <text>" from the bot name "Reminders" into the user's self-DM. See [Messaging](messaging.md#reminders).
+
+## Platform differences
+
+| Aspect | Web / desktop | Mobile |
+|---|---|---|
+| `/reminders` | `ctx.openReminders()` switches the store view to `reminders` | `router.push("/reminders")` |
+| `/leave` | Reloads the sidebar | Reloads and calls `router.back()` |
+| `/summarize` | `fetchSummary(channel, threadId)`, thread-aware | Calls `${WEB_URL}/api/ai/summarize` with only `channelId` (whole conversation, even in a thread) |
+| `when()` helper | Private | Exported (used elsewhere in mobile) |
+| Picker | Keyboard navigation plus mouse | Tap list (see [mobile/components/Composer.tsx](../mobile/components/Composer.tsx)) |
+
+## How to add a command
+1. Add `["/name", "hint"]` to `COMMANDS` in **both** `src/components/chat/commands.ts` and `mobile/lib/commands.ts`.
+2. Add a `case "name":` to the `switch` in both `runCommand` functions. Return `{ body }`, `{ notice }` or `{}`, or call `fail("Usage: ...")`.
+3. Use `room()` if the command only makes sense in channels.
+4. If the command needs new context (like `openReminders`), extend `CommandCtx` and pass it in from the composer call site (`Composer.tsx` → `runCommand(body, {...})`).
+5. Any server-side effect must be allowed by RLS for the calling user, or exposed through a `security definer` RPC.
+
+## Code map
+- [src/components/chat/commands.ts](../src/components/chat/commands.ts): web command list, parsers, `runCommand`.
+- [mobile/lib/commands.ts](../mobile/lib/commands.ts): mobile port.
+- [src/components/chat/Composer.tsx](../src/components/chat/Composer.tsx): picker UI, runs commands before sending.
+- [mobile/components/Composer.tsx](../mobile/components/Composer.tsx): mobile picker and call site.
+
+## Limitations and notes
+- The two implementations are maintained by hand and can drift. Keep them in sync.
+- Reminder times use the client device's local time zone.
+- `/status` and `/dnd` do not check the result of the update for errors. They always report success.
+- `/leave` does not check for errors either. It also works for private channels, which you cannot rejoin without an invite.
+- `/invite` can only add people whose profiles are loaded in the client store.

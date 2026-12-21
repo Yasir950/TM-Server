@@ -1,0 +1,398 @@
+# Projects and tasks
+
+Workchime includes a Jira-style tracker. Members of a company create **projects**, add people to them, and track **tasks** on a Kanban board or in a sortable list. Every task gets a key made from its project key (for example `WEB-12`), and has a status, priority, type, assignee, due date, labels, story points, comments and a change history. The tracker is available on the web app (and so on the Electron desktop app, which wraps it) and has a native port in the Expo mobile app.
+
+## What users can do
+
+### Roles and permissions
+
+There are two kinds of roles. The project role is stored in `project_members.role`. The company role comes from `company_members`.
+
+| Who | Can see the project | Create / edit tasks | Delete a task | Manage settings and people | Create projects |
+| --- | --- | --- | --- | --- | --- |
+| Company owner/admin (`is_company_admin`) | Every project in the company, including ones they are not in | Yes | Any task | Yes | Yes |
+| Project admin (`role = 'admin'`) | Yes | Yes | Any task in the project | Yes | Yes (if not a guest) |
+| Project member (`role = 'member'`) | Yes | Yes | Only tasks they reported | No (they can only leave) | Yes (if not a guest) |
+| Company member who is not in the project | No (RLS hides it) | No | No | No | Yes |
+| Guest | Only projects they were added to | Yes, in those projects | Only tasks they reported | Only if made a project admin | No |
+
+Notes:
+
+- Access only counts while the user is an active member of the project's company (`company_role(...) is not null` in `can_access_project`).
+- The client mirrors these rules: `useCanManage` (web) and `canManage` in [mobile/lib/tasks.ts](../mobile/lib/tasks.ts) return true for company admins (`isAdmin(me)`, meaning company role `owner` or `admin`) and for project admins.
+- In the UI, the "Create project" button is hidden for guests. The database also refuses: `create_project` raises `guests cannot create projects`.
+- Guests can still be *added* to a project. The insert policy only requires an active company member, whatever their role.
+
+### Projects
+
+- **Browse projects** (web: the *Projects* view, `ProjectList`): active projects are shown as cards, with archived projects in a separate section below. Each card shows the key badge, name, lead, description, a progress bar (done/total), "N open · N done · N assigned to you", and up to 5 member avatars. Company admins also see projects they are not in, marked "You're not in this project".
+- **Create a project** (`CreateProject` modal, or the "+" on the sidebar *Projects* section):
+  - Name: required, up to 80 characters.
+  - Key: 2-10 characters, uppercase letters and digits, starting with a letter. It is suggested from the name: the initials of a multi-word name (up to 5) or the first 4 characters of a single word. The key **cannot be changed later**.
+  - Optional description, up to 2000 characters.
+  - Optional people: a name search over the company's active members.
+  - The creator becomes the project's admin and lead. The people they picked join as members.
+- **Sidebar** (`SidebarProjects`): lists the non-archived projects the user is in as quick links, plus "All projects", or "+ Browse projects" when the user is in none.
+- **Project settings** (gear icon for managers, people icon for others). On the web it has two tabs:
+  - *People*: lists members with their role. Managers can add people (from the company's active members who are not in the project yet), switch each person's role between Admin and Member, and remove people. Anyone can leave (the "x" on their own row). Removing someone unassigns their **open** tasks in that project. The last project admin cannot leave or be removed unless they are a company admin ("a project needs at least one admin; make someone else admin first").
+  - *Details*: name, description, project lead (must be a project member), key and creation info. Managers can save changes, **Archive / Restore** the project, and **Delete** it. Deleting asks the user to type the project key and deletes all its tasks for everyone. Non-managers see these fields disabled.
+- **Archived projects**: shown dimmed under "Archived". The "Create" buttons and quick-add are hidden for archived projects, and they are excluded from the project picker when creating a task. The database does not block writes to an archived project's tasks (see Limitations).
+
+### Board and list views (web)
+
+Opening a project shows `ProjectBoard`:
+
+- **Board mode**: four columns, *To do*, *In progress*, *In review* and *Done*, each with a count. Cards show the title, up to 3 labels, the type icon, the key (struck through when done), the due date (red when overdue), the priority icon and the assignee avatar.
+  - **Drag and drop** (HTML5 drag events) moves a card between columns and reorders it within a column. The new `position` is the midpoint between its neighbours in the *full* column, so cards hidden by a filter keep their order.
+  - **Quick add** ("+ Create" at the foot of each column): type a title (up to 300 characters) and press Enter. The task is added to the end of that column. Esc cancels.
+- **List mode** (`TaskTable`): a table with Key, Summary, Status, Priority, Assignee, Due and Updated columns. Click a header to sort; it defaults to key, descending. The status can be changed inline from a dropdown.
+- The board/list choice is remembered per browser in `localStorage` (`tm:board-mode` for project boards, `tm:my-tasks-mode` for My tasks). The toggle is hidden on very narrow screens.
+- **Filters** (these apply to both modes):
+  - Text search over the key, title and labels.
+  - Assignee avatars; several can be selected, plus "Unassigned".
+  - "Only my tasks".
+  - Type (Task / Bug / Story / Epic).
+  - "Clear filters".
+- Changes are **optimistic**: the card moves at once and the database catches up. On error an alert is shown, but the board is not rolled back until the next realtime refresh.
+
+### Creating tasks
+
+`CreateTask` modal (from a board's "Create" button, or "Create task" on My tasks):
+
+| Field | Rules |
+| --- | --- |
+| Project | Only non-archived projects the user is in, or all of them for company admins. Fixed when opened from a board. |
+| Type | Task (default), Bug, Story, Epic |
+| Summary (title) | Required, 1-300 characters |
+| Description | Optional, up to 20,000 characters (plain text) |
+| Assignee | Project members only, or Unassigned. A hint reads "Project members only. Add people in Project settings." |
+| Priority | Highest, High, Medium (default), Low, Lowest |
+| Due date | Optional date (no time) |
+| Create another | Keeps the modal open and clears the title and description |
+
+The status is "To do", or the column the modal was opened from. A user who is in no projects sees "You're not in any projects yet...".
+
+### The task dialog
+
+`TaskDialog` opens as a wide modal when a task is clicked anywhere: a board, the list, My tasks, the Activity feed, a toast, a push notification, or a `/?task=<id>` link. It shows:
+
+- **Header**: the project name (click it to open the board), the type icon and the key.
+- **Title**: edited inline. Enter or blur saves, Esc reverts, and an empty title is not saved.
+- **Description**: click to edit, then Save or Cancel. It is plain text, shown with line breaks preserved.
+- **Sidebar**:
+  - Status dropdown.
+  - Assignee: project members only. An "Assign to me" shortcut appears when the user is in the project.
+  - Reporter (read-only).
+  - Priority and type.
+  - Due date (red when overdue).
+  - Story points (a number of 0 or more, step 0.5, saved on blur).
+  - Labels: Enter or comma adds a label, up to 30 characters, lowercased and de-duplicated.
+  - Created / Updated / Done timestamps.
+  - **Copy link**, which copies `/?task=<id>` resolved to the app domain.
+  - **Delete**, shown only to the reporter and to managers. It asks for confirmation, and the task's comments and history are deleted with it.
+- **Comments tab**: post with the Comment button or Ctrl/Cmd+Enter (up to 10,000 characters). Comments are listed newest first. Authors can edit their own comments, which marks them "(edited)". Authors and project managers can delete comments.
+- **History tab**: one line per change, such as "X changed the status from To do to In progress", or "created the task".
+
+Saving is optimistic. If the database refuses a change, the field is **put back** to its previous value and an alert is shown (added in commit `3e92d29`).
+
+### Assignee hints (commit 3e92d29)
+
+The database refuses an assignee who is not a project member (`tasks can only be assigned to people in the project`, raised by the `tasks_before` trigger). The clients turn that raw error into a readable hint:
+
+- Web, `taskError` in [Projects.tsx](../src/components/chat/Projects.tsx): "Only people in this project can be assigned. Add them in Project settings (People) first."
+- Mobile, `taskError` in [mobile/lib/format.ts](../mobile/lib/format.ts): "Only people in this project can be assigned. Add them to the project first, then assign the task."
+
+The assignee pickers also say "Project members only" up front. `CreateTask` drops a chosen assignee who is no longer in the selected project (for example after switching projects) and sends `null` instead.
+
+### My tasks
+
+`MyTasksView` (the *Tasks* rail button on the web) has two tabs: **Assigned to me** and **Reported by me**. Each tab lists up to 500 tasks across all projects the user can see, most recently updated first.
+
+- In list mode, open tasks are shown in a table, and done tasks sit behind a "Done (N)" toggle. The subtitle shows "N overdue".
+- In board mode, the four status columns span projects. Dragging a card changes **only the status**, because `position` only orders cards within one project's column. There is no quick add.
+
+### Statuses, priorities and types
+
+| Status (`tasks.status`) | Label |
+| --- | --- |
+| `todo` | To do |
+| `in_progress` | In progress |
+| `in_review` | In review |
+| `done` | Done |
+
+Moving a task into `done` sets `completed_at`. Moving it out clears that field again.
+
+| Priority | Icon / color (web) |
+| --- | --- |
+| `highest` | double chevron up, red |
+| `high` | chevron up, orange |
+| `medium` (default) | equals, amber |
+| `low` | chevron down, blue |
+| `lowest` | double chevron down, sky |
+
+Types: `task` (default), `bug`, `story`, `epic`. They are visual only; there is no epic/child hierarchy.
+
+A task is **overdue** when it has a due date earlier than today (local time) and is not done.
+
+### Notifications
+
+When a task is assigned to someone, either at creation or later, and the assignee is not the person making the change:
+
+1. An **in-app notification** is saved in `notifications` (`kind = 'task_assigned'`, title "<Actor> assigned you WEB-12", body = task title). It appears in the Activity feed alongside mentions and adds to the unread badge. While the app is open, it plays a chime and shows a toast. If the window is not focused and browser permission is granted, a system `Notification` is shown instead, with tag `task:<id>` so it doesn't duplicate the Web Push. No chime or toast is shown while the user is in Do Not Disturb.
+2. A **push** (Web Push and native, via `push_to`) is sent unless the assignee is in Do Not Disturb (`profiles.dnd_until > now()`). It links to `/?task=<id>`.
+3. An **email** goes to the assignee's auth email with the `task_assigned` template (see [Email](email.md)). The email is sent regardless of Do Not Disturb.
+
+When someone **comments**, a push only (no saved notification, no email) goes to the task's assignee and reporter, except the commenter and anyone in DND. Title: "<Name> commented on WEB-12"; body: the first 400 characters.
+
+Opening a task, however it was opened, marks that task's unread notifications as read. See [Notifications](notifications.md) for the shared push pipeline.
+
+## How it works
+
+### Client state
+
+- The shared store ([store.tsx](../src/components/chat/store.tsx)) holds:
+  - `projects`, loaded by `reloadProjects()`: `projects.select("*, project_members(*)")` for the current company, ordered by name. RLS trims this to the projects the user can access.
+  - `projectId` and `openProject(id | null)`, which switch the main view to `"projects"`.
+  - `taskId` and `openTask(id | null)`. `Chat.tsx` renders `<TaskDialog key={taskId} />` whenever `taskId` is set.
+  - `notifications` and `markNotificationsRead(ids?)`.
+- A realtime channel `projects` re-runs `reloadProjects()` on any change to `projects` or `project_members`.
+- The `?task=<id>` URL parameter is handled by `openLink` on load, and the store strips it from the URL afterwards. Push notification clicks use the same link.
+
+### Live task lists
+
+`useLiveTasks(load, filter, deps)`, with one copy in [Projects.tsx](../src/components/chat/Projects.tsx) and one in [mobile/lib/tasks.ts](../mobile/lib/tasks.ts), runs a query and subscribes to `postgres_changes` on `tasks`:
+
+- On INSERT or UPDATE that matches `filter` (for example `project_id=eq.<id>`), it re-fetches the whole query.
+- On DELETE (unfiltered, because Supabase can't filter deletes), it drops the task by id.
+- My tasks subscribes **unfiltered**, so a task reassigned away from the user also drops out.
+
+The task dialog subscribes to its own channel `task:<id>`. It re-loads on task UPDATE, task_comments `*` and task_activity INSERT, and closes to "Task not found" on DELETE.
+
+### Writes
+
+All writes go straight to Supabase from the client; there are no API routes for this feature. RLS and triggers enforce the rules.
+
+| Action | Call |
+| --- | --- |
+| Create project | `rpc("create_project", { p_name, p_key, p_description, p_members })` |
+| Edit project details / archive | `from("projects").update(...)` |
+| Delete project | `from("projects").delete()` (cascades to members, tasks, comments, activity) |
+| Add people | `from("project_members").insert([...])` |
+| Change role | `from("project_members").update({ role })` |
+| Remove person / leave | `rpc("remove_project_member", { p_project, p_user })` |
+| Create task | `from("tasks").insert(...)` |
+| Edit / move task | `from("tasks").update(patch)` |
+| Delete task | `from("tasks").delete()` |
+| Comment / edit / delete | `from("task_comments").insert / update / delete` |
+| Mark notifications read | `from("notifications").update({ read_at })` |
+
+### Assignment notification flow
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant DB as Postgres (tasks_after trigger)
+  participant N as notifications table
+  participant P as push_to()
+  participant E as email_to() via pg_net
+  participant API as /api/email/send
+  C->>DB: insert/update tasks (assignee_id changed)
+  DB->>DB: task_activity rows
+  DB->>N: insert task_assigned row
+  N-->>C: realtime INSERT (toast / Activity)
+  DB->>P: push unless DND
+  DB->>E: email_to(assignee, 'task_assigned', data)
+  E->>API: POST with X-Push-Secret
+  API->>API: render + send via mailer
+```
+
+## Data model
+
+All tables and functions below are defined in [20261104020000_projects_tasks.sql](../supabase/migrations/20261104020000_projects_tasks.sql), except where noted. They are all published to `supabase_realtime`.
+
+### Tables
+
+**`projects`**
+
+| Column | Notes |
+| --- | --- |
+| `id` | uuid PK |
+| `company_id` | FK companies, cascade |
+| `key` | `^[A-Z][A-Z0-9]{1,9}$`, unique per company, immutable (`projects_guard`) |
+| `name` | 1-80 chars after trim |
+| `description` | ≤ 2000 chars |
+| `lead_id` | FK profiles, set null; must be a project member when changed |
+| `created_by` | defaults to `auth.uid()`; immutable |
+| `archived` | boolean |
+| `next_number` | next task number; only changed by the tasks trigger |
+| `created_at` | immutable |
+
+**`project_members`**: PK `(project_id, user_id)`, `role` (`admin` or `member`, default `member`), `added_by`, `added_at`.
+
+**`tasks`**
+
+| Column | Notes |
+| --- | --- |
+| `project_id` | FK, cascade; immutable after insert |
+| `number` | assigned from `projects.next_number` on insert; immutable; unique per project |
+| `title` | 1-300 chars |
+| `description` | ≤ 20,000 chars |
+| `type` | `task` / `bug` / `story` / `epic` |
+| `status` | `todo` / `in_progress` / `in_review` / `done` |
+| `priority` | `lowest` … `highest`, default `medium` |
+| `assignee_id` | must be a project member (checked on insert and when changed) |
+| `reporter_id` | set to `auth.uid()` on insert |
+| `due_date` | `date` |
+| `labels` | `text[]`, normalised to distinct, lowercased, trimmed, non-empty |
+| `estimate` | numeric ≥ 0 (story points) |
+| `position` | double; order within a status column (lower first); default is the epoch seconds at insert |
+| `completed_at` | set when entering `done`, cleared when leaving |
+| `created_at`, `updated_at` | `updated_at` set on every update |
+
+Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'done'`.
+
+**`task_comments`**: `task_id`, `user_id` (default `auth.uid()`), `body` (1-10,000 chars), `edited_at`, `created_at`.
+
+**`task_activity`**: one row per field change. Columns: `task_id`, `user_id`, `field`, `old_value`, `new_value`, `created_at`. It is written only by the trigger; there is no client insert policy.
+
+**`notifications`**, defined in [20261104030000_task_notifications.sql](../supabase/migrations/20261104030000_task_notifications.sql):
+
+| Column | Notes |
+| --- | --- |
+| `user_id` | recipient |
+| `company_id` | used by the clients to show only the current company's notifications |
+| `kind` | currently only `task_assigned` |
+| `actor_id` | who made the change |
+| `task_id` | FK tasks, cascade |
+| `title`, `body` | display text |
+| `read_at` | the only column a client can change (`notifications_guard` trigger) |
+
+### Helper functions
+
+- `can_access_project(pid)`: true for company admins, or for project members who are still active in the company.
+- `can_manage_project(pid)`: true for company admins, or for project admins.
+- `task_project(tid)`: returns the task's project id, for comment and activity policies.
+
+### RPCs
+
+- `create_project(p_name, p_key, p_description, p_members)`:
+  - Uses the current company (`current_company()`).
+  - Rejects guests and invalid or duplicate keys.
+  - Inserts the project, with the caller as lead and admin.
+  - Adds the requested users as members. Only active company members are added; others are silently skipped.
+  - Returns the project id.
+- `remove_project_member(p_project, p_user)`:
+  - Allowed for managers, and for anyone removing themselves.
+  - Refuses to remove the last project admin unless that person is a company admin.
+  - Deletes the membership and unassigns the user's non-done tasks in the project.
+
+### Triggers
+
+| Trigger | Table | Does |
+| --- | --- | --- |
+| `tasks_before` | tasks (before insert/update) | Numbers new tasks, sets the reporter, pins `number`/`project_id`/`created_at` on update, bumps `updated_at`, checks that the assignee is a project member, maintains `completed_at`, normalises labels |
+| `tasks_after` | tasks (after insert/update) | Writes `task_activity` (created, or one row per changed `status`, `priority`, `type`, `assignee`, `title`, `due_date`). On a new assignee, inserts a `notifications` row, calls `push_to` (unless DND) and `email_to`. Replaced in `20261104030000_task_notifications.sql` |
+| `task_comments_after` | task_comments (after insert) | Pushes to the assignee and reporter |
+| `task_comments_before_update` | task_comments | Pins `task_id`/`user_id`/`created_at`, stamps `edited_at` |
+| `projects_guard` | projects (before update) | Pins `company_id`/`created_by`/`created_at`, forbids key changes, protects `next_number` from direct updates, checks the lead is a member |
+| `notifications_guard` | notifications | Only `read_at` may change |
+
+`email_to(p_user, p_template, p_data)` ([20261104030000_task_notifications.sql](../supabase/migrations/20261104030000_task_notifications.sql)) does nothing unless both `pg_net` and a `push_config` row exist. Otherwise it posts `{to, template, data}` to `<push_config.url>/api/email/send` with header `X-Push-Secret`. Execute is revoked from client roles.
+
+### RLS policies
+
+| Table | Select | Insert | Update | Delete |
+| --- | --- | --- | --- | --- |
+| projects | `can_access_project` | via `create_project` RPC only | `can_manage_project` | `can_manage_project` |
+| project_members | `can_access_project` | `can_manage_project`, and the user is an active company member | `can_manage_project` | via `remove_project_member` RPC only |
+| tasks | `can_access_project` | `can_access_project` | `can_access_project` | manager, or reporter with access |
+| task_comments | access to the task's project | own `user_id`, with access | own comment | own comment, or project manager |
+| task_activity | access to the task's project | trigger only | none | cascade only |
+| notifications | own | trigger only | own (`read_at` only) | own |
+
+`remove_member` in [20261104040000_remove_users.sql](../supabase/migrations/20261104040000_remove_users.sql) also deletes the removed user's `project_members` rows for that company.
+
+## API routes
+
+This feature has no routes of its own. It uses one shared route:
+
+| Method | Path | Auth | Body | Response |
+| --- | --- | --- | --- | --- |
+| POST | [`/api/email/send`](../src/app/api/email/send/route.ts) | Header `X-Push-Secret` must equal `PUSH_SECRET` (called by the database, never by browsers) | `{ "to": "...", "template": "task_assigned", "data": { actor, assignee, key, title, description, project, company, type, priority, status, due_date, path, app_url } }` | `{ sent: 1 }`; 403 `forbidden`; 503 `email_not_configured`; 400 `invalid_recipient` / `unknown_template`; 502 `send_failed` |
+
+The `task_assigned` email has:
+
+- Subject: "<actor> assigned you <KEY>: <title>".
+- Rows for Project · Company, Type, Priority, Status and Due (when set).
+- The description, quoted up to 1000 characters (the database sends up to 2000).
+- An "Open task" button linking to `<app_url>/?task=<id>`.
+
+## Configuration
+
+| Item | Purpose |
+| --- | --- |
+| `PUSH_SECRET` | Shared secret between `push_config.secret` in the database and the web server; required for assignment emails and pushes |
+| `push_config` row (`url`, `secret`) | Tells the database where the web app lives; see [20261103000000_push_notifications.sql](../supabase/migrations/20261103000000_push_notifications.sql) and [Notifications](notifications.md) |
+| `pg_net` extension | Required for `email_to` and push; without it emails are silently skipped |
+| Mail provider env (see [Email](email.md)) | `/api/email/send` returns 503 when mail isn't configured |
+
+Projects and tasks are included on every plan; [src/lib/plans.ts](../src/lib/plans.ts) lists "Projects and task tracker" and "Comments, change history and My tasks" as available on all plans. There are no per-plan limits on projects or tasks.
+
+## Platform differences
+
+| Area | Web / desktop | Mobile (Expo) |
+| --- | --- | --- |
+| Entry points | Sidebar *Projects* section, *Tasks* rail button, Activity feed, toasts, `?task=` links | Home tab shortcuts "Projects" (`/projects`) and "My tasks" (`/tasks`); Activity tab; push opens `/task/<id>` ([mobile/lib/push.ts](../mobile/lib/push.ts)) |
+| Board | Four columns side by side, drag and drop, quick add per column, board/list toggle | One status at a time via segmented tabs with counts; no drag; the status chip on each row (`TaskRow`) moves the task and sets `position` to now, so it goes to the end of the new column |
+| List view | Sortable table | Not available; rows only |
+| Filters | Search, assignee avatars, Unassigned, Only my tasks, type | Search, assignee avatars, Unassigned, type chips; no "Only my tasks" |
+| My tasks | Table or cross-project board | Open rows plus a collapsible Done section; no board |
+| Task detail | Modal; description edited with Save/Cancel | Full screen; title and description save on blur; status, priority, type and assignee via `Choice` pickers |
+| Due date | `<input type="date">`; any date | `WhenPicker` (native date picker) with `minimumDate = today`, so past dates can't be picked. "Add due date" defaults to 7 days from now |
+| Labels | Lowercased; spaces kept | Lowercased; spaces replaced by `-` |
+| Story points | Number input, min 0 (DB check) | Decimal pad; negative or invalid values are clamped to 0 |
+| Project settings | People and Details tabs; Details visible but disabled for non-managers | Details tab only shown to managers; delete requires typing the key into a field |
+| Errors on board/list moves | `taskError` hint via `showAlert` | Raw `alert(error.message)` (no hint) on the board and My tasks; `taskError` in the task screen and new-task form |
+| New project | Key needs ≥ 2 chars to enable Create | Create is enabled with any non-empty key (the DB still enforces 2-10) |
+
+The desktop (Electron) app loads the web app, so it behaves like the web. See [Desktop app](desktop-app.md) and [Mobile app](mobile-app.md).
+
+## Code map
+
+- [Projects.tsx](../src/components/chat/Projects.tsx): every web UI for the feature: `ProjectsView`, `ProjectList`, `CreateProject`, `ProjectBoard`, `Board`, `TaskCard`, `QuickAdd`, `TaskTable`, `CreateTask`, `TaskDialog`, `Comments`, `History`, `ProjectSettings`, `MyTasksView`, `SidebarProjects`, and the shared constants `STATUSES` and `TypeIcon`.
+- [store.tsx](../src/components/chat/store.tsx): `projects`, `reloadProjects`, `openProject`, `openTask`, `?task=` link handling, `notifications` loading, toasts and `markNotificationsRead`.
+- [Chat.tsx](../src/components/chat/Chat.tsx): renders the views and `TaskDialog`, the *Tasks* rail button, and the Activity feed that merges task notifications with mentions.
+- [src/lib/supabase.ts](../src/lib/supabase.ts): `Project`, `Task`, `TaskComment`, `TaskActivity` and `AppNotification` types; `isAdmin`.
+- [src/app/api/email/send/route.ts](../src/app/api/email/send/route.ts): the `task_assigned` email template and sender.
+- [20261104020000_projects_tasks.sql](../supabase/migrations/20261104020000_projects_tasks.sql): tables, RLS, RPCs and triggers.
+- [20261104030000_task_notifications.sql](../supabase/migrations/20261104030000_task_notifications.sql): the `notifications` table, `email_to`, and the updated `tasks_after`.
+- [20261104040000_remove_users.sql](../supabase/migrations/20261104040000_remove_users.sql): removing a company member also removes their project memberships.
+- [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.
+- [mobile/app/projects.tsx](../mobile/app/projects.tsx): the project list.
+- [mobile/app/project/[id].tsx](../mobile/app/project/[id].tsx): a project's board (one status tab at a time).
+- [mobile/app/project-settings/[id].tsx](../mobile/app/project-settings/[id].tsx): people and details.
+- [mobile/app/new-project.tsx](../mobile/app/new-project.tsx): create a project.
+- [mobile/app/tasks.tsx](../mobile/app/tasks.tsx): My tasks.
+- [mobile/app/task/[id].tsx](../mobile/app/task/[id].tsx): task detail, comments and history.
+- [mobile/app/new-task.tsx](../mobile/app/new-task.tsx): create a task (`?p=` project, `?s=` status).
+- [mobile/components/TaskRow.tsx](../mobile/components/TaskRow.tsx): a task row with a status chip.
+- [mobile/components/WhenPicker.tsx](../mobile/components/WhenPicker.tsx): native date/time picker.
+- [mobile/components/PeoplePicker.tsx](../mobile/components/PeoplePicker.tsx): people search used to add project members.
+- [mobile/lib/format.ts](../mobile/lib/format.ts): the mobile `taskError` hint.
+
+## Limitations and notes
+
+- **History covers six fields only**: status, priority, type, assignee, title and due date. Changes to the description, labels, story points and position are not recorded.
+- **Only assignment creates a saved notification or an email.** Comments push to the assignee and reporter but are not saved under Activity and are not emailed. There is no notification for status changes, due dates or @mentions in task comments.
+- **Assignment emails ignore Do Not Disturb**, and there is no per-user email opt-out. Only the push is DND-gated.
+- **`reporter_id` is not pinned on update.** `tasks_before` protects `number`, `project_id` and `created_at`, but any project member could change `reporter_id` through the API. Because the reporter may delete a task, that could let a member gain delete rights on a task they didn't create.
+- **Archived projects are read-only only in the UI.** RLS and triggers do not block inserts or updates on tasks in an archived project.
+- **Removing someone from the company** (`remove_member`) deletes their project memberships but, unlike `remove_project_member`, does **not** unassign their open tasks. Those tasks stay assigned to someone who can no longer see them.
+- Task descriptions and comments are plain text. Mentions, markdown and attachments are not supported.
+- Type is a label only; there is no epic → story hierarchy, no sprints and no custom statuses.
+- Project list counts (`ProjectList`, mobile `projects.tsx`) fetch every task row of every visible project with no limit. Large companies could hit the PostgREST row cap, and the counts would then be incomplete.
+- My tasks shows at most 500 tasks per tab.
+- Board drag and drop uses HTML5 drag events, which don't work with touch on mobile browsers. The mobile app uses status chips instead.
+- Optimistic board/list updates are not rolled back on error (only the task dialog rolls back). The next realtime refresh corrects the view.
+- `useLiveTasks` re-fetches the whole list on every matching insert or update, which is simple but chatty for busy projects.
+- Mobile `TaskRow` shows `#<number>` instead of `KEY-<number>` when no project is passed.
