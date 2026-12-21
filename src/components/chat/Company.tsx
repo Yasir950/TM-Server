@@ -11,6 +11,7 @@ import { ViewShell } from "./Views";
 import { Icon } from "../icons";
 import { CALL } from "@/lib/brand";
 import { appHref, appPath } from "@/lib/domains";
+import { useResolvedTheme } from "@/lib/theme";
 
 const INVITE_KEY = "tm-invite";
 export const inviteUrl = (token: string) => appHref(`/?invite=${encodeURIComponent(token)}`);
@@ -99,6 +100,7 @@ const Card = ({ title, children }: { title: string; children: React.ReactNode })
 
 export function Onboarding({ onClose }: { onClose?: () => void }) {
   const { me, reload, superAdmin } = useChat();
+  const dark = useResolvedTheme() === "dark";
   const [tab, setTab] = useState<"create" | "invite" | "find">("create");
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -197,7 +199,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
   if (onClose) return <Modal title="Add or join a company" onClose={onClose}>{body}</Modal>;
   return (
     <div className="flex min-h-full flex-col items-center justify-center overflow-y-auto bg-tm-surface px-4 py-12">
-      <Logo height={48} />
+      <Logo height={48} light={dark} />
       <h1 className="mt-8 text-center text-3xl font-bold">Welcome{me ? `, ${displayName(me).split(" ")[0]}` : ""}</h1>
       <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">Create a company for your team, or join one you&apos;ve been invited to.</p>
       <div className="tm-raised mt-8 w-full max-w-md rounded-2xl bg-tm-card p-6">{body}</div>

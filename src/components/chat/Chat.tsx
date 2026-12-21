@@ -141,11 +141,12 @@ function Toasts() {
 
 function Empty() {
   const { me } = useChat();
+  const dark = useResolvedTheme() === "dark";
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return (
     <div className="tm-fade flex flex-1 flex-col items-center justify-center gap-4 text-zinc-500">
-      <Logo height={56} />
+      <Logo height={56} light={dark} />
       <h2 className="text-xl font-semibold text-zinc-900">
         {greeting}, {displayName(me).split(" ")[0]}
       </h2>
