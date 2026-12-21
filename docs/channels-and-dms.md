@@ -95,6 +95,8 @@ From a message's menu (web: `⋯` → **Mark unread**; mobile: long-press → **
 
 `Chat.tsx` lays out the screen as a top bar, a **rail**, a **sidebar**, the main pane and an optional right pane. On phones-sized web layouts the rail becomes a bottom tab bar and one pane shows at a time.
 
+On web and desktop, the top-bar sidebar button hides or restores the conversations sidebar; the app rail remains visible. The sidebar can be resized from 220 to 480 pixels (with the upper bound reduced when needed to preserve space for the main pane) by dragging its right edge or focusing that edge and using the arrow keys. Its width is saved on the device. It starts expanded on each page load. The control is hidden on phones, where the existing one-pane navigation is used.
+
 ### Rail (`Rail`)
 
 | Button | What it does | Badge |

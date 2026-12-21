@@ -28,10 +28,28 @@ export default function Chat() {
   const { activeId, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, showChannelDetails, taskId, tab, setTab } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [adminWorkspace, setAdminWorkspace] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    if (typeof window === "undefined") return SIDEBAR_DEFAULT_WIDTH;
+    const savedWidth = Number(localStorage.getItem("tm-sidebar-width"));
+    return Number.isFinite(savedWidth) && savedWidth > 0
+      ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, savedWidth))
+      : SIDEBAR_DEFAULT_WIDTH;
+  });
+  const [sidebarViewportWidth, setSidebarViewportWidth] = useState<number | null>(() =>
+    typeof window === "undefined" ? null : window.innerWidth,
+  );
+  const [sidebarResizing, setSidebarResizing] = useState(false);
   // This member is tracked by the activity tracker (components/chat/Tracking.tsx), so the rail lists it for them too
   const [tracked, setTracked] = useState(false);
   const isAdminHost = getDomainSection(window.location.host) === "admin";
   useApplyTheme();
+
+  useEffect(() => {
+    const measure = () => setSidebarViewportWidth(window.innerWidth);
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -74,6 +92,16 @@ export default function Chat() {
   ) : null;
   const open = !!(activeId || view || pane);
   const mobileList = open ? "hidden md:flex" : "flex";
+  const rightPaneWidth = detailsChannel ? 460 : 400;
+  const sidebarMaxWidth =
+    sidebarViewportWidth === null
+      ? SIDEBAR_MAX_WIDTH
+      : Math.max(
+          SIDEBAR_MIN_WIDTH,
+          Math.min(SIDEBAR_MAX_WIDTH, sidebarViewportWidth - RAIL_WIDTH - MAIN_MIN_WIDTH - (pane && sidebarViewportWidth >= 1024 ? rightPaneWidth : 0)),
+        );
+  const visibleSidebarWidth = Math.min(sidebarWidth, sidebarMaxWidth);
+  const sidebarCollapsed = !sidebarOpen && (sidebarViewportWidth === null || sidebarViewportWidth >= 768);
 
   return (
     <div className="flex h-full flex-col bg-tm-rail pt-[env(safe-area-inset-top)]">
@@ -82,11 +110,32 @@ export default function Chat() {
       </a>
       <DesktopUpdateBar />
       <ActivityTracker onTracked={setTracked} />
-      <TopBar onSwitcher={() => setSwitcher(true)} className={mobileList} />
+      <TopBar
+        onSwitcher={() => setSwitcher(true)}
+        onToggleSidebar={() => {
+          setSidebarOpen((open) => !open);
+          setSidebarResizing(false);
+        }}
+        sidebarOpen={sidebarOpen}
+        className={mobileList}
+      />
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
         <Rail tab={tab} onTab={setTab} className={mobileList} tracked={tracked} />
         <div className="flex min-h-0 min-w-0 flex-1">
-          <Sidebar tab={tab} className={mobileList} />
+          <Sidebar tab={tab} className={mobileList} collapsed={sidebarCollapsed} width={visibleSidebarWidth} resizing={sidebarResizing} />
+          {sidebarOpen && (
+            <div className="relative hidden w-0 shrink-0 md:block">
+              <SidebarResizeHandle
+                width={visibleSidebarWidth}
+                minWidth={SIDEBAR_MIN_WIDTH}
+                maxWidth={sidebarMaxWidth}
+                resizing={sidebarResizing}
+                onResize={setSidebarWidth}
+                onCommit={(width) => localStorage.setItem("tm-sidebar-width", String(width))}
+                onInteractionChange={setSidebarResizing}
+              />
+            </div>
+          )}
           <main
             id="main"
             tabIndex={-1}
@@ -159,7 +208,7 @@ function Empty() {
   );
 }
 
-function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: string }) {
+function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwitcher: () => void; onToggleSidebar: () => void; sidebarOpen: boolean; className: string }) {
   const { setView, query, canGoBack, canGoForward, goBack, goForward } = useChat();
   const [draft, setDraft] = useState({ query, text: query });
   const q = draft.query === query ? draft.text : query;
@@ -192,6 +241,17 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
           <Icon name="arrowRight" size={18} />
         </button>
       </div>
+      <button
+        type="button"
+        onClick={onToggleSidebar}
+        title={sidebarOpen ? "Hide conversations sidebar" : "Show conversations sidebar"}
+        aria-label={sidebarOpen ? "Hide conversations sidebar" : "Show conversations sidebar"}
+        aria-expanded={sidebarOpen}
+        aria-controls="conversation-sidebar"
+        className="relative z-10 hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/65 transition hover:bg-white/10 hover:text-white md:flex"
+      >
+        <Icon name="panelLeft" size={18} className={sidebarOpen ? "" : "rotate-180"} />
+      </button>
       <form
         className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-white transition focus-within:bg-tm-card focus-within:text-zinc-900"
         onSubmit={(e) => {
@@ -446,6 +506,86 @@ function ThemeToggle() {
 type Tab = ChatTab;
 
 const railRing = { boxShadow: "0 0 0 2px var(--tm-rail)" };
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_DEFAULT_WIDTH = 256;
+const SIDEBAR_MAX_WIDTH = 480;
+const MAIN_MIN_WIDTH = 360;
+const RAIL_WIDTH = 64;
+
+function SidebarResizeHandle({
+  width,
+  minWidth,
+  maxWidth,
+  resizing,
+  onResize,
+  onCommit,
+  onInteractionChange,
+}: {
+  width: number;
+  minWidth: number;
+  maxWidth: number;
+  resizing: boolean;
+  onResize: (width: number) => void;
+  onCommit: (width: number) => void;
+  onInteractionChange: (active: boolean) => void;
+}) {
+  const drag = useRef<{ pointerId: number; x: number; width: number; currentWidth: number } | null>(null);
+  const clamp = (value: number) => Math.min(maxWidth, Math.max(minWidth, value));
+
+  const stopDrag = (pointerId: number, x?: number) => {
+    const active = drag.current;
+    if (!active || active.pointerId !== pointerId) return;
+    const finalWidth = x === undefined ? active.currentWidth : clamp(active.width + x - active.x);
+    drag.current = null;
+    onResize(finalWidth);
+    onCommit(finalWidth);
+    onInteractionChange(false);
+  };
+
+  return (
+    <div
+      role="separator"
+      aria-label="Resize conversations sidebar"
+      aria-orientation="vertical"
+      aria-valuemin={minWidth}
+      aria-valuemax={maxWidth}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        drag.current = { pointerId: event.pointerId, x: event.clientX, width, currentWidth: width };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onInteractionChange(true);
+      }}
+      onPointerMove={(event) => {
+        const active = drag.current;
+        if (active?.pointerId === event.pointerId) {
+          active.currentWidth = clamp(active.width + event.clientX - active.x);
+          onResize(active.currentWidth);
+        }
+      }}
+      onPointerUp={(event) => stopDrag(event.pointerId, event.clientX)}
+      onPointerCancel={(event) => stopDrag(event.pointerId, event.clientX)}
+      onLostPointerCapture={(event) => stopDrag(event.pointerId)}
+      onKeyDown={(event) => {
+        let nextWidth: number | null = null;
+        const step = event.shiftKey ? 40 : 16;
+        if (event.key === "ArrowLeft") nextWidth = clamp(width - step);
+        if (event.key === "ArrowRight") nextWidth = clamp(width + step);
+        if (event.key === "Home") nextWidth = minWidth;
+        if (event.key === "End") nextWidth = maxWidth;
+        if (nextWidth === null) return;
+        event.preventDefault();
+        onResize(nextWidth);
+        onCommit(nextWidth);
+      }}
+      className={`absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize touch-none select-none border-r-2 border-transparent transition-colors ${
+        resizing ? "" : "hover:border-tm-cyan focus-visible:border-tm-cyan"
+      }`}
+    />
+  );
+}
 
 // Slack-style app rail: switches what the sidebar lists
 function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, clearView?: boolean) => void; className: string; tracked: boolean }) {
@@ -677,7 +817,7 @@ function ActivityList() {
   );
 }
 
-function Sidebar({ tab, className }: { tab: Tab; className: string }) {
+function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; className: string; collapsed: boolean; width: number; resizing: boolean }) {
   const { me, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings } = useChat();
   const now = useNow(30_000);
   const liveMeetings = meetings.some((m) => meetingLive(m, now) && m.meeting_invitees.some((i) => i.user_id === me.id && i.response !== "declined"));
@@ -723,7 +863,16 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
   };
 
   return (
-    <aside aria-label="Conversations" className={`${className} tm-sidebar w-full shrink-0 flex-col px-2 pt-3 md:w-64 md:border-r md:border-white/10 md:p-2`}>
+    <aside
+      id="conversation-sidebar"
+      aria-label="Conversations"
+      aria-hidden={collapsed}
+      inert={collapsed}
+      style={{ "--sidebar-width": `${width}px` } as React.CSSProperties}
+      className={`${className} tm-sidebar w-full shrink-0 flex-col overflow-hidden px-2 pt-3 md:border-r md:border-white/10 md:p-2 ${
+        resizing ? "transition-none" : "transition-[width,flex-basis] duration-200 ease-in-out"
+      } ${collapsed ? "md:w-0 md:basis-0 md:border-0 md:p-0" : "md:w-[var(--sidebar-width)] md:basis-[var(--sidebar-width)]"}`}
+    >
       {tab === "dms" ? (
         <nav className="flex-1 overflow-y-auto pr-1 pb-4">
           <DmList onNew={() => setModal("dm")} />

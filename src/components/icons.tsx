@@ -1,5 +1,11 @@
 // Stroke icons drawn on a 24px grid (Lucide style), inlined so no icon package is needed
 const paths = {
+  panelLeft: (
+    <>
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <path d="M9 3v18m7-8-2 2 2 2" />
+    </>
+  ),
   headphones: <path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3" />,
   mic: (
     <>
