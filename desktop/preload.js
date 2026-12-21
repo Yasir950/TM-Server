@@ -3,6 +3,17 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("workchime", {
   show: () => ipcRenderer.send("show"),
+  windowControls: process.platform === "win32" ? {
+    minimize: () => ipcRenderer.send("window:minimize"),
+    toggleMaximize: () => ipcRenderer.send("window:toggle-maximize"),
+    close: () => ipcRenderer.send("window:close"),
+    isMaximized: () => ipcRenderer.invoke("window:is-maximized"),
+    onMaximized: (cb) => {
+      const listener = (_e, maximized) => cb(maximized);
+      ipcRenderer.on("window:maximized", listener);
+      return () => ipcRenderer.removeListener("window:maximized", listener);
+    },
+  } : undefined,
   // Incoming call: a window of its own in the middle of the screen (see showRing in main.js)
   ring: (info) => ipcRenderer.send("ring", info),
   ringEnd: () => ipcRenderer.send("ring-end"),

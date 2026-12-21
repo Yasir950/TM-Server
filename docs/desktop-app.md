@@ -18,6 +18,8 @@ screenshots. The source is in [`desktop/`](../desktop). Builds exist for Windows
   hands the session back to the app through a `workchime://` link (see [Sign-in handoff](#sign-in-handoff)).
 - **Close to tray.** Closing the window hides it; the app keeps running in the tray (notification area / menu bar), so
   messages, notifications and calls still arrive. Clicking the tray icon reopens the window.
+- **Windows title bar.** The app uses a frameless window with minimize, maximize/restore and close controls in the
+  app header. Empty header space remains draggable; the close control hides the window to the tray.
 - **Tray menu:** *Open Workchime*; a disabled line *Activity tracking on (every N min)* while tracking runs;
   *Open at login* (checkbox, only enabled in packaged builds); *Quit Workchime*.
 - **Open at login.** On by default the first time a packaged build runs. The app then starts hidden in the tray.

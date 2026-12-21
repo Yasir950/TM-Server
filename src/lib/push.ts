@@ -6,6 +6,13 @@ declare global {
   interface Window {
     workchime?: {
       show: () => void;
+      windowControls?: {
+        minimize: () => void;
+        toggleMaximize: () => void;
+        close: () => void;
+        isMaximized: () => Promise<boolean>;
+        onMaximized: (cb: (maximized: boolean) => void) => () => void;
+      };
       // Builds before 1.3.0 ignore the details and bring the main window up instead of an incoming-call window
       ring: (info?: { caller: string; where: string; avatar: string | null; meeting?: boolean }) => void;
       // The incoming-call window (1.3.0+): closed when the ring ends; its Answer and Decline come back here

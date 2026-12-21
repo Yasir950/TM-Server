@@ -162,13 +162,24 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
   const { me, setView, query, canGoBack, canGoForward, goBack, goForward } = useChat();
   const [draft, setDraft] = useState({ query, text: query });
   const q = draft.query === query ? draft.text : query;
+  const windowControls = window.workchime?.windowControls;
+  const desktopTitlebar = !!windowControls;
   const [menu, setMenu] = useState(false);
   const [statusModal, setStatusModal] = useState(false);
   const [profileModal, setProfileModal] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const status = activeStatus(me);
   const dnd = inDnd(me);
   const dark = useResolvedTheme() === "dark";
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const controls = window.workchime?.windowControls;
+    if (!controls) return;
+    const unsubscribe = controls.onMaximized(setMaximized);
+    controls.isMaximized().then(setMaximized);
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     if (!menu) return;
@@ -188,7 +199,7 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
   };
 
   return (
-    <header className={`${className} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
+    <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar mt-0" : "mt-2"} mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
       {/* Lines up over the 64px rail on desktop */}
       <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:border-r md:border-white/10 md:shadow-[1px_0_1px_rgb(0_0_0/0.3)]">
         <AppMenu />
@@ -264,6 +275,25 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
           </div>
         )}
       </div>
+      {windowControls && (
+        <div className="flex h-10 shrink-0 items-stretch">
+          <button type="button" onClick={windowControls.minimize} title="Minimize" aria-label="Minimize window" className="flex w-11 items-center justify-center text-white/75 transition hover:bg-white/10">
+            <Icon name="windowMinimize" size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={windowControls.toggleMaximize}
+            title={maximized ? "Restore" : "Maximize"}
+            aria-label={maximized ? "Restore window" : "Maximize window"}
+            className="flex w-11 items-center justify-center text-white/75 transition hover:bg-white/10"
+          >
+            <Icon name={maximized ? "windowRestore" : "windowMaximize"} size={14} />
+          </button>
+          <button type="button" onClick={windowControls.close} title="Close" aria-label="Close window" className="flex w-11 items-center justify-center text-white/75 transition hover:bg-red-600 hover:text-white">
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      )}
       {statusModal && <StatusModal onClose={() => setStatusModal(false)} />}
       {profileModal && <ProfileModal onClose={() => setProfileModal(false)} />}
     </header>

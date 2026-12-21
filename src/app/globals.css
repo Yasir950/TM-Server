@@ -214,6 +214,17 @@ body {
   transform: none;
 }
 
+/* Windows desktop app: keep blank header space draggable while controls remain interactive */
+.tm-desktop-titlebar {
+  -webkit-app-region: drag;
+}
+.tm-desktop-titlebar button,
+.tm-desktop-titlebar input,
+.tm-desktop-titlebar form,
+.tm-desktop-titlebar a {
+  -webkit-app-region: no-drag;
+}
+
 /* Soft, thin scrollbars */
 * {
   scrollbar-width: thin;

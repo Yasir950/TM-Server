@@ -99,6 +99,14 @@ async function start() {
   // From the web app (preload.js): a notification was clicked, or a call is ringing
   const fromApp = (e) => !!e.senderFrame && onOrigin(e.senderFrame.url);
   ipcMain.on("show", (e) => fromApp(e) && showWindow());
+  ipcMain.on("window:minimize", (e) => fromApp(e) && win?.minimize());
+  ipcMain.on("window:toggle-maximize", (e) => {
+    if (!fromApp(e) || !win) return;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+  });
+  ipcMain.on("window:close", (e) => fromApp(e) && win?.close());
+  ipcMain.handle("window:is-maximized", (e) => (fromApp(e) && win ? win.isMaximized() : false));
   ipcMain.on("ring", (e, info) => {
     if (!fromApp(e) || !win) return;
     // A web app from before the incoming-call window: bring the app up so its dialog is seen
@@ -553,6 +561,7 @@ function createWindow() {
     height: 820,
     minWidth: 480,
     minHeight: 400,
+    frame: process.platform !== "win32",
     title: "Workchime",
     backgroundColor: "#0b105f",
     autoHideMenuBar: true,
@@ -567,6 +576,9 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
     },
   });
+  const reportMaximized = () => win?.webContents.send("window:maximized", win?.isMaximized() ?? false);
+  win.on("maximize", reportMaximized);
+  win.on("unmaximize", reportMaximized);
   win.loadURL(APP_URL);
   // The web app's upload results ("tracker: ..." in Tracking.tsx) go into the tracker log too
   win.webContents.on("console-message", (e, ...old) => {
