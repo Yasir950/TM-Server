@@ -97,7 +97,7 @@ async function start() {
   }
 
   // From the web app (preload.js): a notification was clicked, or a call is ringing
-  const fromApp = (e) => onOrigin(e.senderFrame?.url ?? e.sender.getURL());
+  const fromApp = (e) => e.sender === win?.webContents && onOrigin(e.sender.getURL());
   ipcMain.on("show", (e) => fromApp(e) && showWindow());
   ipcMain.on("window:minimize", (e) => fromApp(e) && win?.minimize());
   ipcMain.on("window:toggle-maximize", (e) => {
