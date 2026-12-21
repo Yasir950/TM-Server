@@ -62,4 +62,4 @@ RLS policies:
 - Non-members of a public channel can read the canvas but get an RLS error if they try to save.
 - Archived channels are not blocked by the canvas policies.
 - The web and mobile parsers differ only in rendering (see the table): mobile shows headings as plain bold text and bullets as plain lines.
-- Before December 21, 2026, a body saved with Unicode line separators (U+2028/U+2029, inserted by some editors and keyboards) rendered as one raw line. Such bodies now render correctly and are rewritten with `\n` on their next save.
+- Unicode line separators (U+2028/U+2029, inserted by some editors and keyboards) are treated as line breaks since December 21, 2026. Text that reaches the editor with no line breaks at all (for example from a tool that types without Enter) is stored as one line and renders as one line; that is what happened to the Pluto Test Co canvas in the December 21 re-test (59 characters, no break characters).
