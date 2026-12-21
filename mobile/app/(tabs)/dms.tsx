@@ -40,7 +40,7 @@ export default function DMs() {
               </Pressable>
             ))}
           </View>
-        ) : null
+        ) : undefined
       }
     />
   );

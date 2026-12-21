@@ -45,9 +45,9 @@ export default function Activity() {
             <Text onPress={() => markNotificationsRead()} style={{ color: C.blue, fontWeight: "600", textAlign: "right", padding: 12 }}>
               Mark all read
             </Text>
-          ) : null
+          ) : undefined
         }
-        ListEmptyComponent={feed ? <Empty icon="bell" text="Nothing yet. Mentions and tasks assigned to you show up here." /> : null}
+        ListEmptyComponent={feed ? <Empty icon="bell" text="Nothing yet. Mentions and tasks assigned to you show up here." /> : undefined}
         renderItem={({ item: { m, n } }) =>
           m ? (
             <ResultCard m={m} label={m.parent_id ? "Thread in " : "Mention in "} />

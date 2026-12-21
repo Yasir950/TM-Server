@@ -1,4 +1,4 @@
-// Incoming-call handling (CallKit, background pushes, notification actions) must be registered before the app,
-// so it also works when a push launches the app headless
-import "./lib/callkit";
-import "expo-router/entry";
+// Register native incoming-call handlers before the app in development builds.
+const { isExpoGo, supportsNativeCalls } = require("./lib/runtime");
+if (!isExpoGo && supportsNativeCalls) require("./lib/callkit");
+require("expo-router/entry");

@@ -13,6 +13,7 @@
       "supportsTablet": true,
       "entitlements": {
         "com.apple.security.application-groups": [
+          "group.app.workchime.mobile",
           "group.app.workchime.mobile"
         ]
       },
@@ -20,10 +21,14 @@
         "UIBackgroundModes": [
           "audio",
           "voip",
+          "remote-notification",
+          "audio",
+          "voip",
           "remote-notification"
         ],
         "RTCAppGroupIdentifier": "group.app.workchime.mobile",
-        "RTCScreenSharingExtension": "app.workchime.mobile.broadcast"
+        "RTCScreenSharingExtension": "app.workchime.mobile.broadcast",
+        "ITSAppUsesNonExemptEncryption": false
       },
       "bitcode": false
     },
@@ -53,6 +58,10 @@
     },
     "plugins": [
       "expo-router",
+      "@react-native-community/datetimepicker",
+      "expo-asset",
+      "expo-font",
+      "expo-status-bar",
       [
         "expo-splash-screen",
         {

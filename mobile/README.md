@@ -42,7 +42,16 @@ the host root. For local device testing, use a reachable HTTP development-server
 `http://<LAN-IP>:3000`); local app links retain `/app`. Configure the production value in the EAS build
 environment for cloud builds; mobile API and auth links use this host.
 
-Calls (react-native-webrtc) and push need a **development build**; Expo Go can't load them:
+### Expo Go testing
+
+Expo Go can run the core app screens, but calls, VoIP, and push notifications are disabled because they require native modules.
+Start the app and scan the QR code in Expo Go on your iPhone:
+
+```
+npx expo start --go --lan
+```
+
+For calls and push, use a **development build**:
 
 ```
 npm i -g eas-cli; eas login; eas init         # writes the EAS projectId into app.json

@@ -5,13 +5,14 @@ import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { randomUUID } from "expo-crypto";
 import { supabase } from "./supabase";
-import { setVoipTokenHandler } from "./callkit";
+import { supportsNativePush } from "./runtime";
 import { resetSaved } from "./saved";
 
 // Shown while the app is open too; the in-app list already updates, so no sound then
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
-});
+if (supportsNativePush)
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
+  });
 
 let token: string | null = null;
 let voip: string | null = null;
@@ -26,13 +27,15 @@ async function installationId() {
 // Asks once, then registers this device's Expo push token for the signed-in user (supabase/migrations/*_mobile_push.sql)
 // and, on iPhone, its PushKit VoIP token for lock-screen calls (*_voip_push.sql)
 export async function enablePush() {
-  if (!Device.isDevice) return;
+  if (!supportsNativePush || !Device.isDevice) return;
   const device = await installationId();
-  if (Platform.OS === "ios")
+  if (Platform.OS === "ios") {
+    const { setVoipTokenHandler } = require("./callkit") as typeof import("./callkit");
     setVoipTokenHandler((t) => {
       voip = t;
       supabase.rpc("save_device_token", { p_token: t, p_platform: "ios_voip", p_device: device }).then();
     });
+  }
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("messages", { name: "Messages", importance: Notifications.AndroidImportance.HIGH });
     await Notifications.setNotificationChannelAsync("calls", { name: "Calls", importance: Notifications.AndroidImportance.MAX });

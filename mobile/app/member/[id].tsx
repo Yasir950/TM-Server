@@ -7,6 +7,7 @@ import { useChat } from "@/lib/store";
 import Choice from "@/components/Choice";
 import { Avatar, Button, C, GhostButton, Label, field } from "@/components/ui";
 import { Icon } from "@/components/Icon";
+import { isExpoGo } from "@/lib/runtime";
 
 // Admin section of a member's profile (port of MemberCard's admin box in src/components/chat/Company.tsx)
 function AdminTools({ userId }: { userId: string }) {
@@ -110,7 +111,7 @@ export default function MemberScreen() {
       </View>
       <Button title={id === uid ? "Message yourself" : "Message"} onPress={message} />
       {id === uid && <GhostButton title="Edit profile" onPress={() => router.push("/profile")} />}
-      {id !== uid && (
+      {id !== uid && !isExpoGo && (
         <GhostButton
           icon="headphones"
           title="Call"

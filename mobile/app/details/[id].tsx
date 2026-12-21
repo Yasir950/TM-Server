@@ -104,7 +104,7 @@ export default function Details() {
       <Stack.Screen
         options={{
           title: isDM ? channelTitle(channel) : (channel.name ?? ""),
-          headerTitle: ({ tintColor }) => <ChannelTitle kind={channel.kind} text={isDM ? channelTitle(channel) : (channel.name ?? "")} color={tintColor ?? "#fff"} />,
+          headerTitle: ({ tintColor }) => <ChannelTitle kind={channel.kind} text={isDM ? channelTitle(channel) : (channel.name ?? "")} color={typeof tintColor === "string" ? tintColor : "#fff"} />,
         }}
       />
       <Segmented tabs={tabs} value={tab} onChange={setTab} />

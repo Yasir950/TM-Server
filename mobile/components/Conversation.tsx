@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { Text } from "@/components/Text";
-import { useHeaderHeight } from "@react-navigation/elements";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { router } from "expo-router";
 import { supabase, displayName, meetingEnd, meetingLive, type Reaction } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
@@ -12,6 +12,7 @@ import MessageRow from "./MessageRow";
 import Composer from "./Composer";
 import { C } from "./ui";
 import { Icon } from "./Icon";
+import { isExpoGo } from "@/lib/runtime";
 
 // A channel's messages (parentId null) or one thread, with a composer. focusId scrolls to that message.
 export default function Conversation({ channelId, parentId, focusId }: { channelId: string; parentId: string | null; focusId?: string }) {
@@ -129,7 +130,7 @@ function MeetingBanner({ channelId }: { channelId: string }) {
         <Text style={{ fontWeight: "700" }}>{m.title}</Text>
         {live ? ` is happening now · until ${timeOf(new Date(meetingEnd(m)).toISOString())}` : ` starts at ${timeOf(m.starts_at)}`}
       </Text>
-      {live && (
+      {live && !isExpoGo && (
         <Text onPress={() => router.push(`/call/${channelId}`)} style={s.join}>
           Join
         </Text>

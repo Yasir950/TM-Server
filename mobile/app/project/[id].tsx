@@ -83,7 +83,7 @@ export default function ProjectBoard() {
         data={column}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 12, paddingTop: 0, gap: 8 }}
-        ListEmptyComponent={tasks ? <Empty icon="layers" text={canAdd ? "Nothing here. Tap + to add a task." : "Nothing here."} /> : null}
+        ListEmptyComponent={tasks ? <Empty icon="layers" text={canAdd ? "Nothing here. Tap + to add a task." : "Nothing here."} /> : undefined}
         renderItem={({ item }) => <TaskRow task={item} project={project} onStatus={(s) => update(item.id, { status: s, position: Date.now() / 1000 })} />}
       />
     </View>

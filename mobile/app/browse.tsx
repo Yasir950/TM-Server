@@ -42,7 +42,7 @@ export default function Browse() {
       <FlatList
         data={list}
         keyExtractor={(c) => c.id}
-        ListEmptyComponent={all ? <Empty icon="hash" text="No channels match." /> : null}
+        ListEmptyComponent={all ? <Empty icon="hash" text="No channels match." /> : undefined}
         renderItem={({ item: c }) => (
           <Pressable onPress={() => open(c)} style={{ paddingVertical: 12, borderBottomWidth: 1, borderColor: C.line }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

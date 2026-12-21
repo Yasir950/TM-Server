@@ -14,7 +14,8 @@ import CallOverlays from "@/components/CallOverlays";
 import SignIn from "@/components/SignIn";
 import { C } from "@/components/ui";
 import { useFonts } from "@expo-google-fonts/inter";
-import { FONT, INTER_FONTS } from "@/components/Text";
+import { FONT, INTER_FONTS, Text } from "@/components/Text";
+import { isExpoGo } from "@/lib/runtime";
 
 // The branded splash (app.json) stays up until Inter and the saved session are ready, so text never flashes in the system font
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -48,6 +49,13 @@ export default function Root() {
     <ChatProvider key={session.user.id} uid={session.user.id} fallback={<Loading />}>
       <CallProvider>
       <StatusBar style="light" />
+      {isExpoGo && (
+        <View style={{ backgroundColor: "#fff4d6", padding: 8 }}>
+          <Text style={{ color: "#6b5000", textAlign: "center", fontSize: 12 }}>
+            Expo Go preview: calls and push notifications are disabled.
+          </Text>
+        </View>
+      )}
       <Signals />
       <Stack screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -81,7 +89,7 @@ export default function Root() {
         <Stack.Screen name="super-admin" options={{ title: "Super admin" }} />
         <Stack.Screen name="canvas/[id]" options={{ title: "Canvas" }} />
       </Stack>
-      <CallOverlays />
+      {!isExpoGo && <CallOverlays />}
       </CallProvider>
     </ChatProvider>
   );
@@ -90,7 +98,6 @@ export default function Root() {
 // Registers for push once signed in, and opens the conversation a tapped notification points at
 function Signals() {
   const { uid, reload } = useChat();
-  const last = Notifications.useLastNotificationResponse();
   const url = Linking.useURL();
 
   // Invite links opened in the app (workchime://app?invite=…) join the company right away
@@ -104,9 +111,14 @@ function Signals() {
   }, [url, reload]);
 
   useEffect(() => {
-    enablePush();
+    if (!isExpoGo) enablePush();
   }, [uid]);
 
+  return isExpoGo ? null : <PushSignals />;
+}
+
+function PushSignals() {
+  const last = Notifications.useLastNotificationResponse();
   useEffect(() => {
     const data = (last?.notification.request.content.data ?? {}) as { url?: string; kind?: string; channel?: string; from?: string; expires?: number };
     // An incoming-call push opens the ring screen while the ring is still live; later it's just the conversation

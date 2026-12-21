@@ -7,6 +7,7 @@ import { useNow } from "@/lib/useNow";
 import { dayLabel, timeOf } from "@/lib/format";
 import { Avatar, C, Empty, Label } from "@/components/ui";
 import { Icon } from "@/components/Icon";
+import { isExpoGo } from "@/lib/runtime";
 
 function dayOf(iso: string) {
   const tomorrow = new Date();
@@ -102,7 +103,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
           <Text style={{ color: C.muted, fontSize: 12, marginLeft: 4 }}>{going.length} going</Text>
         </View>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-          {live && (
+          {live && !isExpoGo && (
             <Pressable onPress={() => router.push(`/call/${m.channel_id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.green, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 6 }}>
               <Icon name="headphones" size={14} color="#fff" />
               <Text style={{ color: "#fff", fontWeight: "700" }}>Join</Text>

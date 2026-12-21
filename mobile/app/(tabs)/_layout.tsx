@@ -1,4 +1,4 @@
-import { ActionSheetIOS, Alert, Platform, Pressable } from "react-native";
+import { ActionSheetIOS, Alert, Platform, Pressable, type ColorValue } from "react-native";
 import { Tabs, router } from "expo-router";
 import { useChat } from "@/lib/store";
 import { C } from "@/components/ui";
@@ -16,7 +16,7 @@ function newMenu() {
   else Alert.alert("New", undefined, [...NEW.map(([text, to]) => ({ text, onPress: () => router.push(to) })), { text: "Cancel", style: "cancel" as const }]);
 }
 
-const icon = (name: IconName) => ({ color }: { color: string }) => <Icon name={name} size={22} color={color} />;
+const icon = (name: IconName) => ({ color }: { color: ColorValue }) => <Icon name={name} size={22} color={typeof color === "string" ? color : "#616061"} />;
 
 export default function TabsLayout() {
   const { unread, threadUnread, channels, memberships, company, notifications } = useChat();

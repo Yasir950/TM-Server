@@ -110,8 +110,8 @@ export default function Search() {
           data={results ?? []}
           keyExtractor={(m) => m.id}
           keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={results ? <Text style={{ color: C.muted, paddingHorizontal: 16 }}>{`${results.length}${results.length === 50 ? "+" : ""} messages`}</Text> : null}
-          ListEmptyComponent={results ? <Empty icon="search" text="No messages matched. Try fewer words, or modifiers like from:@name, in:#channel, has:link." /> : null}
+          ListHeaderComponent={results ? <Text style={{ color: C.muted, paddingHorizontal: 16 }}>{`${results.length}${results.length === 50 ? "+" : ""} messages`}</Text> : undefined}
+          ListEmptyComponent={results ? <Empty icon="search" text="No messages matched. Try fewer words, or modifiers like from:@name, in:#channel, has:link." /> : undefined}
           renderItem={({ item }) => <ResultCard m={item} />}
         />
       )}

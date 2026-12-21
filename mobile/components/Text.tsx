@@ -1,4 +1,4 @@
-import { createContext, forwardRef, useContext } from "react";
+import { createContext, forwardRef, useContext, type ComponentRef } from "react";
 import { Platform, StyleSheet, Text as RNText, TextInput as RNTextInput, type TextInputProps, type TextProps, type TextStyle } from "react-native";
 import {
   Inter_400Regular,
@@ -58,7 +58,7 @@ export function interFont(style?: Face): TextStyle {
 // Nested Text inherits its parent's weight and slant, as plain React Native text does
 const Parent = createContext<Face>({});
 
-export const Text = forwardRef<RNText, TextProps>(function Text({ style, children, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
+export const Text = forwardRef<ComponentRef<typeof RNText>, TextProps>(function Text({ style, children, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
   const parent = useContext(Parent);
   const own = StyleSheet.flatten(style) ?? {};
   const face: Face = {
@@ -76,8 +76,8 @@ export const Text = forwardRef<RNText, TextProps>(function Text({ style, childre
 // Placeholders in a muted Ink that reads on white; the platform default hint color is too faint (near invisible on Android)
 export const PLACEHOLDER = "#7a8499";
 
-export const TextInput = forwardRef<RNTextInput, TextInputProps>(function TextInput({ style, placeholderTextColor = PLACEHOLDER, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
-  return <RNTextInput ref={ref} {...props} maxFontSizeMultiplier={maxFontSizeMultiplier} placeholderTextColor={placeholderTextColor} style={[{ color: "#17223d" }, style, interFont(StyleSheet.flatten(style))]} />;
+export const TextInput = forwardRef<ComponentRef<typeof RNTextInput>, TextInputProps>(function TextInput({ style, placeholderTextColor = PLACEHOLDER, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
+  return <RNTextInput ref={ref} {...props} maxFontSizeMultiplier={maxFontSizeMultiplier} placeholderTextColor={placeholderTextColor} style={[{ color: "#17223d" }, style, interFont(StyleSheet.flatten(style) ?? undefined)]} />;
 });
 
 export type { TextProps, TextInputProps };
