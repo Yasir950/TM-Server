@@ -22,7 +22,7 @@ const copy: Record<Mode, { title: string; subtitle: string; submit: string }> = 
 function linkError() {
   if (typeof window === "undefined") return null;
   const text = new URLSearchParams(window.location.hash.slice(1)).get("error_description");
-  return text ? { error: true, text: `${text.replace(/\+/g, " ")}. Request a new reset link below.` } : null;
+  return text ? { error: true, text: `${text.replace(/\+/g, " ")}. Request a new link below.` } : null;
 }
 
 // Desktop app: signing in (or up) happens in the browser at app/desktop-auth, which sends back a one-time token
@@ -79,7 +79,19 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ error?: boolean; text: string } | null>(initialError);
+  const [msg, setMsg] = useState<{ error?: boolean; text: string; resend?: boolean } | null>(initialError);
+
+  // Confirmation emails can be delayed or filtered; let people ask for another instead of being stuck
+  async function resendConfirmation() {
+    setBusy(true);
+    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: redirectTo ?? appHref("/") } });
+    setBusy(false);
+    setMsg(
+      error
+        ? { error: true, text: error.message, resend: true }
+        : { text: `We sent another confirmation email to ${email}. It can take a few minutes; check your spam folder too.`, resend: true },
+    );
+  }
 
   function switchMode(m: Mode) {
     setMode(m);
@@ -105,13 +117,15 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
       else onDone?.();
       return;
     }
+    if (mode === "signup" && redirectTo) localStorage.setItem("tm-after-confirm", redirectTo);
     const { data, error } =
       mode === "signin"
         ? await supabase.auth.signInWithPassword({ email, password })
         : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? appHref("/") } });
     setBusy(false);
-    if (error) setMsg({ error: true, text: error.message });
-    else if (mode === "signup" && !data.session) setMsg({ text: "Check your email to confirm your account." });
+    if (error) setMsg({ error: true, text: error.message, resend: /not confirmed/i.test(error.message) });
+    else if (mode === "signup" && !data.session)
+      setMsg({ text: `Check your email (${email}) for a link to confirm your account. It can take a few minutes; check your spam folder too.`, resend: true });
   }
 
   const passwordField = (value: string, onChange: (v: string) => void, placeholder: string, autoComplete: string) => (
@@ -193,6 +207,11 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
           {busy ? "Please wait…" : copy[mode].submit}
         </button>
         {msg && <p className={`text-sm ${msg.error ? "text-red-600" : "text-tm-green"}`}>{msg.text}</p>}
+        {msg?.resend && email && (
+          <button type="button" className="text-sm font-semibold text-tm-blue hover:underline disabled:opacity-50" disabled={busy} onClick={resendConfirmation}>
+            Resend confirmation email
+          </button>
+        )}
       </form>
       <p className="mt-6 text-sm text-zinc-500">
         {mode === "reset" ? (

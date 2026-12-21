@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import type { Session } from "@supabase/supabase-js";
+import type { EmailOtpType, Session } from "@supabase/supabase-js";
 import { supabase, openedFromRecoveryLink } from "@/lib/supabase";
 import Auth, { DesktopSignIn } from "@/components/Auth";
 import { LoadingScreen } from "@/components/ui";
@@ -37,6 +37,28 @@ function Home() {
   // Opened from a reset email: ask for a new password before entering the app
   const [recovering, setRecovering] = useState(openedFromRecoveryLink);
   const [accessResult, setAccessResult] = useState<{ accessToken: string; error: string | null } | null>(null);
+
+  // Confirmation and reset emails (supabase/templates) link straight here with ?token_hash=…&type=…, so the email
+  // carries only the app's own domain; the app verifies the token itself instead of bouncing through supabase.co
+  const [verifying, setVerifying] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("token_hash"));
+  useEffect(() => {
+    if (!verifying) return;
+    const url = new URL(window.location.href);
+    const tokenHash = url.searchParams.get("token_hash")!;
+    const type = (url.searchParams.get("type") || "email") as EmailOtpType;
+    url.searchParams.delete("token_hash");
+    url.searchParams.delete("type");
+    supabase.auth.verifyOtp({ token_hash: tokenHash, type }).then(({ error }) => {
+      if (error) url.hash = `error_description=${encodeURIComponent(error.message)}`;
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      if (!error && type === "recovery") setRecovering(true);
+      // Sign-up from the desktop app's browser page (app/desktop-auth) goes back there once confirmed
+      const back = localStorage.getItem("tm-after-confirm");
+      localStorage.removeItem("tm-after-confirm");
+      if (!error && back && new URL(back, window.location.href).origin === window.location.origin) return window.location.replace(back);
+      setVerifying(false);
+    });
+  }, [verifying]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -109,7 +131,7 @@ function Home() {
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [signedIn]);
 
-  if (session === undefined || toSite || !accessChecked) return <LoadingScreen />;
+  if (verifying || session === undefined || toSite || !accessChecked) return <LoadingScreen />;
   if (session && accessError) {
     return (
       <div className="flex min-h-full flex-col items-center justify-center bg-white px-4 text-center">

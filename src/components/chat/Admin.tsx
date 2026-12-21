@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase, displayName, type Profile } from "@/lib/supabase";
 import { Avatar, Skeleton, btn, btnGhost, input } from "../ui";
+import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import AdminPlatform from "./AdminPlatform";
@@ -58,7 +59,7 @@ export default function AdminView() {
 
   const runRetention = async () => {
     const { data, error } = await supabase.rpc("apply_retention");
-    setNotice(error ? error.message : `${data} messages deleted`);
+    setNotice(error ? error.message : `${plural(Number(data) || 0, "message")} deleted`);
   };
 
   return (

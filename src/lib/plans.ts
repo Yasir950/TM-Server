@@ -4,14 +4,20 @@ import { appHref } from "./domains";
 // What the public pricing page shows. The limits the app enforces live in public.plans
 // (supabase/migrations/*_plans.sql); keep these numbers the same as that table.
 
-// Pro is billed per user (member) per month
+// Pro is billed per user (member): monthly, or yearly at two months free
 export const PRO_PRICE = 1;
+export const PRO_PRICE_YEARLY = 10;
+export const YEARLY_SAVING = Math.round((1 - PRO_PRICE_YEARLY / (PRO_PRICE * 12)) * 100);
+
+export type Billing = "monthly" | "yearly";
 
 export type Tier = {
   id: "free" | "pro" | "enterprise";
   name: string;
   price: string;
   per: string;
+  // Shown instead of price/per when yearly billing is picked; tiers without it look the same either way
+  yearly?: { price: string; per: string; note: string };
   blurb: string;
   cta: string;
   href: string;
@@ -42,6 +48,7 @@ export const tiers: Tier[] = [
     name: "Pro",
     price: `$${PRO_PRICE}`,
     per: "per user / month",
+    yearly: { price: `$${PRO_PRICE_YEARLY}`, per: "per user / year", note: `Billed yearly. Save ${YEARLY_SAVING}% versus monthly.` },
     blurb: "For growing teams that need unlimited history, bigger calls and admin controls.",
     cta: "Start on Pro",
     href: appHref("/?signup"),
@@ -52,7 +59,8 @@ export const tiers: Tier[] = [
       "25 GB file storage, 250 MB per file",
       "Group calls with up to 10 people",
       "Unlimited webhooks and workflows",
-      "Activity tracker with screenshots from the desktop app",
+      "Employee tracker: screenshots, active and idle time",
+      "Daily activity reports by email",
       "AI summaries, guests, DLP, Events API, audit log and retention",
     ],
   },
@@ -66,7 +74,7 @@ export const tiers: Tier[] = [
     href: "/contact?topic=enterprise",
     highlights: [
       "Unlimited members and storage",
-      "Everything in Pro",
+      "Everything in Pro, including the employee tracker",
       "Custom limits and contract",
       "SCIM user provisioning",
       "Dedicated onboarding and support",
@@ -121,6 +129,17 @@ export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
     ],
   ],
   [
+    "Employee tracking",
+    [
+      ["Employee tracker in the desktop app", false, true, true],
+      ["Screenshots every 5 to 60 minutes", false, true, true],
+      ["Active and idle time per member", false, true, true],
+      ["Choose which members are tracked", false, true, true],
+      ["Daily activity report by email", false, true, true],
+      ["Screenshot retention", false, "Up to 1 year", "Up to 1 year"],
+    ],
+  ],
+  [
     "Admin and security",
     [
       ["Roles and private channels", true, true, true],
@@ -135,6 +154,14 @@ export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
 
 export const faqs: [string, string][] = [
   ["Is the Pro price per user?", `Yes. Pro is $${PRO_PRICE} per user a month, for up to 250 members, so you only pay for the people on your team.`],
+  [
+    "Is there a yearly plan?",
+    `Yes. Pay yearly and Pro is $${PRO_PRICE_YEARLY} per user a year instead of $${PRO_PRICE * 12}, a ${YEARLY_SAVING}% saving. Mention yearly billing in the note when you request Pro.`,
+  ],
+  [
+    "How does the employee tracker work?",
+    "On Pro, owners and admins turn it on in Admin and pick which members are tracked. The desktop app takes a screenshot every few minutes while they work and records active and idle time. Tracked members always see a notice, and screenshots are deleted after the retention period you choose.",
+  ],
   [
     "What happens to messages older than 90 days on Free?",
     `They are hidden, not deleted, and come back as soon as you upgrade. After a year on Free they are removed to keep ${APP_NAME} fast for everyone.`,

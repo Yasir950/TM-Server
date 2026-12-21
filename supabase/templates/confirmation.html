@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- Paste into Supabase Dashboard > Authentication > Emails. Links go straight to the app (Site URL must be
+     https://app.workchime.app); src/app/app/page.tsx verifies token_hash itself, so no supabase.co link is in the email. -->
 <html lang="en">
   <head>
     <meta charset="utf-8">
@@ -13,8 +15,8 @@
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;">
             <tr>
               <td align="center" style="padding:0 0 24px;">
-                <a href="{{ .SiteURL }}" style="text-decoration:none;">
-                  <img src="{{ .SiteURL }}/logo.png" width="180" alt="Workchime" style="display:block;width:180px;max-width:100%;height:auto;border:0;">
+                <a href="https://www.workchime.app" style="text-decoration:none;">
+                  <img src="https://www.workchime.app/logo.png" width="180" alt="Workchime" style="display:block;width:180px;max-width:100%;height:auto;border:0;">
                 </a>
               </td>
             </tr>
@@ -26,12 +28,12 @@
                 <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                   <tr>
                     <td align="center" style="border-radius:8px;background:#1468a8;">
-                      <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 22px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Confirm email address</a>
+                      <a href="{{ .SiteURL }}/?token_hash={{ .TokenHash }}&amp;type=email" style="display:inline-block;padding:14px 22px;color:#ffffff;font-size:15px;font-weight:700;text-decoration:none;">Confirm email address</a>
                     </td>
                   </tr>
                 </table>
                 <p style="margin:26px 0 8px;color:#64778a;font-size:13px;line-height:1.6;">If the button doesn’t work, copy and paste this link into your browser:</p>
-                <p style="margin:0;overflow-wrap:anywhere;font-size:13px;line-height:1.6;"><a href="{{ .ConfirmationURL }}" style="color:#1468a8;">{{ .ConfirmationURL }}</a></p>
+                <p style="margin:0;overflow-wrap:anywhere;font-size:13px;line-height:1.6;"><a href="{{ .SiteURL }}/?token_hash={{ .TokenHash }}&amp;type=email" style="color:#1468a8;">{{ .SiteURL }}/?token_hash={{ .TokenHash }}&amp;type=email</a></p>
                 <p style="margin:24px 0 0;padding-top:20px;border-top:1px solid #edf1f5;color:#748396;font-size:13px;line-height:1.6;">If you didn’t create a Workchime account, you can safely ignore this email.</p>
               </td>
             </tr>

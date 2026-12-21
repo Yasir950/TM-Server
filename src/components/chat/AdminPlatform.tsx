@@ -5,7 +5,7 @@ import { supabase, displayName, type Workflow } from "@/lib/supabase";
 import { timeOf, dayLabel } from "@/lib/format";
 import { btn, btnGhost, input } from "../ui";
 import { useChat } from "./store";
-import { Locked } from "./Plan";
+import { Locked, usageChanged } from "./Plan";
 
 type DlpRule = { id: string; name: string; pattern: string; action: "block" | "redact"; enabled: boolean };
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
@@ -61,6 +61,7 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
     notify(error ? error.message : `Workflow “${f.name}” created`);
     if (!error) setF({ ...f, name: "", keyword: "", reply: "" });
     load();
+    usageChanged();
   };
   const toggle = async (w: Workflow) => {
     await supabase.from("workflows").update({ enabled: !w.enabled }).eq("id", w.id);
@@ -69,6 +70,7 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
   const del = async (w: Workflow) => {
     await supabase.from("workflows").delete().eq("id", w.id);
     load();
+    usageChanged();
   };
 
   return (

@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, type Message, type Reaction } from "@/lib/supabase";
-import { dayLabel, plainText } from "@/lib/format";
+import { dayLabel, plainText, plural } from "@/lib/format";
 import { useChat } from "./store";
 import { useMessages, toggleReaction } from "./useMessages";
 import MessageItem from "./MessageItem";
@@ -154,7 +154,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         <button
           onClick={() => showChannelDetails(channelId)}
           className="flex shrink-0 items-center gap-1.5 rounded-xl border border-tm-line px-1.5 py-1 text-sm font-medium text-zinc-600 transition hover:bg-tm-surface md:px-2"
-          title={`View all ${people.length} members`}
+          title={`View all ${plural(people.length, "member")}`}
         >
           {people.length > 0 ? (
             <span className="flex -space-x-1.5">
@@ -337,7 +337,8 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
         const newDay = !prev || dayLabel(prev.created_at) !== dayLabel(m.created_at);
         const showNew = i === newIdx;
         const grouped =
-          !newDay && !showNew && prev && prev.user_id === m.user_id && !prev.deleted_at &&
+          // A thread's first reply never folds into the parent above it: it keeps its own name and time
+          !newDay && !showNew && prev && prev.user_id === m.user_id && !prev.deleted_at && (prev.parent_id ?? null) === (m.parent_id ?? null) &&
           new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < 5 * 60_000;
         return (
           <Fragment key={m.id}>

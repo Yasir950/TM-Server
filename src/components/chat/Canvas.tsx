@@ -8,7 +8,13 @@ import { mentionUsers } from "../ui";
 import { useChat } from "./store";
 
 type Row = { channel_id: string; body: string; updated_by: string | null; updated_at: string };
-const TASK = /^(\s*)- \[( |x)\] (.*)$/i;
+// "- [ ] task" or "* [x] task"; headings "# " to "### "; "- " / "* " bullets; "1. " numbered items
+const TASK = /^(\s*)[-*] \[( |x)\] ?(.*)$/i;
+const HEADING = /^\s*(#{1,3})\s+(.*)$/;
+const BULLET = /^(\s*)[-*•] (.*)$/;
+const NUMBERED = /^(\s*)(\d+)[.)] (.*)$/;
+// Text pasted from Windows or other apps can carry \r\n or bare \r line breaks, which hid every heading and checkbox
+const linesOf = (body: string) => body.replace(/\r\n?/g, "\n").split("\n");
 
 // A shared markdown doc per channel. Lines like "- [ ] task" render as a checklist anyone can tick.
 export default function Canvas({ channelId, onClose }: { channelId: string; onClose: () => void }) {
@@ -52,14 +58,14 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
 
   const toggle = (i: number) => {
     if (!row) return;
-    const lines = row.body.split("\n");
+    const lines = linesOf(row.body);
     lines[i] = lines[i].replace(TASK, (_, ind, x, t) => `${ind}- [${x.trim() ? " " : "x"}] ${t}`);
     save(lines.join("\n"));
   };
 
   const users = mentionUsers(profiles);
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
-  const lines = row?.body.split("\n") ?? [];
+  const lines = row ? linesOf(row.body) : [];
   const tasks = lines.filter((l) => TASK.test(l));
   const done = tasks.filter((l) => /\[x\]/i.test(l)).length;
 
@@ -102,8 +108,18 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
                   <span className={t[2].trim() ? "text-zinc-400 line-through" : ""} dangerouslySetInnerHTML={{ __html: renderBody(t[3], users, chans) }} />
                 </label>
               );
-            const h = /^(#{1,3}) (.*)$/.exec(l);
-            if (h) return <div key={i} className={`font-bold ${["text-xl", "text-lg", "text-base"][h[1].length - 1]}`} dangerouslySetInnerHTML={{ __html: renderBody(h[2], users, chans) }} />;
+            const h = HEADING.exec(l);
+            if (h) return <div key={i} className={`mt-2 font-bold ${["text-xl", "text-lg", "text-base"][h[1].length - 1]}`} dangerouslySetInnerHTML={{ __html: renderBody(h[2], users, chans) }} />;
+            const b = BULLET.exec(l) ?? NUMBERED.exec(l);
+            if (b) {
+              const n = b.length === 4 ? `${b[2]}.` : "•";
+              return (
+                <div key={i} className="flex gap-2" style={{ paddingLeft: b[1].length * 8 }}>
+                  <span className="shrink-0 text-zinc-400">{n}</span>
+                  <span dangerouslySetInnerHTML={{ __html: renderBody(b[b.length - 1], users, chans) }} />
+                </div>
+              );
+            }
             return l.trim() ? <div key={i} dangerouslySetInnerHTML={{ __html: renderBody(l, users, chans) }} /> : <div key={i} className="h-2" />;
           })}
         </div>

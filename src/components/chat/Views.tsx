@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase, displayName, activeStatus, type Message, type Reminder } from "@/lib/supabase";
-import { dayLabel, timeOf } from "@/lib/format";
+import { dayLabel, plural, timeOf } from "@/lib/format";
 import { Avatar, CardSkeleton, EmojiPopover, Modal, btn, btnGhost, input } from "../ui";
 import { useChat } from "./store";
 import { useSavedIds } from "./useMessages";
@@ -166,7 +166,7 @@ export function SearchView() {
   }, [query, profiles, channels]);
 
   return (
-    <ViewShell icon="search" title={`Results for “${query}”`} subtitle={results ? `${results.length}${results.length === 50 ? "+" : ""} messages` : undefined}>
+    <ViewShell icon="search" title={`Results for “${query}”`} subtitle={results ? (results.length === 50 ? "50+ messages" : plural(results.length, "message")) : undefined}>
       <div className="flex flex-wrap gap-1.5 pb-2">
         {["has:link", "has:file", "has:pin", "is:thread"].map((f) => (
           <button

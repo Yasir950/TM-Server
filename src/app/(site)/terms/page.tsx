@@ -1,0 +1,104 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { APP_NAME } from "@/lib/brand";
+import { Eyebrow } from "@/components/site/Site";
+
+export const metadata: Metadata = {
+  title: "Terms of service",
+  description: `The terms that apply when you or your company use ${APP_NAME}.`,
+};
+
+// Baseline terms written to match how the product works today (manual plan changes, no card billing).
+// Have them reviewed before relying on them, and update UPDATED whenever the text changes.
+const UPDATED = "December 21, 2026";
+
+function H2({ children }: { children: React.ReactNode }) {
+  return <h2 className="mt-12 text-2xl font-bold tracking-tight text-zinc-900">{children}</h2>;
+}
+const P = ({ children }: { children: React.ReactNode }) => <p className="mt-4 leading-7 text-zinc-600">{children}</p>;
+const UL = ({ children }: { children: React.ReactNode }) => <ul className="mt-4 list-disc space-y-2 pl-6 leading-7 text-zinc-600">{children}</ul>;
+const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
+  <Link href={href} className="font-medium text-tm-blue underline-offset-2 hover:underline">
+    {children}
+  </Link>
+);
+
+export default function Terms() {
+  return (
+    <section className="bg-gradient-to-b from-tm-blue-light/60 to-white to-[22rem]">
+      <article className="mx-auto max-w-3xl px-4 py-20 sm:px-6 sm:py-24">
+        <Eyebrow>Legal</Eyebrow>
+        <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Terms of service</h1>
+        <p className="mt-4 text-sm text-zinc-500">Last updated: {UPDATED}</p>
+
+        <P>
+          These terms apply when you use the {APP_NAME} website, web app, desktop apps and mobile apps (together, the &ldquo;Service&rdquo;).
+          By creating an account or using the Service you agree to them. If you use {APP_NAME} on behalf of a company, you agree to them for
+          that company too.
+        </P>
+
+        <H2>Accounts</H2>
+        <UL>
+          <li>You need a valid email address to create an account, and you are responsible for keeping your password safe.</li>
+          <li>Give accurate information, and don&apos;t create accounts for other people without their permission.</li>
+          <li>You must be old enough to agree to these terms where you live, and in any case at least 16.</li>
+        </UL>
+
+        <H2>Company workspaces</H2>
+        <P>
+          A company workspace belongs to the company that created it. Its owners and admins decide who can join, what roles people have, how
+          long messages are kept and which features are turned on, including activity tracking where the plan allows it. The company is
+          responsible for its members&apos; use of the workspace and for having a lawful basis for any monitoring it turns on.
+        </P>
+
+        <H2>Your content</H2>
+        <P>
+          You and your company keep ownership of the messages, files, tasks, canvases and other content you put into {APP_NAME}. You give us
+          permission to store, process and display that content only as needed to run the Service for you. How we handle personal information
+          is described in our <A href="/privacy">privacy policy</A>.
+        </P>
+
+        <H2>Acceptable use</H2>
+        <P>Don&apos;t use the Service to:</P>
+        <UL>
+          <li>break the law, or infringe anyone&apos;s rights, including intellectual property and privacy rights;</li>
+          <li>send spam, malware or unsolicited bulk messages, including through invitations, webhooks or workflows;</li>
+          <li>harass, threaten or abuse other people;</li>
+          <li>try to get into accounts, workspaces or systems you aren&apos;t allowed to access, or disrupt the Service for others.</li>
+        </UL>
+        <P>We may suspend accounts or workspaces that break these rules, and will tell you why when we can.</P>
+
+        <H2>Plans and payment</H2>
+        <P>
+          The Free plan costs nothing. Paid plans are listed on the <A href="/pricing">pricing page</A>. An owner or admin requests a plan change
+          from inside the app, and we confirm the price and switch the company over by hand; nothing is charged automatically. If we change a
+          price, we will tell affected companies before it applies to them.
+        </P>
+
+        <H2>Availability and changes</H2>
+        <P>
+          We work to keep {APP_NAME} available and secure, but the Service is provided &ldquo;as is&rdquo;, without guarantees of uninterrupted
+          availability. We may add, change or remove features. If we make a significant change to these terms we will update the date above
+          and, where the change matters to you, tell you in the app or by email.
+        </P>
+
+        <H2>Ending your use</H2>
+        <P>
+          You can stop using the Service at any time and <A href="/delete-account">delete your account</A>. Company owners can delete their
+          workspace from its settings, which removes its channels, messages and files.
+        </P>
+
+        <H2>Liability</H2>
+        <P>
+          To the extent the law allows, {APP_NAME} is not liable for indirect or consequential losses, or for loss of data or profits, arising
+          from your use of the Service. Nothing in these terms limits liability that cannot be limited by law.
+        </P>
+
+        <H2>Contact</H2>
+        <P>
+          Questions about these terms? <A href="/contact">Contact us</A>.
+        </P>
+      </article>
+    </section>
+  );
+}

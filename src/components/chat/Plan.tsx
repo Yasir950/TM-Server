@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase, fmtBytes, type Plan } from "@/lib/supabase";
-import { PRO_PRICE } from "@/lib/plans";
+import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { btn, btnGhost, input } from "../ui";
 import { Icon } from "../icons";
 import { useChat } from "./store";
@@ -48,6 +48,10 @@ export function Locked({ title, children }: { title: string; children: React.Rea
   );
 }
 
+// Anything that adds or removes something the plan counts (workflows, webhooks, members) calls this so the
+// usage meters on the open Admin page update instead of showing the count from when the page opened
+export const usageChanged = () => window.dispatchEvent(new Event("tm-usage-changed"));
+
 // Admin > Plan: the company's plan, how much of it is used, and a way to ask for an upgrade
 export default function PlanCard({ notify }: { notify: (s: string) => void }) {
   const { company, plan, reload } = useChat();
@@ -57,7 +61,10 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    supabase.rpc("company_usage").then(({ data }) => setUsage(data as Usage));
+    const load = () => supabase.rpc("company_usage").then(({ data }) => setUsage(data as Usage));
+    load();
+    window.addEventListener("tm-usage-changed", load);
+    return () => window.removeEventListener("tm-usage-changed", load);
   }, []);
 
   if (!company || !plan) return null;
@@ -111,7 +118,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
         <div className="tm-fade mt-4 rounded-xl bg-tm-surface p-4">
           <p className="text-sm text-zinc-600">
             {next === "pro"
-              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, AI summaries and every admin tool. We'll email you to confirm and switch your company over.`
+              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, the employee tracker, AI summaries and every admin tool. Prefer yearly billing? It's $${PRO_PRICE_YEARLY} per user a year: say so in the note. We'll email you to confirm and switch your company over.`
               : "Tell us what you need and we'll reach out about custom limits and pricing."}
           </p>
           <textarea className={`${input} mt-3 min-h-20`} placeholder="Anything we should know? (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />

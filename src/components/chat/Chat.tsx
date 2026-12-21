@@ -341,9 +341,11 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) =>
   const { me, company, plan, channels, memberships, unread, threadUnread, view, setView, notifications } = useChat();
   // Views opened from the rail; while one shows, the tab buttons aren't highlighted
   const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin" || view === "tracking";
+  // Home always closes whatever view fills the main pane (Members, Projects, Search, …) and goes back to the
+  // conversation; before, it only did that for the views opened from the rail, so from anywhere else it looked dead
   const tabTo = (t: Tab) => {
     onTab(t);
-    if (railView) setView(null);
+    if (railView || (t === "home" && view)) setView(null);
   };
   let dmUnread = 0;
   let homeUnread = false;
@@ -572,7 +574,15 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
   const newThreads = Object.values(threadUnread).filter((t) => !memberships[t.channelId]?.muted);
   const threadMentions = newThreads.reduce((n, t) => n + t.mentions, 0);
   const [modal, setModal] = useState<"create" | "browse" | "dm" | null>(null);
-  const [notifPerm, setNotifPerm] = useState<string>(() => ("Notification" in window ? Notification.permission : "denied"));
+  // The banner shows while the browser hasn't been asked yet. Dismissing it (or the browser's own prompt, which
+  // leaves the permission at "default") is remembered on this device, so it doesn't come back after every sign-in.
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    !("Notification" in window) ? "denied" : Notification.permission === "default" && localStorage.getItem("tm-notif-dismissed") ? "dismissed" : Notification.permission,
+  );
+  const dismissNotif = () => {
+    localStorage.setItem("tm-notif-dismissed", "1");
+    setNotifPerm("dismissed");
+  };
 
   const list = Object.values(channels).filter((c) => memberships[c.id] && !c.archived);
   const starred = list.filter((c) => memberships[c.id].starred);
@@ -634,18 +644,24 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
             {superAdmin && <NavButton active={view === "platform"} onClick={() => setView("platform")} icon="shield" label="Super admin" />}
           </div>
           {notifPerm === "default" && (
-            <button
-              onClick={() =>
-                Notification.requestPermission().then((p) => {
-                  setNotifPerm(p);
-                  enablePush();
-                })
-              }
-              className="mt-3 flex w-full items-center gap-2 rounded-xl border border-tm-line bg-white px-3 py-2 text-left text-xs text-zinc-600 transition hover:bg-tm-surface"
-            >
-              <Icon name="bell" size={14} />
-              Enable notifications for DMs, mentions and calls, even when {APP_NAME} is closed
-            </button>
+            <div className="mt-3 flex items-start gap-1 rounded-xl border border-tm-line bg-white text-xs text-zinc-600">
+              <button
+                onClick={() =>
+                  Notification.requestPermission().then((p) => {
+                    if (p === "default") return dismissNotif();
+                    setNotifPerm(p);
+                    enablePush();
+                  })
+                }
+                className="flex flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left transition hover:bg-tm-surface"
+              >
+                <Icon name="bell" size={14} />
+                Enable notifications for DMs, mentions and calls, even when {APP_NAME} is closed
+              </button>
+              <button onClick={dismissNotif} title="Not now" aria-label="Dismiss" className="m-1 rounded-lg p-1 text-zinc-400 transition hover:bg-tm-surface hover:text-zinc-700">
+                <Icon name="x" size={12} />
+              </button>
+            </div>
           )}
           {starred.length > 0 && <Section title="Starred">{starred.map(renderItem)}</Section>}
           <SidebarProjects renderSection={(children, onAdd) => <Section title="Projects" onAdd={onAdd}>{children}</Section>} />

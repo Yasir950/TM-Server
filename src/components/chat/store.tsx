@@ -7,7 +7,7 @@ import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
-import { LoadingScreen } from "../ui";
+import { LoadingScreen, showAlert } from "../ui";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows (started, replied to, or mentioned in)
@@ -301,7 +301,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     async (id: string) => {
       const { error } = await supabase.rpc("switch_company", { p_company: id });
       if (error) {
-        alert(error.message);
+        showAlert(error.message);
         return false;
       }
       setActiveId(null);
@@ -491,6 +491,27 @@ export function ChatProvider({ session, children }: { session: Session; children
 
     const db = supabase
       .channel("global")
+      // An edited or deleted message that is a sidebar preview: show the new text, or fall back to the message before it
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, ({ new: m }) => {
+        const msg = m as Message;
+        setPreviews((p) => {
+          const cur = p[msg.channel_id];
+          if (!cur || cur.created_at !== msg.created_at || cur.user_id !== msg.user_id) return p;
+          if (msg.deleted_at) {
+            supabase.rpc("channel_previews").then(({ data }) => {
+              const row = (data as (Preview & { channel_id: string })[] | null)?.find((r) => r.channel_id === msg.channel_id);
+              setPreviews((q) => {
+                const next = { ...q };
+                if (row) next[msg.channel_id] = { body: row.body, user_id: row.user_id, created_at: row.created_at };
+                else delete next[msg.channel_id];
+                return next;
+              });
+            });
+            return p;
+          }
+          return cur.body === msg.body ? p : { ...p, [msg.channel_id]: { ...cur, body: msg.body } };
+        });
+      })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, ({ new: m }) => {
         const msg = m as Message;
         const { activeId, memberships, channels, profiles } = live.current;
@@ -864,7 +885,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       // Calls are capped by the plan (Free: 1:1); joining a full call is refused here
       const cap = plan?.max_call_participants;
       if (channelId && channelId !== huddle && cap && !(huddles[channelId] ?? []).includes(uid) && (huddles[channelId]?.length ?? 0) >= cap) {
-        window.alert(`This call is full. The ${plan?.name} plan allows up to ${cap} people in a call${plan?.id === "free" ? "; upgrade to Pro for group calls" : ""}.`);
+        showAlert(`This call is full. The ${plan?.name} plan allows up to ${cap} people in a call${plan?.id === "free" ? "; upgrade to Pro for group calls" : ""}.`);
         return;
       }
       const ringingNow = Object.keys(rung);

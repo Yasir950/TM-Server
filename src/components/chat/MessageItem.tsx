@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
 import { renderBody, timeOf, fileSize, toMrkdwn, callLength } from "@/lib/format";
 import BlockKit from "./BlockKit";
-import { Avatar, EmojiPopover, Mark, StatusBadge, mentionUsers, useSignedUrl } from "../ui";
+import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { InCallIcon } from "./InCall";
@@ -63,15 +63,16 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   async function remove() {
     setMenu(false);
-    if (confirm("Delete this message? This can't be undone."))
-      await supabase.from("messages").update({ deleted_at: new Date().toISOString(), body: "", attachments: [] }).eq("id", msg.id);
+    if (!(await askConfirm("Delete this message? This can't be undone.", { title: "Delete message", confirmLabel: "Delete", danger: true }))) return;
+    const { error } = await supabase.from("messages").update({ deleted_at: new Date().toISOString(), body: "", attachments: [] }).eq("id", msg.id);
+    if (error) showAlert(`Couldn't delete this message: ${error.message}`);
   }
 
   // The query builder is lazy: it only sends the request once awaited
   async function togglePin() {
     setMenu(false);
     const { error } = await supabase.rpc("toggle_pin", { p_id: msg.id });
-    if (error) alert(`Couldn't ${msg.pinned_at ? "unpin" : "pin"} this message: ${error.message}`);
+    if (error) showAlert(`Couldn't ${msg.pinned_at ? "unpin" : "pin"} this message: ${error.message}`);
   }
 
   function copyLink() {

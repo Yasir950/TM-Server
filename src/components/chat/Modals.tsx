@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { supabase, displayName, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
 import { timeOf, fileSize } from "@/lib/format";
-import { Avatar, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
+import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
+import { usageChanged } from "./Plan";
 import { ChannelIcon, Icon, type IconName } from "../icons";
 import { domainHref } from "@/lib/domains";
 
@@ -213,7 +214,7 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
     onClose();
   }
   async function archive() {
-    if (!confirm(`Archive #${channel.name}? Its history stays readable but nobody can post.`)) return;
+    if (!channel.archived && !(await askConfirm(`Archive #${channel.name}? Its history stays readable but nobody can post.`, { confirmLabel: "Archive" }))) return;
     await supabase.from("channels").update({ archived: !channel.archived }).eq("id", channel.id);
     onClose();
   }
@@ -447,10 +448,12 @@ function Webhooks({ channelId }: { channelId: string }) {
     const { data } = await supabase.from("channel_webhooks").insert({ channel_id: channelId, name: name.trim() }).select().single();
     if (data) setHooks([...hooks, data as Webhook]);
     setName("");
+    usageChanged();
   }
   async function remove(id: string) {
-    if (!confirm("Delete this webhook? Anything using its URL will stop posting.")) return;
+    if (!(await askConfirm("Delete this webhook? Anything using its URL will stop posting.", { confirmLabel: "Delete", danger: true }))) return;
     await supabase.from("channel_webhooks").delete().eq("id", id);
+    usageChanged();
     setHooks(hooks.filter((h) => h.id !== id));
   }
   function copy(h: Webhook) {

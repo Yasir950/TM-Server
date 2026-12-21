@@ -14,7 +14,7 @@ import {
   type TaskType,
 } from "@/lib/supabase";
 import { dayLabel, timeOf } from "@/lib/format";
-import { Avatar, askText, CardSkeleton, Modal, Tabs, btn, btnGhost, input } from "../ui";
+import { Avatar, askConfirm, askText, CardSkeleton, showAlert, Modal, Tabs, btn, btnGhost, input } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
@@ -417,7 +417,7 @@ function ProjectBoard({ projectId }: { projectId: string }) {
   const update = async (id: string, patch: Partial<Task>) => {
     setTasks((ts) => ts?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? ts);
     const { error } = await supabase.from("tasks").update(patch).eq("id", id);
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
   };
   const add = (t: Task) => setTasks((ts) => (ts?.some((x) => x.id === t.id) ? ts : [...(ts ?? []), t]));
 
@@ -684,7 +684,7 @@ function QuickAdd({ project, status, after, onAdded }: { project: Project; statu
     const position = Math.max(Date.now() / 1000, ...after.map((t) => t.position + 1));
     const { data, error } = await supabase.from("tasks").insert({ project_id: project.id, title: title.trim(), status, position }).select().single();
     setBusy(false);
-    if (error) return alert(error.message);
+    if (error) return showAlert(error.message);
     onAdded(data as Task);
     setTitle("");
   }
@@ -1051,12 +1051,12 @@ export function TaskDialog() {
   const save = async (patch: Partial<Task>) => {
     setTask((t) => (t ? { ...t, ...patch } : t));
     const { error } = await supabase.from("tasks").update(patch).eq("id", task.id);
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
   };
   const remove = async () => {
-    if (!confirm(`Delete ${key}? Its comments and history are deleted too.`)) return;
+    if (!(await askConfirm(`Delete ${key}? Its comments and history are deleted too.`, { title: "Delete task", confirmLabel: "Delete", danger: true }))) return;
     const { error } = await supabase.from("tasks").delete().eq("id", task.id);
-    if (error) alert(error.message);
+    if (error) showAlert(`Couldn't delete ${key}: ${error.message}`);
     else close();
   };
   const copyLink = () => {
@@ -1343,19 +1343,19 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
     setBusy(true);
     const { error } = await supabase.from("task_comments").insert({ task_id: taskId, body: body.trim() });
     setBusy(false);
-    if (error) return alert(error.message);
+    if (error) return showAlert(error.message);
     setBody("");
   }
   const saveEdit = async () => {
     if (!editing?.body.trim()) return;
     const { error } = await supabase.from("task_comments").update({ body: editing.body.trim() }).eq("id", editing.id);
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
     setEditing(null);
   };
   const remove = async (id: string) => {
-    if (!confirm("Delete this comment?")) return;
+    if (!(await askConfirm("Delete this comment?", { title: "Delete comment", confirmLabel: "Delete", danger: true }))) return;
     const { error } = await supabase.from("task_comments").delete().eq("id", id);
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
   };
 
   return (
@@ -1500,7 +1500,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
     run(() => supabase.from("project_members").update({ role }).match({ project_id: project.id, user_id }));
   const removePerson = async (user_id: string) => {
     const self = user_id === me.id;
-    if (!confirm(self ? `Leave ${project.name}?` : `Remove ${displayName(profiles[user_id])} from ${project.name}? Their open tasks here become unassigned.`)) return;
+    if (!(await askConfirm(self ? `Leave ${project.name}?` : `Remove ${displayName(profiles[user_id])} from ${project.name}? Their open tasks here become unassigned.`))) return;
     if ((await run(() => supabase.rpc("remove_project_member", { p_project: project.id, p_user: user_id }))) && self && !isAdmin(me)) {
       onClose();
       openProject(null);
@@ -1647,7 +1647,7 @@ export function MyTasksView() {
   const update = async (id: string, patch: Partial<Task>) => {
     setTasks((ts) => ts?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? ts);
     const { error } = await supabase.from("tasks").update(patch).eq("id", id);
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
   };
 
   return (

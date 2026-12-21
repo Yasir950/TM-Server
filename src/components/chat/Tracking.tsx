@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, isAdmin, type Profile } from "@/lib/supabase";
-import { Avatar, Modal, Skeleton, btn, btnGhost, input } from "../ui";
+import { Avatar, Modal, askConfirm, showAlert, Skeleton, btn, btnGhost, input } from "../ui";
+import { plural } from "@/lib/format";
 import { Icon } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
@@ -211,7 +212,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     if (!cid || !untracked.length) return;
     const { data: u } = await supabase.auth.getUser();
     const { error } = await supabase.from("tracked_members").insert(untracked.map((p) => ({ company_id: cid, user_id: p.id, added_by: u.user?.id })));
-    notify(error ? error.message : `${untracked.length} members will be tracked`);
+    notify(error ? error.message : `${plural(untracked.length, "member")} will be tracked`);
     load();
   };
 
@@ -463,7 +464,7 @@ function MemberDay({ userId, day, refresh, canDelete }: { userId: string; day: s
   const remove = async (shot: Shot) => {
     const { error: rmErr } = await supabase.storage.from("screenshots").remove(shot.paths);
     const { error } = rmErr ? { error: rmErr } : await supabase.from("screenshots").delete().eq("id", shot.id);
-    if (error) return window.alert(error.message);
+    if (error) return showAlert(error.message);
     setOpen(null);
     setShots((s) => s?.filter((x) => x.id !== shot.id) ?? null);
   };
@@ -531,7 +532,7 @@ function MemberDay({ userId, day, refresh, canDelete }: { userId: string; day: s
             </span>
             <span className="flex-1" />
             {canDelete && (
-              <button className={`${btnGhost} text-red-600`} onClick={() => window.confirm("Delete this screenshot?") && remove(current)}>
+              <button className={`${btnGhost} text-red-600`} onClick={async () => (await askConfirm("Delete this screenshot?", { confirmLabel: "Delete", danger: true })) && remove(current)}>
                 Delete
               </button>
             )}

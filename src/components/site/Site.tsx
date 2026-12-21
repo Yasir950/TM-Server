@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { APP_NAME } from "@/lib/brand";
+import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL } from "@/lib/brand";
 import { Icon, type IconName } from "@/components/icons";
 import { appHref } from "@/lib/domains";
 
@@ -128,6 +128,59 @@ const footer: [string, [string, string][]][] = [
   ],
 ];
 
+// Store badges: black buttons in the stores' own style. Without a URL (app not live in that store yet) the badge
+// is shown dimmed with "Coming soon", never as a link to a listing that doesn't exist.
+function StoreBadge({ href, store, small, logo, compact }: { href: string; store: string; small: string; logo: React.ReactNode; compact?: boolean }) {
+  const body = (
+    <>
+      {logo}
+      <span className="flex flex-col text-left leading-tight">
+        <span className="text-[10px] tracking-wide uppercase opacity-80">{href ? small : "Coming soon to"}</span>
+        <span className={compact ? "text-sm font-semibold" : "text-lg font-semibold"}>{store}</span>
+      </span>
+    </>
+  );
+  const cls = `inline-flex items-center rounded-xl bg-black text-white ${compact ? "h-11 min-w-[140px] gap-2 px-3" : "h-14 min-w-[180px] gap-3 px-4"}`;
+  return href ? (
+    <a href={href} target="_blank" rel="noopener" className={`${cls} transition hover:bg-zinc-800`} aria-label={`${small} ${store}`}>
+      {body}
+    </a>
+  ) : (
+    <span className={`${cls} cursor-default opacity-60`} aria-label={`${APP_NAME} is coming soon to ${store}`}>
+      {body}
+    </span>
+  );
+}
+
+function PlayLogo() {
+  return (
+    <svg width="26" height="28" viewBox="0 0 26 28" aria-hidden>
+      <path d="M1 1.2 14.6 14 1 26.8a2 2 0 0 1-.6-1.5V2.7A2 2 0 0 1 1 1.2Z" fill="#00d7fe" />
+      <path d="m19.2 9.6-4.6 4.4L1 1.2c.4-.4 1.1-.5 1.8-.1l16.4 8.5Z" fill="#00f076" />
+      <path d="M19.2 18.4 2.8 26.9c-.7.4-1.4.3-1.8-.1L14.6 14l4.6 4.4Z" fill="#ff3a44" />
+      <path d="m24.4 15.7-5.2 2.7-4.6-4.4 4.6-4.4 5.2 2.7c1.3.7 1.3 2.7 0 3.4Z" fill="#ffd400" />
+    </svg>
+  );
+}
+
+function AppleMark() {
+  return (
+    <svg width="24" height="28" viewBox="0 0 384 512" fill="currentColor" aria-hidden>
+      <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
+    </svg>
+  );
+}
+
+// Google Play and App Store badges, on /download and in the footer
+export function StoreBadges({ compact }: { compact?: boolean }) {
+  return (
+    <div className={`flex flex-wrap ${compact ? "gap-2" : "gap-3"}`}>
+      <StoreBadge href={PLAY_STORE_URL} small="Get it on" store="Google Play" logo={<PlayLogo />} compact={compact} />
+      <StoreBadge href={APP_STORE_URL} small="Download on the" store="App Store" logo={<AppleMark />} compact={compact} />
+    </div>
+  );
+}
+
 export function Footer() {
   return (
     <footer className="border-t border-zinc-200 bg-white">
@@ -137,6 +190,9 @@ export function Footer() {
           <p className="mt-4 max-w-xs text-sm leading-6 text-zinc-500">
             Channels, messages, meetings and shared canvases for teams that want to move faster together.
           </p>
+          <div className="mt-5">
+            <StoreBadges compact />
+          </div>
         </div>
         {footer.map(([title, links]) => (
           <div key={title}>
@@ -155,9 +211,10 @@ export function Footer() {
       </div>
       <div className="border-t border-zinc-100">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-6 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-          <span>© 2026 {APP_NAME}. All rights reserved.</span>
+          <span>© 2026 WorkChime LLC. All rights reserved.</span>
           <nav className="flex gap-5">
             <Link href="/privacy" className="transition hover:text-tm-blue">Privacy</Link>
+            <Link href="/terms" className="transition hover:text-tm-blue">Terms</Link>
             <Link href="/delete-account" className="transition hover:text-tm-blue">Delete account</Link>
             <Link href="/contact" className="transition hover:text-tm-blue">Contact</Link>
           </nav>

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { APP_NAME, DESKTOP_MAC_URL, DESKTOP_WIN_URL } from "@/lib/brand";
+import { APP_NAME, APP_STORE_URL, DESKTOP_MAC_URL, DESKTOP_WIN_URL, PLAY_STORE_URL } from "@/lib/brand";
 import { Icon } from "@/components/icons";
-import { SIGN_IN, btnPrimary, btnOutline, Eyebrow, Mark, Check, CtaBand } from "@/components/site/Site";
+import { SIGN_IN, btnPrimary, btnOutline, Eyebrow, Mark, Check, CtaBand, StoreBadges } from "@/components/site/Site";
 
 export const metadata: Metadata = {
   title: "Download",
@@ -89,8 +89,12 @@ export default function Download() {
           </div>
           <div>
             <Eyebrow>On your phone</Eyebrow>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight">Add it to your home screen</h2>
-            <ol className="mt-5 space-y-4 text-zinc-600">
+            <h2 className="mt-3 text-3xl font-bold tracking-tight">{APP_NAME} for Android and iPhone</h2>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <StoreBadges />
+            </div>
+            <p className="mt-6 text-sm font-semibold text-zinc-900">{PLAY_STORE_URL && APP_STORE_URL ? "Or add it to your home screen" : "Until then, add it to your home screen"}</p>
+            <ol className="mt-4 space-y-4 text-zinc-600">
               {[
                 `Open ${APP_NAME} in Safari (iPhone) or Chrome (Android) and sign in.`,
                 "Tap Share, then Add to Home Screen (iPhone), or open the menu and choose Install app (Android).",

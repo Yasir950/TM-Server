@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, displayName, activeStatus, inDnd, isAdmin, uploadImage, type Company, type Profile, type Role } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
-import { Avatar, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnGhost, input } from "../ui";
+import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnGhost, input, showAlert } from "../ui";
+import { plural } from "@/lib/format";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
@@ -71,7 +72,7 @@ function ImagePicker({ label, onFile }: { label: string; onFile: (f: File) => Pr
           try {
             await onFile(f);
           } catch (err) {
-            alert((err as Error).message);
+            showAlert((err as Error).message);
           }
           setBusy(false);
         }}
@@ -306,6 +307,8 @@ function Photo({ profile, className = "" }: { profile?: Profile; className?: str
 // Presence dot colour and label, matching Avatar's online/away dot
 const presence = (online: boolean, away: boolean) => (online && !away ? ["bg-tm-green", "Active"] : online ? ["bg-amber-400", "Away"] : ["bg-zinc-300", "Offline"]);
 
+type PendingInvite = { id: string; email: string; role: Role; invited_by: string | null; created_at: string; expires_at: string; emailed_at: string | null; token: string };
+
 export function MembersView() {
   const { me, members, profiles, online, away, showMember } = useChat();
   const [q, setQ] = useState("");
@@ -313,7 +316,25 @@ export function MembersView() {
   const [status, setStatus] = useState("active");
   const [dept, setDept] = useState("");
   const [inviting, setInviting] = useState(false);
+  const [pending, setPending] = useState<PendingInvite[]>([]);
+  const [pendingNote, setPendingNote] = useState("");
   const admin = isAdmin(me);
+  const canInvite = admin || me.role === "member";
+  const loadPending = useCallback(() => {
+    if (canInvite) supabase.rpc("pending_invites").then(({ data }) => setPending((data as PendingInvite[] | null) ?? []));
+  }, [canInvite]);
+  useEffect(loadPending, [loadPending]);
+  const resend = async (i: PendingInvite) => {
+    const r = await emailInvites([i.token]);
+    setPendingNote(r.sent.length ? `Invitation emailed to ${i.email}` : r.error ?? `Already emailed to ${i.email} in the last 10 minutes`);
+    loadPending();
+  };
+  const revoke = async (i: PendingInvite) => {
+    if (!(await askConfirm(`Revoke the invitation for ${i.email}? Its link stops working.`, { confirmLabel: "Revoke", danger: true }))) return;
+    const { error } = await supabase.rpc("revoke_invite", { p_id: i.id });
+    setPendingNote(error ? error.message : `Invitation for ${i.email} revoked`);
+    loadPending();
+  };
   const depts = [...new Set(Object.values(members).map((m) => m.department).filter(Boolean))].sort();
   const rows = Object.values(members)
     .filter((m) => (!role || m.role === role) && (!status || m.status === status) && (!dept || m.department === dept))
@@ -326,8 +347,8 @@ export function MembersView() {
     <ViewShell
       icon="users"
       title="Members"
-      subtitle={`${active.length} members · ${activeNow} active now`}
-      action={(admin || me.role === "member") && <button className={btn} onClick={() => setInviting(true)}>Invite people</button>}
+      subtitle={`${active.length} ${active.length === 1 ? "member" : "members"} · ${activeNow} active now`}
+      action={canInvite && <button className={btn} onClick={() => setInviting(true)}>Invite people</button>}
     >
       <div className="space-y-4">
         <div className="flex flex-wrap gap-2">
@@ -390,27 +411,67 @@ export function MembersView() {
           })}
         </ul>
         {rows.length === 0 && <p className="py-12 text-center text-sm text-zinc-400">No members match</p>}
+        {pending.length > 0 && (
+          <section className="space-y-2 border-t border-tm-line pt-4">
+            <h3 className="text-sm font-semibold text-zinc-900">Pending invitations ({pending.length})</h3>
+            {pendingNote && <p className="text-xs text-zinc-500">{pendingNote}</p>}
+            <ul className="divide-y divide-tm-line rounded-xl border border-tm-line bg-white text-sm">
+              {pending.map((i) => (
+                <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                  <span className="min-w-0 flex-1 truncate font-medium">{i.email}</span>
+                  <span className="text-xs text-zinc-500">
+                    {roleLabel[i.role]} · {i.emailed_at ? `emailed ${fmtDate(i.emailed_at)}` : "not emailed"} · expires {fmtDate(i.expires_at)}
+                  </span>
+                  <button className="text-tm-blue hover:underline" onClick={() => resend(i)}>Resend email</button>
+                  <button className="text-tm-blue hover:underline" onClick={() => navigator.clipboard.writeText(inviteUrl(i.token))}>Copy link</button>
+                  {admin && <button className="text-red-600 hover:underline" onClick={() => revoke(i)}>Revoke</button>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
-      {inviting && <InviteModal onClose={() => setInviting(false)} />}
+      {inviting && <InviteModal onClose={() => setInviting(false)} onInvited={loadPending} />}
     </ViewShell>
   );
 }
 
-function InviteModal({ onClose }: { onClose: () => void }) {
+// Emails each new email invite its join link (api/invites/email). Resolves with the addresses that were emailed.
+export async function emailInvites(tokens: string[]): Promise<{ sent: string[]; failed: string[]; error?: string }> {
+  const { data: s } = await supabase.auth.getSession();
+  const res = await fetch("/api/invites/email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+    body: JSON.stringify({ tokens }),
+  }).catch(() => null);
+  const body = (await res?.json().catch(() => null)) as { sent?: string[]; failed?: string[]; error?: string } | null;
+  return { sent: body?.sent ?? [], failed: body?.failed ?? [], error: res?.ok ? undefined : (body?.error ?? "Couldn't send the invitation emails") };
+}
+
+function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: () => void }) {
   const { me } = useChat();
   const [emails, setEmails] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [links, setLinks] = useState<{ email: string; token: string }[]>([]);
+  const [emailed, setEmailed] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const send = async () => {
     const list = [...new Set(emails.match(/[^\s,;<>"]+@[^\s,;<>"]+\.[a-z]{2,}/gi) ?? [])];
     if (!list.length) return setError("Enter at least one email address");
+    setBusy(true);
     const { data, error } = await supabase.rpc("invite_members", { p_emails: list, p_role: role });
     setError(error?.message ?? "");
     if (data) {
-      setLinks(data);
+      const created = data as { email: string; token: string }[];
+      setLinks(created);
       setEmails("");
+      const r = await emailInvites(created.map((l) => l.token));
+      setEmailed(new Set(r.sent));
+      if (r.error || r.failed.length) setError(`${r.error ?? "Some emails couldn't be sent"}. Copy the link for anyone not marked as emailed and send it yourself.`);
+      onInvited?.();
     }
+    setBusy(false);
   };
   return (
     <Modal title="Invite people" onClose={onClose}>
@@ -425,15 +486,16 @@ function InviteModal({ onClose }: { onClose: () => void }) {
             <option value="member">Member</option>
             <option value="guest">Guest</option>
           </select>
-          <button className={btn} onClick={send}>Create invites</button>
+          <button className={btn} onClick={send} disabled={busy}>{busy ? "Sending…" : "Send invites"}</button>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         {links.length > 0 && (
           <div className="space-y-1 rounded-xl bg-tm-surface p-3 text-sm">
-            <p className="text-zinc-500">Send each person their join link (valid 30 days, single use):</p>
+            <p className="text-zinc-500">Invitations (valid 30 days, single use). They also appear under Members as pending.</p>
             {links.map((l) => (
               <div key={l.token} className="flex items-center gap-2">
                 <span className="flex-1 truncate">{l.email}</span>
+                <span className={emailed.has(l.email) ? "text-xs text-green-700" : "text-xs text-zinc-500"}>{emailed.has(l.email) ? "Emailed" : "Not emailed"}</span>
                 <button className="text-tm-blue hover:underline" onClick={() => navigator.clipboard.writeText(inviteUrl(l.token))}>Copy link</button>
               </div>
             ))}
@@ -586,14 +648,14 @@ export function MemberCard() {
                 {m.status === "active" ? "Deactivate" : "Reactivate"}
               </button>
               {me.role === "owner" && m.status === "active" && (
-                <button className={btnGhost} onClick={() => confirm(`Make ${displayName(p)} the owner? You will become an admin.`) && rpc("transfer_ownership", { p_user: m.user_id })}>
+                <button className={btnGhost} onClick={async () => (await askConfirm(`Make ${displayName(p)} the owner? You will become an admin.`)) && rpc("transfer_ownership", { p_user: m.user_id })}>
                   Transfer ownership
                 </button>
               )}
               <button
                 className={`${btnGhost} text-red-600`}
                 onClick={async () => {
-                  if (!confirm(`Remove ${displayName(p)} from the company? They lose access to its channels and projects. Their messages stay.`)) return;
+                  if (!(await askConfirm(`Remove ${displayName(p)} from the company? They lose access to its channels and projects. Their messages stay.`, { confirmLabel: "Remove", danger: true }))) return;
                   const { error } = await supabase.rpc("remove_member", { p_user: m.user_id });
                   setError(error?.message ?? "");
                   if (error) return;
@@ -772,7 +834,7 @@ export function CompanyView() {
             <CompanyLogo company={company} size={64} />
             <div className="min-w-0 flex-1">
               <div className="text-lg font-semibold">{company.name}</div>
-              <div className="text-sm text-zinc-500">@{company.handle} ·{active.length} members</div>
+              <div className="text-sm text-zinc-500">@{company.handle} · {plural(active.length, "member")}</div>
             </div>
           </div>
           {company.description && <p className="text-sm">{company.description}</p>}
@@ -927,7 +989,7 @@ export function CompanyView() {
         <Card title="Danger zone">
           <div className="flex flex-wrap gap-2">
             {!owner && (
-              <button className={btnGhost} onClick={async () => confirm(`Leave ${company.name}?`) && done((await supabase.rpc("leave_company")).error, "You left the company")}>
+              <button className={btnGhost} onClick={async () => (await askConfirm(`Leave ${company.name}?`, { confirmLabel: "Leave", danger: true })) && done((await supabase.rpc("leave_company")).error, "You left the company")}>
                 Leave company
               </button>
             )}

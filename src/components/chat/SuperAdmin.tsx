@@ -2,7 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { supabase, fmtBytes, type PlanId, type Profile, type Role } from "@/lib/supabase";
-import { Avatar, Mark, askText, RowSkeleton, Skeleton, Tabs, btn, btnGhost, input } from "../ui";
+import { Avatar, Mark, askConfirm, askText, RowSkeleton, Skeleton, Tabs, btn, btnGhost, input } from "../ui";
+import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { CompanyLogo } from "./Company";
@@ -483,7 +484,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
   };
 
   const setPlan = async (c: CompanyRow, plan: PlanId) => {
-    if (!confirm(`Move ${c.name} from ${c.plan} to ${plan}?`)) return;
+    if (!(await askConfirm(`Move ${c.name} from ${c.plan} to ${plan}?`))) return;
     const { error } = await supabase.rpc("set_company_plan", { p_company: c.id, p_plan: plan });
     notify(error ? error.message : `${c.name} is now on ${plan}`);
     if (error) return;
@@ -568,7 +569,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
                           {ch.archived && <span className="ml-2 text-xs text-zinc-400">archived</span>}
                         </span>
                         <span className="hidden text-xs text-zinc-500 tabular-nums sm:inline">
-                          {num(ch.members)} members · {num(ch.messages)} messages · last {fmtDate(ch.last_activity)}
+                          {plural(ch.members, "member")} · {plural(ch.messages, "message")} · last {fmtDate(ch.last_activity)}
                         </span>
                         <button className="text-tm-blue hover:underline" onClick={() => enter(c.id, ch.id)}>View</button>
                       </li>
@@ -688,7 +689,7 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
   };
 
   const remove = async (r: Review) => {
-    if (!confirm(`Delete the review from ${r.name}? This can't be undone.`)) return;
+    if (!(await askConfirm(`Delete the review from ${r.name}? This can't be undone.`))) return;
     const { error } = await supabase.from("reviews").delete().eq("id", r.id);
     notify(error ? error.message : `Review from ${r.name} deleted`);
     if (!error) await Promise.all([load(), refreshSite()]);
@@ -749,9 +750,9 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
   const send = async (mode: "test" | "all") => {
     if (
       mode === "all" &&
-      !confirm(
+      !(await askConfirm(
         "Send the Christmas email to every company owner now?\n\nEvery company on Free is moved to Pro first, so the gift in the email is real. This can't be undone, and sending twice emails everyone twice.",
-      )
+      ))
     )
       return;
     setBusy(mode);
@@ -810,7 +811,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
 
   const toggleSuper = async (u: UserRow) => {
     const name = u.full_name || `@${u.username}`;
-    if (!confirm(u.super_admin ? `Remove super admin access from ${name}?` : `Give ${name} super admin access? They will be able to see and manage every company.`)) return;
+    if (!(await askConfirm(u.super_admin ? `Remove super admin access from ${name}?` : `Give ${name} super admin access? They will be able to see and manage every company.`))) return;
     const { error } = await supabase.rpc("set_super_admin", { p_user: u.id, p_on: !u.super_admin });
     notify(error ? error.message : u.super_admin ? `${name} is no longer a super admin` : `${name} is now a super admin`);
     if (!error) load();
@@ -818,7 +819,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
 
   const removeFrom = async (u: UserRow, c: UserRow["companies"][number]) => {
     const name = u.full_name || `@${u.username}`;
-    if (!confirm(`Remove ${name} from ${c.name}?`)) return;
+    if (!(await askConfirm(`Remove ${name} from ${c.name}?`))) return;
     const { error } = await supabase.rpc("remove_member", { p_user: u.id, p_company: c.id });
     notify(error ? error.message : `${name} removed from ${c.name}`);
     if (!error) await Promise.all([load(), reload()]);

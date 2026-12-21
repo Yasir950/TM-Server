@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase, displayName, meetingEnd, meetingLive, type Meeting } from "@/lib/supabase";
 import { dayLabel, timeOf } from "@/lib/format";
 import { call } from "@/lib/brand";
-import { Avatar, Modal, btn, btnGhost, input } from "../ui";
+import { Avatar, Modal, askConfirm, btn, btnGhost, input, showAlert } from "../ui";
 import { Icon } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
@@ -229,13 +229,13 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
 
   const respond = async (response: "accepted" | "declined") => {
     const { error } = await supabase.rpc("respond_meeting", { p_id: m.id, p_response: response });
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
     else reloadMeetings();
   };
   const cancel = async () => {
-    if (!confirm(`Cancel “${m.title}”? Everyone invited will be told.`)) return;
+    if (!(await askConfirm(`Cancel “${m.title}”? Everyone invited will be told.`, { title: "Cancel meeting", confirmLabel: "Cancel meeting", danger: true }))) return;
     const { error } = await supabase.rpc("cancel_meeting", { p_id: m.id });
-    if (error) alert(error.message);
+    if (error) showAlert(error.message);
     else reloadMeetings();
   };
 

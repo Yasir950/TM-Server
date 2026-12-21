@@ -140,6 +140,43 @@ export function askText(title: string, message: string, placeholder = ""): Promi
   });
 }
 
+// window.confirm() as a dialog of the app's own. The native one returns false without showing anything when the
+// browser suppresses dialogs (embedded views, automation, "prevent this page from creating dialogs"), which made
+// every delete silently do nothing. Resolves true only when the person presses the confirm button.
+export function askConfirm(message: string, { title = "Are you sure?", confirmLabel = "OK", danger = false, cancel = true } = {}): Promise<boolean> {
+  return new Promise((resolve) => {
+    const host = document.body.appendChild(document.createElement("div"));
+    import("react-dom/client").then(({ createRoot }) => {
+      const root = createRoot(host);
+      const done = (v: boolean) => {
+        root.unmount();
+        host.remove();
+        resolve(v);
+      };
+      root.render(
+        <Modal title={title} onClose={() => done(false)}>
+          <p className="text-sm text-zinc-600">{message}</p>
+          <div className="mt-5 flex justify-end gap-2">
+            {cancel && (
+              <button type="button" className={btnGhost} onClick={() => done(false)}>
+                Cancel
+              </button>
+            )}
+            <button type="button" autoFocus className={danger ? `${btn} bg-red-600 hover:bg-red-700` : btn} onClick={() => done(true)}>
+              {confirmLabel}
+            </button>
+          </div>
+        </Modal>,
+      );
+    });
+  });
+}
+
+// window.alert() as a dialog of the app's own, for the same reason as askConfirm
+export function showAlert(message: string, title = "Something went wrong"): Promise<void> {
+  return askConfirm(message, { title, confirmLabel: "OK", cancel: false }).then(() => undefined);
+}
+
 function AskText({ title, message, placeholder, done }: { title: string; message: string; placeholder: string; done: (v: string | null) => void }) {
   const [v, setV] = useState("");
   return (
