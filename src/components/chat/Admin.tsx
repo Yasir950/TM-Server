@@ -20,7 +20,7 @@ type Stats = {
 };
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="rounded-2xl border border-tm-line bg-white p-5">
+  <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
     <h2 className="mb-3 text-sm font-semibold text-zinc-500">{title}</h2>
     {children}
   </section>
@@ -75,7 +75,7 @@ export default function AdminView() {
             ["Active members · 7 days", stats?.active_7d],
           ] as const
         ).map(([label, v]) => (
-          <div key={label} className="rounded-2xl border border-tm-line bg-white p-4">
+          <div key={label} className="rounded-2xl border border-tm-line bg-tm-card p-4">
             <div className="text-xs text-zinc-500">{label}</div>
             {stats ? <div className="mt-1 text-2xl font-semibold tabular-nums">{v ?? "–"}</div> : <Skeleton className="mt-2 h-7 w-16" />}
           </div>
@@ -123,7 +123,7 @@ export default function AdminView() {
                 {p.role === "owner" || p.id === me.id ? (
                   <span className="text-xs text-zinc-500 capitalize">{p.role}</span>
                 ) : (
-                  <select className="rounded-lg border border-tm-line bg-white px-2 py-1 text-xs" value={p.role} onChange={(e) => setRole(p, e.target.value)}>
+                  <select className="rounded-lg border border-tm-line bg-tm-card px-2 py-1 text-xs" value={p.role} onChange={(e) => setRole(p, e.target.value)}>
                     <option value="member">Member</option>
                     <option value="admin">Admin</option>
                   </select>

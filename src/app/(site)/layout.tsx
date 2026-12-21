@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-full flex-col bg-white text-zinc-900">
+    <div className="flex min-h-full flex-col bg-tm-card text-zinc-900">
       <AppOnly />
       <Header />
       <main className="flex-1">{children}</main>

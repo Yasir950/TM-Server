@@ -28,7 +28,7 @@ const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
 
 export default function Privacy() {
   return (
-    <section className="bg-gradient-to-b from-tm-blue-light/60 to-white to-[22rem]">
+    <section className="bg-gradient-to-b from-tm-blue-light/60 to-tm-card to-[22rem]">
       <article className="mx-auto max-w-3xl px-4 py-20 sm:px-6 sm:py-24">
         <Eyebrow>Legal</Eyebrow>
         <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Privacy policy</h1>

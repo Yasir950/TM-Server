@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workchime Design Proposal - Visuals</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: #F8FAFC; color: #0F172A; line-height: 1.5;
+    padding: 40px 20px 56px;
+  }
+  .page { max-width: 1060px; margin: 0 auto; }
+  header.top { margin-bottom: 8px; }
+  .kicker { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #0563CE; }
+  h1.title { font-size: 32px; line-height: 40px; font-weight: 700; letter-spacing: -0.015em; margin: 6px 0 8px; }
+  .sub { font-size: 15px; color: #475569; max-width: 760px; }
+  section { margin-top: 40px; break-inside: avoid; }
+  h2.sec {
+    font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    color: #475569; border-bottom: 1px solid #D9E1EC; padding-bottom: 8px; margin-bottom: 16px;
+  }
+  .note { font-size: 13px; line-height: 20px; color: #475569; margin-top: 12px; max-width: 820px; }
+  .note b { color: #0F172A; }
+
+  /* Logo lockup */
+  .lockups { display: flex; flex-wrap: wrap; gap: 16px; }
+  .lockup-card {
+    flex: 1 1 320px; border: 1px solid #D9E1EC; border-radius: 12px; background: #FFFFFF;
+    padding: 22px; display: flex; align-items: center; gap: 16px;
+  }
+  .lockup-card.dark { background: #0B105F; border-color: #0B105F; }
+  .wordmark { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; color: #0B105F; line-height: 1; }
+  .wordmark.white { color: #FFFFFF; }
+  .lockup-cap { font-size: 12px; color: #64748B; margin-top: 6px; }
+  .lockup-card.dark .lockup-cap { color: #C7CBF0; }
+  .gradient-bar {
+    height: 14px; border-radius: 7px; margin-top: 16px;
+    background: linear-gradient(90deg, #00C4ED 0%, #0678F5 48%, #1008D9 100%);
+  }
+  .gradient-labels { display: flex; justify-content: space-between; font-size: 12px; color: #475569; margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
+
+  /* Swatches */
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .sw { border: 1px solid #D9E1EC; border-radius: 10px; overflow: hidden; background: #FFFFFF; }
+  .sw .chip { height: 46px; border-bottom: 1px solid #D9E1EC; }
+  .sw .meta { padding: 7px 9px 8px; }
+  .sw .nm { font-size: 12px; font-weight: 600; line-height: 1.35; }
+  .sw .hx { font-size: 12px; font-family: 'JetBrains Mono', monospace; color: #0563CE; }
+  .sw .role { font-size: 11px; color: #64748B; line-height: 1.35; margin-top: 2px; }
+  .darkwrap { background: #0B1220; border-radius: 12px; padding: 16px; }
+  .darkwrap .sw { background: #111A2E; border-color: #26334D; }
+  .darkwrap .sw .chip { border-bottom-color: #26334D; }
+  .darkwrap .sw .nm { color: #F1F5F9; }
+  .darkwrap .sw .hx { color: #4D9FFF; }
+  .darkwrap .sw .role { color: #A8B3C7; }
+
+  /* Type specimens */
+  .spec { border: 1px solid #D9E1EC; border-radius: 12px; background: #FFFFFF; padding: 20px 22px; margin-bottom: 12px; }
+  .spec .cap { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #64748B; margin-top: 6px; }
+  .t-hero { font-size: 40px; line-height: 48px; font-weight: 800; letter-spacing: -0.02em; }
+  .t-h { font-size: 20px; line-height: 28px; font-weight: 700; }
+  .t-body { font-size: 15px; line-height: 22px; font-weight: 400; max-width: 640px; }
+  .t-small { font-size: 13px; line-height: 20px; font-weight: 400; color: #475569; }
+  .t-mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 500; color: #0563CE; }
+
+  /* App mock */
+  .appmock { border: 1px solid #D9E1EC; border-radius: 12px; overflow: hidden; display: flex; background: #FFFFFF; min-height: 340px; }
+  .side { width: 232px; flex: 0 0 232px; background: #0B105F; color: #FFFFFF; padding: 14px 10px; }
+  .side .ws { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; padding: 2px 8px 12px; }
+  .side .sec { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #C7CBF0; padding: 10px 8px 5px; }
+  .side .ch { position: relative; padding: 5px 8px; border-radius: 6px; font-size: 15px; font-weight: 500; color: #FFFFFF; line-height: 20px; white-space: nowrap; }
+  .side .ch .hash { color: #C7CBF0; margin-right: 2px; }
+  .side .ch.on { background: #0563CE; font-weight: 600; box-shadow: inset 3px 0 0 #00C4ED; }
+  .side .ch.on .hash { color: #FFFFFF; }
+  .side .ch .bdg { position: absolute; right: 8px; top: 6px; background: #DC2626; color: #FFFFFF; font-size: 12px; font-weight: 600; border-radius: 999px; min-width: 18px; height: 18px; line-height: 18px; text-align: center; padding: 0 5px; }
+  .side .dm { display: flex; align-items: center; gap: 7px; padding: 5px 8px; font-size: 15px; font-weight: 500; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 9px; }
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .mhead { padding: 11px 16px; border-bottom: 1px solid #D9E1EC; font-size: 18px; font-weight: 700; line-height: 26px; }
+  .mhead span { display: block; font-size: 12px; font-weight: 500; color: #64748B; line-height: 16px; }
+  .msgs { padding: 14px 16px; flex: 1; }
+  .divider { text-align: center; margin: 2px 0 14px; }
+  .divider span { background: #EEF2F7; color: #475569; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 12px; }
+  .msg { margin-bottom: 14px; font-size: 15px; line-height: 22px; }
+  .msg .who { font-weight: 700; }
+  .msg .when { color: #64748B; font-size: 12px; font-weight: 500; margin-left: 6px; }
+  .pill { background: #E7F0FE; color: #0563CE; font-weight: 500; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+  .pill.you { background: #FEF3C7; color: #92400E; font-weight: 600; }
+  .task { border: 1px solid #D9E1EC; border-left: 3px solid #0678F5; border-radius: 8px; padding: 9px 12px; background: #F8FAFC; font-size: 13px; margin: -4px 0 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .task .tid { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 500; color: #0563CE; }
+  .task .st { margin-left: auto; background: #EEF2F7; color: #475569; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; border-radius: 999px; padding: 2px 9px; }
+  .composer { border-top: 1px solid #D9E1EC; padding: 12px 16px; display: flex; gap: 10px; align-items: center; }
+  .cbox { flex: 1; border: 1px solid #B6C2D2; border-radius: 10px; padding: 9px 12px; color: #64748B; font-size: 15px; line-height: 22px; white-space: nowrap; overflow: hidden; }
+  .btn { font-family: 'Inter', sans-serif; font-size: 14px; font-weight: 600; line-height: 20px; border-radius: 8px; padding: 8px 16px; border: 1px solid transparent; display: inline-block; }
+  .btn-pri { background: #0563CE; color: #FFFFFF; }
+  .btn-hov { background: #044FA6; color: #FFFFFF; }
+  .btn-sec { background: #FFFFFF; color: #0F172A; border-color: #B6C2D2; }
+  .btn-dis { background: #B6C2D2; color: #475569; }
+  .btn-ok { background: #15803D; color: #FFFFFF; }
+  .btn-warn { background: #B45309; color: #FFFFFF; }
+  .btn-err { background: #DC2626; color: #FFFFFF; }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+  .btncell { text-align: center; }
+  .btncell .cap { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #64748B; margin-top: 5px; }
+
+  /* Dark strip */
+  .darkstrip { border-radius: 12px; overflow: hidden; display: flex; border: 1px solid #26334D; min-height: 168px; }
+  .dside { width: 200px; flex: 0 0 200px; background: #080C3A; color: #FFFFFF; padding: 14px 10px; }
+  .dside .ws { font-size: 15px; font-weight: 700; padding: 2px 8px 10px; }
+  .dside .ch { padding: 5px 8px; border-radius: 6px; font-size: 14px; font-weight: 500; color: #C7CBF0; white-space: nowrap; }
+  .dside .ch.on { background: #1A2745; color: #FFFFFF; font-weight: 600; box-shadow: inset 3px 0 0 #38D6F5; }
+  .dmain { flex: 1; min-width: 0; background: #0B1220; padding: 16px; }
+  .dcard { background: #111A2E; border: 1px solid #26334D; border-radius: 10px; padding: 12px 14px; color: #F1F5F9; font-size: 14px; line-height: 21px; }
+  .dcard .who { font-weight: 700; }
+  .dcard .sub { color: #A8B3C7; font-size: 12.5px; margin-top: 4px; }
+  .dpill { background: rgba(77, 159, 255, 0.18); color: #4D9FFF; font-weight: 600; border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+  .dbtn { margin-top: 12px; background: #4D9FFF; color: #06182E; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 6px 13px; display: inline-block; }
+
+  /* Contrast table */
+  table.contrast { border-collapse: collapse; width: 100%; background: #FFFFFF; border: 1px solid #D9E1EC; border-radius: 12px; overflow: hidden; }
+  table.contrast td { padding: 8px 14px; font-size: 13px; border-bottom: 1px solid #EEF2F7; }
+  table.contrast tr:last-child td { border-bottom: none; }
+  table.contrast td.r { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #0563CE; text-align: right; white-space: nowrap; }
+  footer { margin-top: 44px; font-size: 12.5px; color: #64748B; border-top: 1px solid #D9E1EC; padding-top: 14px; }
+
+  @media (max-width: 640px) {
+    .side { width: 168px; flex-basis: 168px; }
+    .dside { width: 150px; flex-basis: 150px; }
+    .t-hero { font-size: 32px; line-height: 40px; }
+    .wordmark { font-size: 28px; }
+  }
+  @media print {
+    body { background: #FFFFFF; padding: 0; }
+    section { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="top">
+  <div class="kicker">Workchime - Design Proposal</div>
+  <h1 class="title">Design, typography and color, shown visually</h1>
+  <p class="sub">The visual companion to the written proposal. Every color, size and value on this page is taken from the proposal document. Proposal only: nothing here has been applied to the live product.</p>
+</header>
+
+<section>
+  <h2 class="sec">1. Logo lockup</h2>
+  <div class="lockups">
+    <div class="lockup-card">
+      <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label="Workchime app icon">
+        <defs>
+          <linearGradient id="wcgrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#00C4ED"/>
+            <stop offset="0.48" stop-color="#0678F5"/>
+            <stop offset="1" stop-color="#1008D9"/>
+          </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="54" height="54" rx="14" fill="url(#wcgrad)"/>
+        <text x="28" y="40" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">W</text>
+      </svg>
+      <div>
+        <div class="wordmark">Workchime</div>
+        <div class="lockup-cap">Primary lockup on white. Wordmark in brand navy #0B105F, Inter 800.</div>
+      </div>
+    </div>
+    <div class="lockup-card dark">
+      <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label="Workchime app icon">
+        <rect x="1" y="1" width="54" height="54" rx="14" fill="url(#wcgrad)"/>
+        <text x="28" y="40" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">W</text>
+      </svg>
+      <div>
+        <div class="wordmark white">Workchime</div>
+        <div class="lockup-cap">Reversed lockup on the navy #0B105F. White on this navy is 16.75 to 1.</div>
+      </div>
+    </div>
+  </div>
+  <div class="gradient-bar"></div>
+  <div class="gradient-labels"><span>#00C4ED - 0%</span><span>#0678F5 - 48%</span><span>#1008D9 - 100%</span></div>
+  <p class="note">The brand gradient is reserved for the logo and small hero accents only. It never sits behind text and never fills a section background.</p>
+</section>
+
+<section>
+  <h2 class="sec">2. Light palette</h2>
+  <div class="swatches">
+    <div class="sw"><div class="chip" style="background:#0678F5"></div><div class="meta"><div class="nm">Brand blue</div><div class="hx">#0678F5</div><div class="role">Primary identity, icons, focus ring</div></div></div>
+    <div class="sw"><div class="chip" style="background:#00C4ED"></div><div class="meta"><div class="nm">Brand cyan</div><div class="hx">#00C4ED</div><div class="role">Gradient start, accents only</div></div></div>
+    <div class="sw"><div class="chip" style="background:#1008D9"></div><div class="meta"><div class="nm">Brand deep blue</div><div class="hx">#1008D9</div><div class="role">Gradient end, accents only</div></div></div>
+    <div class="sw"><div class="chip" style="background:#0B105F"></div><div class="meta"><div class="nm">Brand navy</div><div class="hx">#0B105F</div><div class="role">Wordmark, sidebar, ink accents</div></div></div>
+    <div class="sw"><div class="chip" style="background:#0563CE"></div><div class="meta"><div class="nm">Primary button / links</div><div class="hx">#0563CE</div><div class="role">White text on it: 5.70 to 1</div></div></div>
+    <div class="sw"><div class="chip" style="background:#044FA6"></div><div class="meta"><div class="nm">Button hover / pressed</div><div class="hx">#044FA6</div><div class="role">White text on it: 7.85 to 1</div></div></div>
+    <div class="sw"><div class="chip" style="background:#F8FAFC"></div><div class="meta"><div class="nm">Page background</div><div class="hx">#F8FAFC</div><div class="role">App and marketing backdrop</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FFFFFF"></div><div class="meta"><div class="nm">Surface</div><div class="hx">#FFFFFF</div><div class="role">Cards, message area, modals</div></div></div>
+    <div class="sw"><div class="chip" style="background:#EEF2F7"></div><div class="meta"><div class="nm">Surface muted</div><div class="hx">#EEF2F7</div><div class="role">Hover rows, code blocks, date pills</div></div></div>
+    <div class="sw"><div class="chip" style="background:#D9E1EC"></div><div class="meta"><div class="nm">Border</div><div class="hx">#D9E1EC</div><div class="role">Standard borders and dividers</div></div></div>
+    <div class="sw"><div class="chip" style="background:#B6C2D2"></div><div class="meta"><div class="nm">Strong border</div><div class="hx">#B6C2D2</div><div class="role">Inputs, composer box</div></div></div>
+    <div class="sw"><div class="chip" style="background:#0F172A"></div><div class="meta"><div class="nm">Text primary</div><div class="hx">#0F172A</div><div class="role">17.85 to 1 on white</div></div></div>
+    <div class="sw"><div class="chip" style="background:#475569"></div><div class="meta"><div class="nm">Text secondary</div><div class="hx">#475569</div><div class="role">7.58 to 1 on white</div></div></div>
+    <div class="sw"><div class="chip" style="background:#64748B"></div><div class="meta"><div class="nm">Text muted</div><div class="hx">#64748B</div><div class="role">Timestamps, placeholders, 4.76 to 1</div></div></div>
+    <div class="sw"><div class="chip" style="background:#E7F0FE"></div><div class="meta"><div class="nm">Mention pill</div><div class="hx">#E7F0FE</div><div class="role">Background for mentions of others</div></div></div>
+    <div class="sw"><div class="chip" style="background:#0456B8"></div><div class="meta"><div class="nm">Mention text</div><div class="hx">#0456B8</div><div class="role">6.04 to 1 on the mention pill</div></div></div>
+    <div class="sw"><div class="chip" style="background:#FEF3C7"></div><div class="meta"><div class="nm">Mention of you</div><div class="hx">#FEF3C7</div><div class="role">Pill background when you are mentioned</div></div></div>
+    <div class="sw"><div class="chip" style="background:#92400E"></div><div class="meta"><div class="nm">Mention of you, text</div><div class="hx">#92400E</div><div class="role">Text on the amber pill</div></div></div>
+    <div class="sw"><div class="chip" style="background:#15803D"></div><div class="meta"><div class="nm">Success</div><div class="hx">#15803D</div><div class="role">5.02 to 1 on white</div></div></div>
+    <div class="sw"><div class="chip" style="background:#B45309"></div><div class="meta"><div class="nm">Warning</div><div class="hx">#B45309</div><div class="role">5.02 to 1 on white</div></div></div>
+    <div class="sw"><div class="chip" style="background:#DC2626"></div><div class="meta"><div class="nm">Error / danger</div><div class="hx">#DC2626</div><div class="role">Errors, delete buttons, unread badges</div></div></div>
+    <div class="sw"><div class="chip" style="background:#16A34A"></div><div class="meta"><div class="nm">Presence: online</div><div class="hx">#16A34A</div><div class="role">Status dot</div></div></div>
+    <div class="sw"><div class="chip" style="background:#D97706"></div><div class="meta"><div class="nm">Presence: away</div><div class="hx">#D97706</div><div class="role">Status dot</div></div></div>
+    <div class="sw"><div class="chip" style="background:#94A3B8"></div><div class="meta"><div class="nm">Presence: offline</div><div class="hx">#94A3B8</div><div class="role">Status dot</div></div></div>
+    <div class="sw"><div class="chip" style="background:#C7CBF0"></div><div class="meta"><div class="nm">Sidebar secondary text</div><div class="hx">#C7CBF0</div><div class="role">Section labels on the navy, 10.55 to 1</div></div></div>
+  </div>
+</section>
+
+<section>
+  <h2 class="sec">3. Dark palette</h2>
+  <div class="darkwrap">
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:#0B1220"></div><div class="meta"><div class="nm">Page background</div><div class="hx">#0B1220</div><div class="role">Dark backdrop</div></div></div>
+      <div class="sw"><div class="chip" style="background:#111A2E"></div><div class="meta"><div class="nm">Surface</div><div class="hx">#111A2E</div><div class="role">Cards, message area</div></div></div>
+      <div class="sw"><div class="chip" style="background:#1A2745"></div><div class="meta"><div class="nm">Surface elevated</div><div class="hx">#1A2745</div><div class="role">Modals, menus, hover rows</div></div></div>
+      <div class="sw"><div class="chip" style="background:#26334D"></div><div class="meta"><div class="nm">Border</div><div class="hx">#26334D</div><div class="role">Dark borders and dividers</div></div></div>
+      <div class="sw"><div class="chip" style="background:#F1F5F9"></div><div class="meta"><div class="nm">Text primary</div><div class="hx">#F1F5F9</div><div class="role">17.09 to 1 on the background</div></div></div>
+      <div class="sw"><div class="chip" style="background:#A8B3C7"></div><div class="meta"><div class="nm">Text secondary</div><div class="hx">#A8B3C7</div><div class="role">8.86 to 1 on the background</div></div></div>
+      <div class="sw"><div class="chip" style="background:#4D9FFF"></div><div class="meta"><div class="nm">Primary</div><div class="hx">#4D9FFF</div><div class="role">Links, active indicators, button fill</div></div></div>
+      <div class="sw"><div class="chip" style="background:#6FB1FF"></div><div class="meta"><div class="nm">Button hover</div><div class="hx">#6FB1FF</div><div class="role">Primary button hover in dark mode</div></div></div>
+      <div class="sw"><div class="chip" style="background:#06182E"></div><div class="meta"><div class="nm">Button text</div><div class="hx">#06182E</div><div class="role">Text on the #4D9FFF button, 6.55 to 1</div></div></div>
+      <div class="sw"><div class="chip" style="background:#38D6F5"></div><div class="meta"><div class="nm">Accent cyan</div><div class="hx">#38D6F5</div><div class="role">Dark mode accents and active bar</div></div></div>
+      <div class="sw"><div class="chip" style="background:#4ADE80"></div><div class="meta"><div class="nm">Success</div><div class="hx">#4ADE80</div><div class="role">10.74 to 1 on the background</div></div></div>
+      <div class="sw"><div class="chip" style="background:#FBBF24"></div><div class="meta"><div class="nm">Warning</div><div class="hx">#FBBF24</div><div class="role">11.22 to 1 on the background</div></div></div>
+      <div class="sw"><div class="chip" style="background:#F87171"></div><div class="meta"><div class="nm">Error</div><div class="hx">#F87171</div><div class="role">6.77 to 1 on the background</div></div></div>
+      <div class="sw"><div class="chip" style="background:#080C3A"></div><div class="meta"><div class="nm">Sidebar</div><div class="hx">#080C3A</div><div class="role">Darkened brand navy</div></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2 class="sec">4. Typography - Inter, with JetBrains Mono for IDs and code</h2>
+  <div class="spec">
+    <div class="t-hero">The place your team actually works</div>
+    <div class="cap">Hero - Inter 800, 40 px / 48 px, letter-spacing -0.02 em (marketing hero; 32 px / 40 px on mobile)</div>
+  </div>
+  <div class="spec">
+    <div class="t-h">Channels for every team</div>
+    <div class="cap">Heading - Inter 700, 20 px / 28 px</div>
+  </div>
+  <div class="spec">
+    <div class="t-body">Message text reads at 15 px with a 22 px line height, the size chat users already know. Sender names are bold, timestamps stay quiet in muted gray, and nothing used for reading ever drops below 13 px.</div>
+    <div class="cap">Body and message text - Inter 400, 15 px / 22 px</div>
+  </div>
+  <div class="spec">
+    <div class="t-small">Small text, captions and metadata step down to 13 px in text secondary #475569, with timestamps and badges at 12 px in Inter 500.</div>
+    <div class="cap">Small - Inter 400, 13 px / 20 px</div>
+  </div>
+  <div class="spec">
+    <div style="font-size:15px">Task <span class="t-mono">PLT-1</span> is in review, and <span class="t-mono">PLT-248</span> ships with build <span class="t-mono">2026.12.21</span>.</div>
+    <div class="cap">Mono - JetBrains Mono 500, 12.5 px / 18 px, for task IDs, code and table timestamps</div>
+  </div>
+  <p class="note">Weights loaded: Inter 400, 500, 600, 700 and 800 only. Fallback stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif. Mono fallback: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace.</p>
+</section>
+
+<section>
+  <h2 class="sec">5. The app in the proposed design</h2>
+  <div class="appmock">
+    <div class="side">
+      <div class="ws">
+        <svg width="26" height="26" viewBox="0 0 56 56" aria-hidden="true"><rect x="1" y="1" width="54" height="54" rx="14" fill="url(#wcgrad)"/><text x="28" y="40" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="800" fill="#FFFFFF" text-anchor="middle">W</text></svg>
+        Pluto Test Co
+      </div>
+      <div class="sec">Channels</div>
+      <div class="ch on"><span class="hash">#</span>general</div>
+      <div class="ch"><span class="hash">#</span>pluto-tests<span class="bdg">2</span></div>
+      <div class="ch"><span class="hash">#</span>product</div>
+      <div class="sec">Direct messages</div>
+      <div class="dm"><span class="dot" style="background:#16A34A"></span>Pluto Two</div>
+      <div class="dm"><span class="dot" style="background:#D97706"></span>Yasir Abbas</div>
+    </div>
+    <div class="main">
+      <div class="mhead"># general <span>3 members - Company-wide chat</span></div>
+      <div class="msgs">
+        <div class="divider"><span>Today</span></div>
+        <div class="msg"><span class="who">Pluto Tester</span><span class="when">9:12 AM</span><br>Morning. <span class="pill">@Pluto Two</span> can you check the invite flow once more?</div>
+        <div class="msg"><span class="who">Pluto Two</span><span class="when">9:14 AM</span><br>Done. The resend email landed this time, and the task below mentions <span class="pill you">@you</span>.</div>
+        <div class="task"><span class="tid">PLT-3</span> Assignment test for Pluto Two <span class="st">In progress</span></div>
+        <div class="msg"><span class="who">Pluto Tester</span><span class="when">9:15 AM</span><br>Canvas notes are rendering as a proper checklist now.</div>
+      </div>
+      <div class="composer"><div class="cbox">Message #general</div><div class="btn btn-pri">Send</div></div>
+    </div>
+  </div>
+  <p class="note">Sidebar in brand navy <b>#0B105F</b> so the app frame matches the wordmark. Active channel filled with the button blue and a cyan bar at the left edge; unread counts on the error red <b>#DC2626</b>. Mentions of other people use the light blue pill; a mention of you switches to the amber pill so it stands out in a long channel.</p>
+</section>
+
+<section>
+  <h2 class="sec">6. Buttons and states</h2>
+  <div class="btnrow">
+    <div class="btncell"><span class="btn btn-pri">Primary</span><div class="cap">#0563CE</div></div>
+    <div class="btncell"><span class="btn btn-hov">Hover</span><div class="cap">#044FA6</div></div>
+    <div class="btncell"><span class="btn btn-sec">Secondary</span><div class="cap">#FFFFFF / #B6C2D2</div></div>
+    <div class="btncell"><span class="btn btn-dis">Disabled</span><div class="cap">#B6C2D2</div></div>
+    <div class="btncell"><span class="btn btn-ok">Success</span><div class="cap">#15803D</div></div>
+    <div class="btncell"><span class="btn btn-warn">Warning</span><div class="cap">#B45309</div></div>
+    <div class="btncell"><span class="btn btn-err">Error</span><div class="cap">#DC2626</div></div>
+  </div>
+  <p class="note"><b>Why the buttons are darker than the brand blue:</b> white text on the raw brand blue #0678F5 is only 4.19 to 1, which fails WCAG AA for normal text. Primary buttons therefore use #0563CE, where white text measures 5.70 to 1. The bright brand blue is kept for icons, graphics, active indicators and large elements, where it passes.</p>
+</section>
+
+<section>
+  <h2 class="sec">7. Dark mode</h2>
+  <div class="darkstrip">
+    <div class="dside">
+      <div class="ws">Pluto Test Co</div>
+      <div class="ch on"># general</div>
+      <div class="ch"># pluto-tests</div>
+      <div class="ch"># product</div>
+      <div class="ch" style="margin-top:10px">Pluto Two</div>
+      <div class="ch">Yasir Abbas</div>
+    </div>
+    <div class="dmain">
+      <div class="dcard">
+        <span class="who">Pluto Tester</span>
+        <div style="margin-top:2px">Sidebar sits on #080C3A, the page on #0B1220 and this card on surface #111A2E. Mentions use <span class="dpill">@Pluto Two</span> in the dark primary #4D9FFF.</div>
+        <div class="sub">Secondary text #A8B3C7 measures 8.86 to 1 on the dark background.</div>
+      </div>
+      <span class="dbtn">Primary action</span>
+    </div>
+  </div>
+  <p class="note">Dark primary button: fill #4D9FFF with text #06182E at 6.55 to 1; hover fill #6FB1FF. Dark success #4ADE80, warning #FBBF24 and error #F87171 are listed in the dark palette above.</p>
+</section>
+
+<section>
+  <h2 class="sec">8. Contrast summary (WCAG ratios from the proposal)</h2>
+  <table class="contrast">
+    <tr><td>Body text #0F172A on white</td><td class="r">17.85 : 1 - AAA</td></tr>
+    <tr><td>Secondary text #475569 on white</td><td class="r">7.58 : 1 - AAA</td></tr>
+    <tr><td>Muted text #64748B on white</td><td class="r">4.76 : 1 - AA</td></tr>
+    <tr><td>White on primary button #0563CE</td><td class="r">5.70 : 1 - AA</td></tr>
+    <tr><td>White on button hover #044FA6</td><td class="r">7.85 : 1 - AAA</td></tr>
+    <tr><td>White on sidebar navy #0B105F</td><td class="r">16.75 : 1 - AAA</td></tr>
+    <tr><td>Sidebar secondary #C7CBF0 on #0B105F</td><td class="r">10.55 : 1 - AAA</td></tr>
+    <tr><td>Mention text #0456B8 on #E7F0FE</td><td class="r">6.04 : 1 - AA</td></tr>
+    <tr><td>Success #15803D / Warning #B45309 / Error #DC2626 on white</td><td class="r">5.02 / 5.02 / 4.83 : 1 - AA</td></tr>
+    <tr><td>Dark body #F1F5F9 on #0B1220</td><td class="r">17.09 : 1 - AAA</td></tr>
+    <tr><td>Dark secondary #A8B3C7 on #0B1220</td><td class="r">8.86 : 1 - AAA</td></tr>
+    <tr><td>Dark primary #4D9FFF on #0B1220</td><td class="r">6.88 : 1 - AA</td></tr>
+    <tr><td>Known fail to avoid: white on brand blue #0678F5</td><td class="r">4.19 : 1 - FAILS AA</td></tr>
+  </table>
+</section>
+
+<footer>
+  Workchime design proposal, prepared December 21, 2026. Companion to DESIGN-PROPOSAL.md in the same package. One open decision: the small-size app icon (simple bell vs the W lockup everywhere). See README.txt.
+</footer>
+
+</div>
+</body>
+</html>

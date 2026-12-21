@@ -37,14 +37,14 @@ const nav: [string, string][] = [
 ];
 
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-tm-blue px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-tm-blue-dark active:scale-[0.98]";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-tm-blue px-5 py-3 text-sm font-semibold text-tm-on-blue shadow-sm transition hover:bg-tm-blue-dark active:scale-[0.98]";
 // The brand gradient (Cyan -> Electric blue), for the main call to action on dark Midnight sections
 export const btnAccent =
   "inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-tm-cyan to-tm-blue px-6 py-3.5 text-base font-semibold text-white shadow-lg shadow-black/10 transition hover:brightness-110 active:scale-[0.98]";
 export const btnOutlineLight =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-white/30 px-6 py-3.5 text-base font-semibold text-white transition hover:bg-white/10 active:scale-[0.98]";
 export const btnOutline =
-  "inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-white px-5 py-3 text-sm font-semibold text-zinc-800 transition hover:border-zinc-400 hover:bg-zinc-50 active:scale-[0.98]";
+  "inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-tm-card px-5 py-3 text-sm font-semibold text-zinc-800 transition hover:border-zinc-400 hover:bg-zinc-50 active:scale-[0.98]";
 
 export function Header() {
   return (
@@ -74,7 +74,7 @@ export function Header() {
               <path d="M6 6l12 12M18 6 6 18" className="hidden group-open:block" />
             </svg>
           </summary>
-          <div className="fixed inset-x-0 top-16 border-b border-zinc-200 bg-white px-4 pt-2 pb-5 shadow-lg">
+          <div className="fixed inset-x-0 top-16 border-b border-zinc-200 bg-tm-card px-4 pt-2 pb-5 shadow-lg">
             {nav.map(([label, href]) => (
               <Link key={label} href={href} className="block rounded-lg px-3 py-3 text-base font-medium text-zinc-800 hover:bg-zinc-50">
                 {label}
@@ -183,7 +183,7 @@ export function StoreBadges({ compact }: { compact?: boolean }) {
 
 export function Footer() {
   return (
-    <footer className="border-t border-zinc-200 bg-white">
+    <footer className="border-t border-zinc-200 bg-tm-card">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.4fr_repeat(3,1fr)] lg:px-8">
         <div>
           <Wordmark />

@@ -74,7 +74,7 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
   const done = tasks.filter((l) => /\[x\]/i.test(l)).length;
 
   return (
-    <aside className="tm-fade fixed inset-y-0 right-0 z-40 flex w-[min(26rem,100vw)] flex-col border-l border-tm-line bg-white shadow-2xl">
+    <aside className="tm-fade fixed inset-y-0 right-0 z-40 flex w-[min(26rem,100vw)] flex-col border-l border-tm-line bg-tm-card shadow-2xl">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-4">
         <span className="font-semibold">Canvas</span>
         {tasks.length > 0 && (

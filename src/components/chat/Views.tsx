@@ -48,7 +48,7 @@ function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
     if (m.parent_id) setThread({ id: m.parent_id, channelId: m.channel_id });
   };
   return (
-    <button onClick={open} className="tm-fade-up flex w-full gap-3 rounded-2xl border border-tm-line bg-white p-4 text-left transition hover:-translate-y-px hover:border-tm-blue/30">
+    <button onClick={open} className="tm-fade-up flex w-full gap-3 rounded-2xl border border-tm-line bg-tm-card p-4 text-left transition hover:-translate-y-px hover:border-tm-blue/30">
       <Avatar profile={profiles[m.user_id]} size={34} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2 text-sm">
@@ -217,7 +217,7 @@ export function RemindersView() {
   const upcoming = items?.filter((r) => !r.done_at) ?? [];
   const done = items?.filter((r) => r.done_at).reverse() ?? [];
   const row = (r: Reminder) => (
-    <div key={r.id} className="tm-fade-up flex items-center gap-3 rounded-2xl border border-tm-line bg-white p-4">
+    <div key={r.id} className="tm-fade-up flex items-center gap-3 rounded-2xl border border-tm-line bg-tm-card p-4">
       <Icon name={r.done_at ? "checkCircle" : "clock"} size={20} className={r.done_at ? "text-tm-green" : "text-zinc-400"} />
       <div className="min-w-0 flex-1">
         <div className={`truncate text-[15px] ${r.done_at ? "text-zinc-400 line-through" : ""}`}>{r.text}</div>
@@ -285,7 +285,7 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="tm-fade fixed inset-0 z-50 flex items-start justify-center bg-slate-900/25 p-4 pt-[14vh] backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div className="tm-pop tm-float w-full max-w-xl overflow-hidden rounded-2xl bg-white" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="tm-pop tm-float w-full max-w-xl overflow-hidden rounded-2xl bg-tm-card" onMouseDown={(e) => e.stopPropagation()}>
         <input
           autoFocus
           value={q}
@@ -368,7 +368,7 @@ export function StatusModal({ onClose }: { onClose: () => void }) {
     <Modal title="Set a status" onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <div className="relative flex gap-2">
-          <button type="button" onClick={() => setPicker(!picker)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-tm-line bg-tm-surface text-xl transition hover:bg-white">
+          <button type="button" onClick={() => setPicker(!picker)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-tm-line bg-tm-surface text-xl transition hover:bg-tm-card">
             {emoji || <Icon name="smile" size={20} className="text-zinc-400" />}
           </button>
           {picker && <EmojiPopover className="top-12 left-0" onClose={() => setPicker(false)} onPick={(e) => { setEmoji(e); setPicker(false); }} />}

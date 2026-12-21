@@ -101,7 +101,7 @@ const groups: Group[] = [
 export default function Features() {
   return (
     <>
-      <section className="border-b border-zinc-200 bg-gradient-to-b from-tm-blue-light/70 to-white">
+      <section className="border-b border-zinc-200 bg-gradient-to-b from-tm-blue-light/70 to-tm-card">
         <div className="mx-auto max-w-7xl px-4 pt-20 pb-16 text-center sm:px-6 sm:pt-24 lg:px-8">
           <Eyebrow>Features</Eyebrow>
           <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">Everything your team needs to work together</h1>
@@ -121,7 +121,7 @@ export default function Features() {
               <a
                 key={g.id}
                 href={`#${g.id}`}
-                className="rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-700 transition hover:border-tm-blue hover:text-tm-blue"
+                className="rounded-full border border-zinc-200 bg-tm-card px-4 py-2 text-sm font-medium text-zinc-700 transition hover:border-tm-blue hover:text-tm-blue"
               >
                 {g.eyebrow}
               </a>

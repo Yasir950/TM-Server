@@ -12,11 +12,11 @@ type Sub = { id: string; url: string; events: string[]; secret: string; enabled:
 type Audit = { id: number; actor: string | null; action: string; target: string | null; details: Record<string, unknown>; created_at: string };
 
 const EVENTS = ["message.posted", "channel.created", "member.joined"];
-const select = "rounded-lg border border-tm-line bg-white px-2 py-2 text-sm";
+const select = "rounded-lg border border-tm-line bg-tm-card px-2 py-2 text-sm";
 const remove = "text-xs text-zinc-400 hover:text-red-600";
 
 const Card = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
-  <section className="rounded-2xl border border-tm-line bg-white p-5">
+  <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
     <h2 className="text-sm font-semibold text-zinc-500">{title}</h2>
     {hint && <p className="mt-0.5 mb-3 text-xs text-zinc-400">{hint}</p>}
     {children}

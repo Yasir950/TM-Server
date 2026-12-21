@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { supabase, displayName, activeStatus, type Profile } from "@/lib/supabase";
 import { APP_NAME, RAIL } from "@/lib/brand";
@@ -8,12 +9,12 @@ import type { MentionUsers } from "@/lib/format";
 import { Icon } from "./icons";
 
 // Avatar backgrounds: the brand blues plus a few darker companions, all readable under white initials
-const palette = ["#0755f4", "#0b105f", "#1008d9", "#0a84c6", "#3b5bdb", "#0e7490"];
+const palette = ["#0563ce", "#0b105f", "#1008d9", "#0a84c6", "#3b5bdb", "#0e7490"];
 export const avatarColor = (profile?: Profile) => palette[(profile?.id.charCodeAt(0) ?? 0) % palette.length];
 
-// Lowercased username -> what an @mention chip shows
-export const mentionUsers = (profiles: Record<string, Profile>): MentionUsers =>
-  new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), { name: displayName(p), avatar: p.avatar_url, color: avatarColor(p) }]));
+// Lowercased username -> what an @mention chip shows; a mention of `meId` gets the amber "that's you" pill
+export const mentionUsers = (profiles: Record<string, Profile>, meId?: string): MentionUsers =>
+  new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), { name: displayName(p), avatar: p.avatar_url, color: avatarColor(p), self: p.id === meId }]));
 
 export function Avatar({ profile, size = 36, online, away }: { profile?: Profile; size?: number; online?: boolean; away?: boolean }) {
   const name = displayName(profile);
@@ -33,7 +34,7 @@ export function Avatar({ profile, size = 36, online, away }: { profile?: Profile
       )}
       {online !== undefined && (
         <span
-          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-white transition-colors ${
+          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-tm-ring transition-colors ${
             online && !away ? "bg-tm-green" : online ? "bg-amber-400" : "bg-zinc-300"
           }`}
         />
@@ -79,7 +80,7 @@ export function Mark({ size = 24, className = "", animated }: { size?: number; c
 // Full-screen loader shown while the app works out who is signed in: the app icon breathes
 export function LoadingScreen() {
   return (
-    <div role="status" aria-label="Loading" className="tm-fade flex h-full min-h-full flex-col items-center justify-center gap-5 bg-white">
+    <div role="status" aria-label="Loading" className="tm-fade flex h-full min-h-full flex-col items-center justify-center gap-5 bg-tm-card">
       <Mark size={72} className="tm-loader" animated />
       <span className="tm-loader-name text-lg font-bold tracking-[-0.02em] text-tm-navy">{APP_NAME}</span>
     </div>
@@ -90,7 +91,7 @@ export function LoadingScreen() {
 export function SidePanel({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (
     <aside
-      className={`tm-slide-in tm-raised flex min-w-0 flex-1 flex-col overflow-hidden bg-white max-md:pb-[env(safe-area-inset-bottom)] md:rounded-2xl lg:flex-none lg:shrink-0 ${wide ? "lg:w-[460px]" : "lg:w-[400px]"}`}
+      className={`tm-slide-in flex min-w-0 flex-1 flex-col overflow-hidden bg-tm-card max-md:pb-[env(safe-area-inset-bottom)] md:border-l md:border-tm-line lg:flex-none lg:shrink-0 ${wide ? "lg:w-[460px]" : "lg:w-[400px]"}`}
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-3 md:px-5">
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-lg font-semibold">{title}</h2>
@@ -103,17 +104,74 @@ export function SidePanel({ title, onClose, children, wide }: { title: React.Rea
   );
 }
 
-export function Modal({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean | "xl" }) {
+// Tab and Shift+Tab stay inside the dialog; focus moves into it on open and back to what opened it on close
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+// `opener` is read before the dialog renders: by the time effects run, an autoFocus field inside it already has focus
+export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, opener: Element | null) {
   useEffect(() => {
+    const box = ref.current;
+    const doc = box?.ownerDocument ?? document;
+    if (box && !box.contains(doc.activeElement)) (box.querySelector<HTMLElement>("[autofocus]") ?? box).focus();
+    const trap = (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || !box) return;
+      const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (doc.activeElement === first || doc.activeElement === box)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && doc.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    box?.addEventListener("keydown", trap);
+    return () => {
+      box?.removeEventListener("keydown", trap);
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [ref, opener]);
+}
+
+export function Modal(props: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean | "xl" }) {
+  // Rendered into the <body> of the document it was opened in (the call window has its own), so it never takes on
+  // the colors or stacking of the place that opened it, such as the navy sidebar
+  const marker = useRef<HTMLSpanElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
+  const [opener] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+  useLayoutEffect(() => setHost(marker.current?.ownerDocument.body ?? null), []);
+  return (
+    <>
+      <span ref={marker} hidden />
+      {host && createPortal(<ModalBox {...props} opener={opener} />, host)}
+    </>
+  );
+}
+
+function ModalBox({ title, onClose, children, wide, opener }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean | "xl"; opener: Element | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useDialogFocus(box, opener);
+  useEffect(() => {
+    const win = box.current?.ownerDocument.defaultView ?? window;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    win.addEventListener("keydown", onKey);
+    return () => win.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
     <div className="tm-fade fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/25 p-3 pt-[6vh] backdrop-blur-[2px] md:p-4 md:pt-[10vh]" onMouseDown={onClose}>
-      <div className={`tm-pop tm-float w-full rounded-2xl bg-white ${wide === "xl" ? "max-w-4xl" : wide ? "max-w-2xl" : "max-w-lg"}`} onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`tm-pop tm-float w-full rounded-2xl bg-tm-card focus:outline-none ${wide === "xl" ? "max-w-4xl" : wide ? "max-w-2xl" : "max-w-lg"}`}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-6 pt-5 pb-3">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
           <button onClick={onClose} className="rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
             ✕
           </button>
@@ -203,10 +261,10 @@ function AskText({ title, message, placeholder, done }: { title: string; message
 }
 
 export const btn =
-  "rounded-xl bg-tm-blue px-4 py-2 text-sm font-semibold text-white transition hover:bg-tm-blue-dark active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100";
-export const btnGhost = "rounded-xl border border-tm-line bg-white px-4 py-2 text-sm font-medium transition hover:bg-tm-surface active:scale-[0.98]";
+  "rounded-xl bg-tm-blue px-4 py-2 text-sm font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100";
+export const btnGhost = "rounded-xl border border-tm-line bg-tm-card px-4 py-2 text-sm font-medium transition hover:bg-tm-surface active:scale-[0.98]";
 export const input =
-  "w-full rounded-xl border border-tm-line bg-tm-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-tm-blue/50 focus:bg-white focus:ring-4 focus:ring-tm-blue/10";
+  "w-full rounded-xl border border-tm-line bg-tm-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-tm-blue/50 focus:bg-tm-card focus:ring-4 focus:ring-tm-blue/10";
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string][]; value: T; onChange: (t: T) => void }) {
   return (
@@ -215,7 +273,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, st
         <button
           key={id}
           onClick={() => onChange(id)}
-          className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${value === id ? "tm-raised bg-white text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
+          className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${value === id ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
         >
           {label}
         </button>
@@ -258,7 +316,7 @@ export function CardSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div className="space-y-2" aria-busy="true" aria-label="Loading">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="flex gap-3 rounded-2xl border border-tm-line bg-white p-4">
+        <div key={i} className="flex gap-3 rounded-2xl border border-tm-line bg-tm-card p-4">
           <Skeleton className="h-[34px] w-[34px] shrink-0 rounded-[30%]" />
           <div className="flex-1 space-y-2 pt-0.5">
             <Skeleton className="h-3.5 w-40" />
@@ -312,7 +370,7 @@ export function AppSkeleton() {
               </div>
             ))}
           </div>
-          <div className="tm-raised hidden min-w-0 flex-1 flex-col overflow-hidden bg-white md:flex md:rounded-2xl">
+          <div className="tm-raised hidden min-w-0 flex-1 flex-col overflow-hidden bg-tm-card md:flex md:rounded-2xl">
             <div className="flex h-14 shrink-0 items-center border-b border-tm-line px-6">
               <Skeleton className="h-5 w-40" />
             </div>
@@ -342,7 +400,7 @@ export function EmojiPopover({ onPick, onClose, className = "" }: { onPick: (emo
   }, [onClose]);
   return (
     <div ref={ref} className={`tm-pop tm-float absolute z-40 overflow-hidden rounded-2xl ${className}`}>
-      <EmojiPicker onEmojiClick={(e) => onPick(e.emoji)} lazyLoadEmojis previewConfig={{ showPreview: false }} width={320} height={380} />
+      <EmojiPicker onEmojiClick={(e) => onPick(e.emoji)} theme={(document.documentElement.dataset.theme === "dark" ? "dark" : "light") as never} lazyLoadEmojis previewConfig={{ showPreview: false }} width={320} height={380} />
     </div>
   );
 }

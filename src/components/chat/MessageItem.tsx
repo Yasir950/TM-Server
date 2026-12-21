@@ -50,8 +50,8 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   const html = useMemo(() => {
     const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
-    return renderBody(msg.body, mentionUsers(profiles), chans);
-  }, [msg.body, profiles, channels]);
+    return renderBody(msg.body, mentionUsers(profiles, me.id), chans);
+  }, [msg.body, profiles, channels, me.id]);
 
   const byEmoji = useMemo(() => {
     const m = new Map<string, string[]>();
@@ -98,7 +98,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     <div
       id={`msg-${msg.id}`}
       className={`group relative flex gap-3 px-6 transition-colors duration-300 hover:bg-tm-surface/80 ${grouped ? "py-0.5" : "pt-2.5 pb-1"} ${
-        mentionsMe(msg, me.id) && !mine ? "bg-tm-green-light/50 shadow-[inset_3px_0_0_var(--color-tm-green)]" : ""
+        mentionsMe(msg, me.id) && !mine ? "bg-tm-me/60 shadow-[inset_3px_0_0_var(--tm-mention-me-fg)]" : ""
       } ${highlight ? "bg-tm-blue-light" : msg.pinned_at ? "bg-amber-50/60" : ""}`}
       onMouseLeave={() => setPicker(false)}
       // Right-click (and long-press on Android browsers, which fires contextmenu) opens the same menu as "⋯ More
@@ -177,7 +177,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                 onClick={() => onReact(emoji)}
                 title={users.map((u) => displayName(profiles[u])).join(", ")}
                 className={`tm-pop flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition active:scale-95 ${
-                  users.includes(me.id) ? "border-tm-blue/40 bg-tm-blue-light text-tm-blue-dark" : "border-tm-line bg-white hover:border-zinc-300"
+                  users.includes(me.id) ? "border-tm-blue/40 bg-tm-blue-light text-tm-blue-dark" : "border-tm-line bg-tm-card hover:border-zinc-300"
                 }`}
               >
                 <span className="text-sm">{emoji}</span> {users.length}
@@ -189,7 +189,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
       </div>
 
       {!editing && (
-        <div className={`tm-raised absolute -top-4 right-6 items-center rounded-xl border border-tm-line bg-white p-0.5 ${menu || picker ? "flex" : "hidden group-hover:flex"}`}>
+        <div className={`tm-raised absolute -top-4 right-6 items-center rounded-xl border border-tm-line bg-tm-card p-0.5 ${menu || picker ? "flex" : "hidden group-focus-within:flex group-hover:flex"}`}>
           {QUICK_EMOJI.slice(0, 3).map((e) => (
             <ToolBtn key={e} onClick={() => onReact(e)} title={`React ${e}`}>
               {e}
@@ -211,7 +211,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
               <Icon name="more" size={16} />
             </ToolBtn>
             {menu && (
-              <div className="tm-pop tm-float absolute top-9 right-0 z-30 w-52 rounded-xl bg-white p-1 text-sm">
+              <div className="tm-pop tm-float absolute top-9 right-0 z-30 w-52 rounded-xl bg-tm-card p-1 text-sm">
                 <MenuBtn icon="link" onClick={copyLink}>Copy link</MenuBtn>
                 <MenuBtn icon="unread" onClick={() => { markUnread(msg); setMenu(false); }}>Mark unread</MenuBtn>
                 <MenuBtn icon="pin" onClick={togglePin}>{msg.pinned_at ? "Unpin from channel" : "Pin to channel"}</MenuBtn>
@@ -228,7 +228,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           {picker && <EmojiPopover className="top-10 right-0" onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); }} />}
         </div>
       )}
-      {copied && <span className="tm-pop absolute top-1 right-6 rounded-lg bg-zinc-800 px-2 py-1 text-xs text-white">Link copied</span>}
+      {copied && <span className="tm-pop absolute top-1 right-6 rounded-lg bg-tm-ink px-2 py-1 text-xs text-tm-card">Link copied</span>}
     </div>
   );
 }
@@ -259,7 +259,7 @@ function EditBox({ msg, onClose }: { msg: Message; onClose: () => void }) {
   }
 
   return (
-    <div className="mt-1 rounded-xl border border-tm-blue/40 bg-white ring-4 ring-tm-blue/10">
+    <div className="mt-1 rounded-xl border border-tm-blue/40 bg-tm-card ring-4 ring-tm-blue/10">
       {editor && <FormatBar editor={editor} />}
       <EditorContent editor={editor} className="tm-rich tm-editor" />
       <div className="flex justify-end gap-2 px-2 pb-2 text-sm">
@@ -283,7 +283,7 @@ function CallCard({ duration, people }: { duration: number; people?: string[] })
   const extra = (people?.length ?? 0) - shown.length;
   const names = people?.map((id) => displayName(profiles[id])).join(", ");
   return (
-    <div className="mt-1.5 flex w-[22rem] max-w-full items-center gap-3 rounded-2xl border border-tm-line bg-white p-3">
+    <div className="mt-1.5 flex w-[22rem] max-w-full items-center gap-3 rounded-2xl border border-tm-line bg-tm-card p-3">
       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${missed ? "bg-red-50 text-red-500" : "bg-tm-green-light text-tm-green"}`}>
         <Icon name={missed ? "phoneOff" : "phone"} size={18} />
       </span>
@@ -296,12 +296,12 @@ function CallCard({ duration, people }: { duration: number; people?: string[] })
       {shown.length > 0 && (
         <div className="flex shrink-0 -space-x-2" title={names}>
           {shown.map((id) => (
-            <span key={id} className="rounded-[30%] ring-2 ring-white">
+            <span key={id} className="rounded-[30%] ring-2 ring-tm-ring">
               <Avatar profile={profiles[id]} size={26} />
             </span>
           ))}
           {extra > 0 && (
-            <span className="flex h-[26px] min-w-[26px] items-center justify-center rounded-[30%] bg-tm-surface px-1 text-[11px] font-semibold text-zinc-600 ring-2 ring-white">+{extra}</span>
+            <span className="flex h-[26px] min-w-[26px] items-center justify-center rounded-[30%] bg-tm-surface px-1 text-[11px] font-semibold text-zinc-600 ring-2 ring-tm-ring">+{extra}</span>
           )}
         </div>
       )}
@@ -330,7 +330,7 @@ function ReplyLink({ msg, onOpen }: { msg: Message; onOpen: () => void }) {
       <span className="mr-1.5 h-3 w-3 shrink-0 rounded-bl-md border-b-2 border-l-2 border-zinc-200" />
       <button
         onClick={onOpen}
-        className="group/reply -mt-0.5 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-[13px] leading-5 not-italic transition hover:bg-white"
+        className="group/reply -mt-0.5 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-[13px] leading-5 not-italic transition hover:bg-tm-card"
       >
         <span className="font-semibold text-tm-blue group-hover/reply:underline">
           {msg.reply_count} {msg.reply_count === 1 ? "reply" : "replies"}
@@ -391,7 +391,7 @@ function AttachmentView({ a }: { a: Attachment }) {
       </>
     );
   return (
-    <a href={url ?? undefined} target="_blank" rel="noopener noreferrer" download={a.name} className="flex w-72 items-center gap-3 rounded-xl border border-tm-line bg-white p-2.5 transition hover:bg-tm-surface">
+    <a href={url ?? undefined} target="_blank" rel="noopener noreferrer" download={a.name} className="flex w-72 items-center gap-3 rounded-xl border border-tm-line bg-tm-card p-2.5 transition hover:bg-tm-surface">
       <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-tm-blue to-tm-blue-dark text-[10px] font-bold text-white uppercase">
         {a.name.split(".").pop()?.slice(0, 4)}
       </span>

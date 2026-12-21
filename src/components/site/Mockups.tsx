@@ -44,7 +44,7 @@ function Message({ who, time, children, extra }: { who: Person; time: string; ch
 function Reaction({ emoji, count, mine }: { emoji: string; count: number; mine?: boolean }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${mine ? "border-tm-blue/40 bg-tm-blue-light text-tm-blue" : "border-zinc-200 bg-white text-zinc-600"}`}
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${mine ? "border-tm-blue/40 bg-tm-blue-light text-tm-blue" : "border-zinc-200 bg-tm-card text-zinc-600"}`}
     >
       {emoji} {count}
     </span>
@@ -58,7 +58,7 @@ function Rail() {
   const items: [IconName, string, number?][] = [["home", "Home"], ["dms", "DMs", 2], ["bell", "Activity", 3], ["checkSquare", "Tasks"], ["bookmark", "Saved"], ["clock", "Reminders"]];
   return (
     <div className="hidden w-16 shrink-0 flex-col items-center gap-1 pt-4 sm:flex" style={{ background: NAVY }}>
-      <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[30%] bg-white text-sm font-bold text-tm-blue ring-2 ring-white/20">AS</span>
+      <span className="mb-1 flex h-10 w-10 items-center justify-center rounded-[30%] bg-tm-card text-sm font-bold text-tm-blue ring-2 ring-white/20">AS</span>
       {items.map(([n, label, count], i) => (
         <span key={n} className="flex min-h-[52px] flex-col items-center gap-1">
           <span className={`relative flex h-10 w-10 items-center justify-center rounded-xl ${i === 0 ? "bg-white/20 text-white" : "text-white/70"}`}>
@@ -119,7 +119,7 @@ type SampleTask = { n: number; title: string; type: TaskType; priority: Priority
 
 function TaskCard({ task, done }: { task: SampleTask; done?: boolean }) {
   return (
-    <div className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-black/5">
+    <div className="rounded-xl bg-tm-card p-3 shadow-sm ring-1 ring-black/5">
       <div className={`text-[13px] leading-5 ${done ? "text-zinc-500" : "text-zinc-900"}`}>{task.title}</div>
       {task.labels && (
         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -203,7 +203,7 @@ export function ProjectWindow() {
   ];
   const channels: [string, number?][] = [["general"], ["launch-q4"], ["design", 3]];
   return (
-    <div className="overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 shadow-black/30 ring-black/10">
+    <div className="overflow-hidden rounded-2xl bg-tm-card shadow-2xl ring-1 shadow-black/30 ring-black/10">
       {/* Title bar */}
       <div className="flex h-10 items-center gap-2 px-4" style={{ background: NAVY }}>
         <Mark size={22} />
@@ -218,7 +218,7 @@ export function ProjectWindow() {
         <div className="hidden w-56 shrink-0 flex-col border-r border-tm-line bg-tm-surface md:flex">
           <div className="flex h-14 items-center justify-between px-4">
             <span className="font-semibold text-zinc-900">Acme Studio</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-zinc-600 shadow-sm">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-tm-card text-zinc-600 shadow-sm">
               <Icon name="pencil" size={15} />
             </span>
           </div>
@@ -232,7 +232,7 @@ export function ProjectWindow() {
               <span className="rounded-full bg-tm-green px-1.5 text-[11px] font-semibold text-white">4</span>
             </div>
             {projects.map(([k, name, color, active]) => (
-              <div key={k} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? "bg-tm-blue text-white" : "text-zinc-600"}`}>
+              <div key={k} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? "bg-tm-blue text-tm-on-blue" : "text-zinc-600"}`}>
                 <KeyBadge k={k} size={20} color={active ? "bg-white/20" : color} />
                 <span className="flex-1 truncate">{name}</span>
               </div>
@@ -250,7 +250,7 @@ export function ProjectWindow() {
               <div key={p} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-zinc-600">
                 <span className="relative">
                   <Avatar who={p} size={20} />
-                  <span className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-white bg-tm-green" />
+                  <span className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-tm-ring bg-tm-green" />
                 </span>
                 {people[p].name}
               </div>
@@ -266,7 +266,7 @@ export function ProjectWindow() {
             <span className="truncate text-lg font-semibold text-zinc-900">Onboarding v2</span>
             <div className="ml-auto flex shrink-0 items-center gap-1.5">
               <span className="hidden rounded-xl bg-tm-surface p-1 text-sm font-medium sm:flex">
-                <span className="flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-tm-blue shadow-sm">
+                <span className="flex items-center gap-1.5 rounded-lg bg-tm-card px-2.5 py-1 text-tm-blue shadow-sm">
                   <Icon name="kanban" size={15} />
                   <span className="hidden lg:inline">Board</span>
                 </span>
@@ -278,7 +278,7 @@ export function ProjectWindow() {
               <span className="p-2 text-zinc-500">
                 <Icon name="settings" size={18} />
               </span>
-              <span className="flex items-center gap-1.5 rounded-lg bg-tm-blue px-3 py-1.5 text-sm font-semibold text-white">
+              <span className="flex items-center gap-1.5 rounded-lg bg-tm-blue px-3 py-1.5 text-sm font-semibold text-tm-on-blue">
                 <Icon name="plus" size={16} />
                 <span className="hidden sm:inline">Create</span>
               </span>
@@ -291,7 +291,7 @@ export function ProjectWindow() {
             </div>
             <span className="flex -space-x-1">
               {(["priya", "marcus", "dana", "sam"] as const).map((p, i) => (
-                <span key={p} className={`rounded-[30%] ring-2 ${i === 2 ? "z-10 ring-tm-blue" : "ring-white"}`}>
+                <span key={p} className={`rounded-[30%] ring-2 ${i === 2 ? "z-10 ring-tm-blue" : "ring-tm-ring"}`}>
                   <Avatar who={p} size={26} />
                 </span>
               ))}
@@ -306,7 +306,7 @@ export function ProjectWindow() {
               <div key={label} className={`flex-col rounded-2xl bg-tm-surface ${i === 0 ? "flex" : i === 1 ? "hidden sm:flex" : "hidden lg:flex"}`}>
                 <div className="flex items-center gap-2 px-3 pt-3 pb-2">
                   <span className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">{label}</span>
-                  <span className="rounded-full bg-white px-1.5 text-xs font-semibold text-zinc-500">{tasks.length}</span>
+                  <span className="rounded-full bg-tm-card px-1.5 text-xs font-semibold text-zinc-500">{tasks.length}</span>
                   {label === "Done" && (
                     <span className="text-tm-green">
                       <Icon name="check" size={14} />
@@ -331,7 +331,7 @@ export function ProjectWindow() {
 export function AppWindow() {
   const channels: [string, boolean?, number?][] = [["general"], ["launch-q4", true], ["design", false, 3], ["engineering"], ["random"]];
   return (
-    <div className="overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 shadow-black/30 ring-black/10">
+    <div className="overflow-hidden rounded-2xl bg-tm-card shadow-2xl ring-1 shadow-black/30 ring-black/10">
       {/* Title bar */}
       <div className="flex h-10 items-center gap-2 px-4" style={{ background: NAVY }}>
         <Mark size={22} />
@@ -346,7 +346,7 @@ export function AppWindow() {
         <div className="hidden w-56 shrink-0 flex-col border-r border-tm-line bg-tm-surface md:flex">
           <div className="flex h-14 items-center justify-between px-4">
             <span className="font-semibold text-zinc-900">Acme Studio</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-zinc-600 shadow-sm">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-tm-card text-zinc-600 shadow-sm">
               <Icon name="pencil" size={15} />
             </span>
           </div>
@@ -355,7 +355,7 @@ export function AppWindow() {
             {channels.map(([name, active, unread]) => (
               <div
                 key={name}
-                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? "bg-tm-blue text-white" : unread ? "font-semibold text-zinc-900" : "text-zinc-600"}`}
+                className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${active ? "bg-tm-blue text-tm-on-blue" : unread ? "font-semibold text-zinc-900" : "text-zinc-600"}`}
               >
                 <span className="opacity-70">#</span>
                 <span className="flex-1">{name}</span>
@@ -367,7 +367,7 @@ export function AppWindow() {
               <div key={p} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-zinc-600">
                 <span className="relative">
                   <Avatar who={p} size={20} />
-                  <span className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-white ${i < 2 ? "bg-tm-green" : "bg-zinc-300"}`} />
+                  <span className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-tm-ring ${i < 2 ? "bg-tm-green" : "bg-zinc-300"}`} />
                 </span>
                 {people[p].name}
               </div>
@@ -382,7 +382,7 @@ export function AppWindow() {
             <div className="ml-auto flex items-center gap-2">
               <span className="flex -space-x-1.5">
                 {(["priya", "marcus", "dana"] as const).map((p) => (
-                  <span key={p} className="rounded-[30%] ring-2 ring-white">
+                  <span key={p} className="rounded-[30%] ring-2 ring-tm-ring">
                     <Avatar who={p} size={22} />
                   </span>
                 ))}
@@ -426,13 +426,13 @@ export function AppWindow() {
                 ✅ <b>onboarding-v2</b> deployed to staging
               </p>
               <div className="mt-2 flex gap-2">
-                <span className="rounded-md bg-tm-blue px-2.5 py-1 text-xs font-semibold text-white">Promote to production</span>
-                <span className="rounded-md border border-zinc-300 bg-white px-2.5 py-1 text-xs font-semibold text-zinc-700">View logs</span>
+                <span className="rounded-md bg-tm-blue px-2.5 py-1 text-xs font-semibold text-tm-on-blue">Promote to production</span>
+                <span className="rounded-md border border-zinc-300 bg-tm-card px-2.5 py-1 text-xs font-semibold text-zinc-700">View logs</span>
               </div>
             </div>
           </div>
           <div className="shrink-0 p-4 pt-0">
-            <div className="rounded-xl border border-zinc-300 bg-white">
+            <div className="rounded-xl border border-zinc-300 bg-tm-card">
               <div className="flex gap-1 border-b border-zinc-100 px-2 py-1.5 text-zinc-400">
                 {(["bold", "italic", "strike", "link", "list", "code"] as const).map((n) => (
                   <span key={n} className="flex h-6 w-6 items-center justify-center">
@@ -493,7 +493,7 @@ export function CallMockup() {
 // An AI catch-up summary of a busy channel
 export function SummaryMockup() {
   return (
-    <div className="rounded-2xl bg-white p-6 shadow-xl ring-1 ring-black/5">
+    <div className="rounded-2xl bg-tm-card p-6 shadow-xl ring-1 ring-black/5">
       <div className="flex items-center gap-2">
         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-tm-blue to-tm-green text-white">✦</span>
         <div>
@@ -540,7 +540,7 @@ export function WorkflowMockup() {
   return (
     <div className="space-y-3">
       {steps.map(([k, v, icon], i) => (
-        <div key={i} className="flex items-center gap-4 rounded-2xl bg-white p-4 shadow-md ring-1 ring-black/5" style={{ marginLeft: i % 2 ? 32 : 0 }}>
+        <div key={i} className="flex items-center gap-4 rounded-2xl bg-tm-card p-4 shadow-md ring-1 ring-black/5" style={{ marginLeft: i % 2 ? 32 : 0 }}>
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-tm-blue-light text-tm-blue">
             <Icon name={icon} size={20} />
           </span>
@@ -558,7 +558,7 @@ export function WorkflowMockup() {
 export function Devices() {
   return (
     <div className="relative mx-auto flex max-w-md items-end justify-center gap-4">
-      <div className="w-full overflow-hidden rounded-xl bg-white shadow-xl ring-1 ring-black/10">
+      <div className="w-full overflow-hidden rounded-xl bg-tm-card shadow-xl ring-1 ring-black/10">
         <div className="flex h-6 items-center gap-1.5 px-3" style={{ background: NAVY }}>
           <Mark size={14} />
         </div>
@@ -582,7 +582,7 @@ export function Devices() {
           </div>
         </div>
       </div>
-      <div className="absolute -right-2 -bottom-6 w-28 overflow-hidden rounded-[22px] border-4 border-zinc-900 bg-white shadow-2xl sm:-right-6">
+      <div className="absolute -right-2 -bottom-6 w-28 overflow-hidden rounded-[22px] border-4 border-zinc-900 bg-tm-card shadow-2xl sm:-right-6">
         <div className="flex h-7 items-center justify-center" style={{ background: NAVY }}>
           <Mark size={14} />
         </div>

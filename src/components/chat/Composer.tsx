@@ -262,7 +262,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       }}
     >
       {commands.length > 0 && (
-        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 overflow-hidden rounded-xl bg-white p-1">
+        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 overflow-hidden rounded-xl bg-tm-card p-1">
           {commands.map(([c, hint], i) => (
             <li key={c}>
               <button
@@ -270,7 +270,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
                   e.preventDefault();
                   setPlain(c + " ");
                 }}
-                className={`flex w-full items-baseline gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel % commands.length ? "bg-tm-blue text-white" : ""}`}
+                className={`flex w-full items-baseline gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel % commands.length ? "bg-tm-blue text-tm-on-blue" : ""}`}
               >
                 <span className="font-mono font-semibold">{c}</span>
                 <span className={`truncate text-xs ${i === sel % commands.length ? "text-white/80" : "text-zinc-500"}`}>{hint}</span>
@@ -280,7 +280,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         </ul>
       )}
       {suggestions.length > 0 && (
-        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-72 overflow-hidden rounded-xl bg-white p-1">
+        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-72 overflow-hidden rounded-xl bg-tm-card p-1">
           {suggestions.map((s, i) => (
             <li key={s.username}>
               <button
@@ -288,7 +288,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
                   e.preventDefault();
                   pickMention(s.username);
                 }}
-                className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel ? "bg-tm-blue text-white" : ""}`}
+                className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel ? "bg-tm-blue text-tm-on-blue" : ""}`}
               >
                 {s.profile ? (
                   <Avatar profile={s.profile} size={20} />
@@ -304,7 +304,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
           ))}
         </ul>
       )}
-      <div className="rounded-2xl border border-tm-line bg-white transition focus-within:border-tm-blue/40 focus-within:ring-4 focus-within:ring-tm-blue/10">
+      <div className="rounded-2xl border border-tm-line bg-tm-card transition focus-within:border-tm-blue/40 focus-within:ring-4 focus-within:ring-tm-blue/10">
         {formatting && editor && recording !== "voice" && <FormatBar editor={editor} />}
         {files.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-2">
@@ -346,7 +346,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
           {aiMenu && (
             <>
               <div className="fixed inset-0 z-10" onMouseDown={() => setAiMenu(false)} />
-              <ul className="tm-pop tm-float absolute bottom-10 left-0 z-20 w-60 overflow-hidden rounded-xl bg-white p-1">
+              <ul className="tm-pop tm-float absolute bottom-10 left-0 z-20 w-60 overflow-hidden rounded-xl bg-tm-card p-1">
                 <li className="px-3 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Rewrite your message</li>
                 {REWRITES.map(([mode, label, hint]) => (
                   <li key={mode}>
@@ -464,7 +464,7 @@ function FileChip({ file, onRemove }: { file: File; onRemove: () => void }) {
     [url],
   );
   const remove = (
-    <button onClick={onRemove} title="Remove" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white hover:text-zinc-700">
+    <button onClick={onRemove} title="Remove" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-tm-card hover:text-zinc-700">
       <Icon name="x" size={14} />
     </button>
   );

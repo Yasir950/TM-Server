@@ -78,7 +78,7 @@ export default function DesktopAuth() {
 }
 
 const Shell = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="flex min-h-full flex-col items-center justify-center bg-white px-4 py-12 text-center">
+  <div className="flex min-h-full flex-col items-center justify-center bg-tm-card px-4 py-12 text-center">
     <Logo height={60} />
     <h1 className="mt-8 text-3xl font-bold">{title}</h1>
     <div className="mt-3 max-w-sm">{children}</div>

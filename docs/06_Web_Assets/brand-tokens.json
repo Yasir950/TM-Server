@@ -1,1 +1,21 @@
-{"navy":"#0B105F","blue":"#0755F4","cyan":"#00C4ED","deep":"#1008D9","white":"#FFFFFF","surface":"#F2F6FF","text":"#17223D","font":"Inter"}
+{
+  "brand": { "navy": "#0B105F", "blue": "#0678F5", "cyan": "#00C4ED", "deep": "#1008D9" },
+  "light": {
+    "primary": "#0563CE", "primaryHover": "#044FA6", "onPrimary": "#FFFFFF",
+    "page": "#F8FAFC", "surface": "#FFFFFF", "surfaceMuted": "#EEF2F7",
+    "border": "#D9E1EC", "borderStrong": "#B6C2D2",
+    "text": "#0F172A", "textSecondary": "#475569", "textMuted": "#64748B",
+    "success": "#15803D", "warning": "#B45309", "error": "#DC2626",
+    "mentionBg": "#E7F0FE", "mentionText": "#0456B8", "mentionMeBg": "#FEF3C7", "mentionMeText": "#92400E",
+    "sidebar": "#0B105F", "sidebarText": "#FFFFFF", "sidebarTextSecondary": "#C7CBF0"
+  },
+  "dark": {
+    "primary": "#4D9FFF", "primaryHover": "#6FB1FF", "onPrimary": "#06182E",
+    "page": "#0B1220", "surface": "#111A2E", "surfaceMuted": "#1A2745", "border": "#26334D",
+    "text": "#F1F5F9", "textSecondary": "#A8B3C7",
+    "success": "#4ADE80", "warning": "#FBBF24", "error": "#F87171",
+    "sidebar": "#080C3A", "sidebarText": "#FFFFFF", "sidebarTextSecondary": "#C7CBF0"
+  },
+  "font": "Inter",
+  "fontMono": "JetBrains Mono"
+}

@@ -273,7 +273,7 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
                   <button
                     key={n}
                     onClick={() => updateMembership(channel.id, { notify: n })}
-                    className={`rounded-lg py-1.5 capitalize transition ${mem?.notify === n ? "tm-raised bg-white text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
+                    className={`rounded-lg py-1.5 capitalize transition ${mem?.notify === n ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
                   >
                     {n === "default" ? "Default" : n === "all" ? "All" : n === "mentions" ? "Mentions" : "Off"}
                   </button>

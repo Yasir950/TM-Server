@@ -217,7 +217,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
   };
 
   return (
-    <section className="rounded-2xl border border-tm-line bg-white p-5">
+    <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
       <h2 className="mb-1 text-sm font-semibold text-zinc-500">Activity tracking</h2>
       <p className="mb-4 text-xs text-zinc-400">
         The Workchime desktop app takes a screenshot of each tracked member&apos;s screens while they&apos;re active. They&apos;re told, and the app shows it in the tray. Only owners and
@@ -234,7 +234,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
             </label>
             <label className="flex items-center gap-2">
               Every
-              <select className="rounded-lg border border-tm-line bg-white px-2 py-1" value={settings.interval_min} onChange={(e) => save({ interval_min: Number(e.target.value) }, "Interval saved")}>
+              <select className="rounded-lg border border-tm-line bg-tm-card px-2 py-1" value={settings.interval_min} onChange={(e) => save({ interval_min: Number(e.target.value) }, "Interval saved")}>
                 {INTERVALS.map((m) => (
                   <option key={m} value={m}>
                     {m} minutes
@@ -244,7 +244,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
             </label>
             <label className="flex items-center gap-2">
               Keep for
-              <select className="rounded-lg border border-tm-line bg-white px-2 py-1" value={settings.retention_days} onChange={(e) => save({ retention_days: Number(e.target.value) }, "Retention saved")}>
+              <select className="rounded-lg border border-tm-line bg-tm-card px-2 py-1" value={settings.retention_days} onChange={(e) => save({ retention_days: Number(e.target.value) }, "Retention saved")}>
                 {RETENTIONS.map((d) => (
                   <option key={d} value={d}>
                     {d} days
@@ -371,7 +371,7 @@ export default function TrackingView() {
       )}
       {admin ? (
         <div className="grid gap-2 lg:grid-cols-[18rem_1fr]">
-          <section className="rounded-2xl border border-tm-line bg-white p-2">
+          <section className="rounded-2xl border border-tm-line bg-tm-card p-2">
             {!overview ? (
               <div className="space-y-2 p-2">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
             ) : !overview.length ? (
@@ -473,7 +473,7 @@ function MemberDay({ userId, day, refresh, canDelete }: { userId: string; day: s
   const current = open !== null ? shots?.[open] : undefined;
 
   return (
-    <section className="min-w-0 rounded-2xl border border-tm-line bg-white p-4">
+    <section className="min-w-0 rounded-2xl border border-tm-line bg-tm-card p-4">
       <div className="mb-3 flex items-center gap-2">
         <Avatar profile={profiles[userId]} size={24} />
         <span className="font-semibold">{displayName(profiles[userId])}</span>

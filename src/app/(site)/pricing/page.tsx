@@ -18,7 +18,7 @@ function BillingToggle() {
     ["yearly", "Yearly"],
   ];
   return (
-    <fieldset className="mx-auto mb-12 flex w-fit items-center gap-1 rounded-full border border-zinc-200 bg-white p-1 shadow-sm lg:col-span-3">
+    <fieldset className="mx-auto mb-12 flex w-fit items-center gap-1 rounded-full border border-zinc-200 bg-tm-card p-1 shadow-sm lg:col-span-3">
       <legend className="sr-only">Billing period</legend>
       {options.map(([id, label]) => (
         <label
@@ -50,7 +50,7 @@ function Cell({ v }: { v: string | boolean }) {
 export default function Pricing() {
   return (
     <>
-      <section className="bg-gradient-to-b from-tm-blue-light/70 to-white">
+      <section className="bg-gradient-to-b from-tm-blue-light/70 to-tm-card">
         <div className="mx-auto max-w-7xl px-4 pt-20 pb-12 text-center sm:px-6 sm:pt-24 lg:px-8">
           <Eyebrow>Pricing</Eyebrow>
           <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">Simple pricing for every company</h1>
@@ -67,7 +67,7 @@ export default function Pricing() {
           return (
             <div
               key={t.id}
-              className={`relative flex flex-col rounded-3xl p-8 ${featured ? "text-white shadow-2xl ring-1 ring-black/10 lg:-my-4 lg:py-12" : "border border-zinc-200 bg-white"}`}
+              className={`relative flex flex-col rounded-3xl p-8 ${featured ? "text-white shadow-2xl ring-1 ring-black/10 lg:-my-4 lg:py-12" : "border border-zinc-200 bg-tm-card"}`}
               style={featured ? { background: NAVY } : undefined}
             >
               {featured && (
@@ -109,7 +109,7 @@ export default function Pricing() {
       <section className="bg-tm-surface py-20">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
           <h2 className="text-center text-3xl font-bold tracking-tight sm:text-4xl">Compare plans</h2>
-          <div className="mt-12 overflow-x-auto rounded-2xl border border-zinc-200 bg-white">
+          <div className="mt-12 overflow-x-auto rounded-2xl border border-zinc-200 bg-tm-card">
             <table className="w-full min-w-[560px] text-left">
               <thead>
                 <tr className="border-b border-zinc-200">

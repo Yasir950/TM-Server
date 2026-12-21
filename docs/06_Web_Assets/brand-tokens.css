@@ -1,10 +1,51 @@
+/* Workchime brand tokens (docs/DESIGN-PROPOSAL.md section 4). The app's live tokens are in src/app/globals.css. */
 :root {
-  --wc-navy: #0B105F;
-  --wc-blue: #0755F4;
-  --wc-cyan: #00C4ED;
-  --wc-deep: #1008D9;
-  --wc-white: #FFFFFF;
-  --wc-surface: #F2F6FF;
-  --wc-text: #17223D;
-  --wc-font: Inter, Arial, sans-serif;
+  /* Brand */
+  --wc-navy: #0B105F;          /* Wordmark navy, app chrome (top bar, rail, sidebar) */
+  --wc-brand: #0678F5;         /* Logo gradient middle stop: icons, indicators, graphics. Never white body text on it (4.19:1) */
+  --wc-cyan: #00C4ED;          /* Gradient start, accents */
+  --wc-deep: #1008D9;          /* Gradient end, accents */
+  --wc-gradient: linear-gradient(135deg, #00C4ED 0%, #0678F5 48%, #1008D9 100%); /* Logo and thin accents only */
+
+  /* Light mode */
+  --wc-primary: #0563CE;       /* Buttons, links (white text 5.70:1) */
+  --wc-primary-hover: #044FA6;
+  --wc-page: #F8FAFC;
+  --wc-surface: #FFFFFF;
+  --wc-surface-muted: #EEF2F7;
+  --wc-border: #D9E1EC;
+  --wc-border-strong: #B6C2D2;
+  --wc-text: #0F172A;
+  --wc-text-secondary: #475569;
+  --wc-text-muted: #64748B;
+  --wc-success: #15803D;
+  --wc-warning: #B45309;
+  --wc-error: #DC2626;
+  --wc-mention-bg: #E7F0FE;
+  --wc-mention-text: #0456B8;
+  --wc-mention-me-bg: #FEF3C7;
+  --wc-mention-me-text: #92400E;
+  --wc-sidebar-text-secondary: #C7CBF0;
+
+  /* Type */
+  --wc-font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --wc-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Dark mode */
+[data-theme="dark"] {
+  --wc-navy: #080C3A;
+  --wc-primary: #4D9FFF;       /* Button text #06182E (6.55:1) */
+  --wc-primary-hover: #6FB1FF;
+  --wc-on-primary: #06182E;
+  --wc-cyan: #38D6F5;
+  --wc-page: #0B1220;
+  --wc-surface: #111A2E;
+  --wc-surface-muted: #1A2745;
+  --wc-border: #26334D;
+  --wc-text: #F1F5F9;
+  --wc-text-secondary: #A8B3C7;
+  --wc-success: #4ADE80;
+  --wc-warning: #FBBF24;
+  --wc-error: #F87171;
 }

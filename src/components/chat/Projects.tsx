@@ -90,7 +90,7 @@ const PriorityIcon = ({ priority, size = 16 }: { priority: TaskPriority; size?: 
 
 const KeyBadge = ({ project, size = 32 }: { project: Pick<Project, "key" | "name">; size?: number }) => (
   <span
-    className="flex shrink-0 items-center justify-center rounded-lg bg-tm-blue font-bold text-white"
+    className="flex shrink-0 items-center justify-center rounded-lg bg-tm-blue font-bold text-tm-on-blue"
     style={{ width: size, height: size, fontSize: size * (project.key.length > 3 ? 0.28 : 0.34) }}
     title={project.name}
   >
@@ -264,7 +264,7 @@ function ProjectList() {
     const total = c.open + c.done;
     const inIt = p.project_members.some((m) => m.user_id === me.id);
     return (
-      <button key={p.id} onClick={() => openProject(p.id)} className="tm-fade-up flex flex-col gap-3 rounded-2xl border border-tm-line bg-white p-4 text-left transition hover:-translate-y-px hover:border-tm-blue/30">
+      <button key={p.id} onClick={() => openProject(p.id)} className="tm-fade-up flex flex-col gap-3 rounded-2xl border border-tm-line bg-tm-card p-4 text-left transition hover:-translate-y-px hover:border-tm-blue/30">
         <div className="flex items-center gap-3">
           <KeyBadge project={p} size={36} />
           <div className="min-w-0 flex-1">
@@ -286,7 +286,7 @@ function ProjectList() {
             </span>
             <span className="flex -space-x-1.5">
               {p.project_members.slice(0, 5).map((m) => (
-                <span key={m.user_id} className="rounded-[30%] ring-2 ring-white">
+                <span key={m.user_id} className="rounded-[30%] ring-2 ring-tm-ring">
                   <Avatar profile={profiles[m.user_id]} size={20} />
                 </span>
               ))}
@@ -381,7 +381,7 @@ function ModeToggle({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => voi
           onClick={() => onChange(m)}
           title={m === "board" ? "Board" : "List"}
           aria-pressed={mode === m}
-          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${mode === m ? "tm-raised bg-white text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
+          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition ${mode === m ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
         >
           <Icon name={m === "board" ? "kanban" : "list"} size={15} />
           <span className="hidden lg:inline">{m === "board" ? "Board" : "List"}</span>
@@ -461,7 +461,7 @@ function ProjectBoard({ projectId }: { projectId: string }) {
               key={m.user_id}
               onClick={() => toggle(m.user_id)}
               title={displayName(profiles[m.user_id])}
-              className={`rounded-[30%] ring-2 transition hover:z-10 hover:-translate-y-0.5 ${people.includes(m.user_id) ? "z-10 ring-tm-blue" : "ring-white"}`}
+              className={`rounded-[30%] ring-2 transition hover:z-10 hover:-translate-y-0.5 ${people.includes(m.user_id) ? "z-10 ring-tm-blue" : "ring-tm-ring"}`}
             >
               <Avatar profile={profiles[m.user_id]} size={28} />
             </button>
@@ -469,7 +469,7 @@ function ProjectBoard({ projectId }: { projectId: string }) {
           <button
             onClick={() => toggle("none")}
             title="Unassigned"
-            className={`flex h-7 w-7 items-center justify-center rounded-[30%] bg-zinc-100 text-zinc-400 ring-2 transition hover:z-10 hover:-translate-y-0.5 ${people.includes("none") ? "z-10 ring-tm-blue" : "ring-white"}`}
+            className={`flex h-7 w-7 items-center justify-center rounded-[30%] bg-zinc-100 text-zinc-400 ring-2 transition hover:z-10 hover:-translate-y-0.5 ${people.includes("none") ? "z-10 ring-tm-blue" : "ring-tm-ring"}`}
           >
             <Icon name="users" size={14} />
           </button>
@@ -586,7 +586,7 @@ function Board({
           >
             <div className="flex items-center gap-2 px-3 pt-3 pb-2">
               <span className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">{label}</span>
-              <span className="rounded-full bg-white px-1.5 text-xs font-semibold text-zinc-500">{items.length}</span>
+              <span className="rounded-full bg-tm-card px-1.5 text-xs font-semibold text-zinc-500">{items.length}</span>
               {s === "done" && <Icon name="check" size={14} className="text-tm-green" />}
             </div>
             <div className="flex-1 space-y-2 overflow-y-auto px-2 pb-2">
@@ -631,7 +631,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
       }}
       onDragEnd={onDragEnd}
       onClick={() => openTask(task.id)}
-      className={`tm-raised block w-full rounded-xl bg-white p-3 text-left transition hover:ring-2 hover:ring-tm-blue/20 ${dragging ? "opacity-40" : ""}`}
+      className={`tm-raised block w-full rounded-xl bg-tm-card p-3 text-left transition hover:ring-2 hover:ring-tm-blue/20 ${dragging ? "opacity-40" : ""}`}
     >
       <div className={`line-clamp-3 text-sm ${task.status === "done" ? "text-zinc-500" : "text-zinc-900"}`}>{task.title}</div>
       {!project && task.projects && <div className="mt-0.5 truncate text-xs text-zinc-400">{task.projects.name}</div>}
@@ -691,7 +691,7 @@ function QuickAdd({ project, status, after, onAdded }: { project: Project; statu
 
   if (!open)
     return (
-      <button onClick={() => setOpen(true)} className="m-2 mt-0 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-white hover:text-zinc-800">
+      <button onClick={() => setOpen(true)} className="m-2 mt-0 flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-tm-card hover:text-zinc-800">
         <Icon name="plus" size={15} />
         Create
       </button>
@@ -714,7 +714,7 @@ function QuickAdd({ project, status, after, onAdded }: { project: Project; statu
         }}
         onBlur={() => !title.trim() && setOpen(false)}
         placeholder="What needs to be done?"
-        className="w-full resize-none rounded-xl border border-tm-blue/40 bg-white px-3 py-2 text-sm outline-none ring-4 ring-tm-blue/10"
+        className="w-full resize-none rounded-xl border border-tm-blue/40 bg-tm-card px-3 py-2 text-sm outline-none ring-4 ring-tm-blue/10"
       />
       <p className="px-1 text-[11px] text-zinc-400">Enter to create · Esc to cancel</p>
     </div>
@@ -1320,7 +1320,7 @@ function Labels({ value, onChange }: { value: string[]; onChange: (v: string[]) 
       {value.map((l) => (
         <span key={l} className="flex items-center gap-0.5 rounded bg-tm-blue-light py-px pr-0.5 pl-1.5 text-xs font-medium text-tm-blue-dark">
           {l}
-          <button onClick={() => onChange(value.filter((x) => x !== l))} className="rounded p-0.5 hover:bg-white/60" aria-label={`Remove label ${l}`}>
+          <button onClick={() => onChange(value.filter((x) => x !== l))} className="rounded p-0.5 hover:bg-tm-card/60" aria-label={`Remove label ${l}`}>
             <Icon name="x" size={10} />
           </button>
         </span>
@@ -1560,7 +1560,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
                   <div className="text-xs text-zinc-400">{project.lead_id === m.user_id ? "Project lead" : `@${profiles[m.user_id]?.username ?? "unknown"}`}</div>
                 </div>
                 {canManage ? (
-                  <select value={m.role} disabled={busy} onChange={(e) => setRole(m.user_id, e.target.value as "admin" | "member")} className="rounded-lg bg-transparent px-1 py-1 text-sm text-zinc-600 outline-none hover:bg-white">
+                  <select value={m.role} disabled={busy} onChange={(e) => setRole(m.user_id, e.target.value as "admin" | "member")} className="rounded-lg bg-transparent px-1 py-1 text-sm text-zinc-600 outline-none hover:bg-tm-card">
                     <option value="admin">Admin</option>
                     <option value="member">Member</option>
                   </select>
@@ -1568,7 +1568,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
                   <span className="text-xs text-zinc-500 capitalize">{m.role}</span>
                 )}
                 {(canManage || m.user_id === me.id) && (
-                  <button onClick={() => removePerson(m.user_id)} disabled={busy} title={m.user_id === me.id ? "Leave project" : "Remove from project"} className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-white hover:text-red-600">
+                  <button onClick={() => removePerson(m.user_id)} disabled={busy} title={m.user_id === me.id ? "Leave project" : "Remove from project"} className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-tm-card hover:text-red-600">
                     <Icon name="x" size={14} />
                   </button>
                 )}
@@ -1726,7 +1726,8 @@ export function SidebarProjects({ renderSection }: { renderSection: (children: R
               <button
                 key={p.id}
                 onClick={() => openProject(p.id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-[15px] transition md:py-1.5 ${active ? "tm-raised bg-white font-semibold text-tm-blue" : "text-zinc-600 hover:bg-white/70"}`}
+                aria-current={active ? "page" : undefined}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-[15px] transition md:py-1.5 ${active ? "bg-tm-card font-semibold text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-600 hover:bg-tm-surface"}`}
               >
                 <span className="flex w-5 justify-center">
                   <KeyBadge project={p} size={18} />
@@ -1737,7 +1738,7 @@ export function SidebarProjects({ renderSection }: { renderSection: (children: R
           })}
           <button
             onClick={() => openProject(null)}
-            className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition ${view === "projects" && !projectId ? "tm-raised bg-white font-semibold text-tm-blue" : "text-zinc-500 hover:bg-white"}`}
+            className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition ${view === "projects" && !projectId ? "bg-tm-card font-semibold text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-500 hover:bg-tm-surface hover:text-white"}`}
           >
             {mine.length ? "All projects" : "+ Browse projects"}
           </button>

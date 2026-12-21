@@ -19,7 +19,7 @@ const steps = [
 // Linked from the privacy policy and given to Google Play as the account deletion URL
 export default function DeleteAccount() {
   return (
-    <section className="bg-gradient-to-b from-tm-blue-light/70 to-white">
+    <section className="bg-gradient-to-b from-tm-blue-light/70 to-tm-card">
       <div className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 sm:py-24 lg:grid-cols-[1fr_1.2fr] lg:px-8">
         <div>
           <Eyebrow>{APP_NAME} account</Eyebrow>
@@ -33,7 +33,7 @@ export default function DeleteAccount() {
           <ol className="mt-4 space-y-3 text-[15px] text-zinc-600">
             {steps.map((s, i) => (
               <li key={i} className="flex gap-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-tm-blue text-xs font-semibold text-white">{i + 1}</span>
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-tm-blue text-xs font-semibold text-tm-on-blue">{i + 1}</span>
                 <span>{s}</span>
               </li>
             ))}

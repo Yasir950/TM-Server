@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function Contact() {
   return (
-    <section className="bg-gradient-to-b from-tm-blue-light/70 to-white">
+    <section className="bg-gradient-to-b from-tm-blue-light/70 to-tm-card">
       <div className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 sm:py-24 lg:grid-cols-[1fr_1.2fr] lg:px-8">
         <div>
           <Eyebrow>Contact us</Eyebrow>

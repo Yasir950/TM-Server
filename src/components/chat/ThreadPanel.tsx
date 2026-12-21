@@ -23,7 +23,7 @@ export default function ThreadPanel({ messageId, channelId }: { messageId: strin
   }, [messageId, messages.length, markThreadRead]);
 
   return (
-    <aside className="tm-slide-in tm-raised flex min-w-0 flex-1 flex-col overflow-hidden bg-white max-md:pb-[env(safe-area-inset-bottom)] md:rounded-2xl lg:w-[400px] lg:flex-none lg:shrink-0">
+    <aside className="tm-slide-in flex min-w-0 flex-1 flex-col overflow-hidden bg-tm-card max-md:pb-[env(safe-area-inset-bottom)] md:border-l md:border-tm-line lg:w-[400px] lg:flex-none lg:shrink-0">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-2 md:px-5">
         <MobileBack onClick={() => setThread(null)} />
         <div className="min-w-0 flex-1">

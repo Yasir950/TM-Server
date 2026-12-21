@@ -6,7 +6,7 @@ import { COMPANY_SIZES } from "@/lib/reviews";
 import { Star } from "@/components/site/Stars";
 
 const field =
-  "w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-[15px] outline-none transition focus:border-tm-blue focus:ring-4 focus:ring-tm-blue/10";
+  "w-full rounded-xl border border-zinc-300 bg-tm-card px-3.5 py-2.5 text-[15px] outline-none transition focus:border-tm-blue focus:ring-4 focus:ring-tm-blue/10";
 const label = "mb-1.5 block text-sm font-medium text-zinc-800";
 const optional = <span className="font-normal text-zinc-400">(optional)</span>;
 
@@ -40,7 +40,7 @@ export default function ReviewForm({ countries }: { countries: string[] }) {
 
   if (state === "sent")
     return (
-      <div className="flex flex-col items-center justify-center rounded-3xl border border-zinc-200 bg-white p-10 text-center shadow-sm">
+      <div className="flex flex-col items-center justify-center rounded-3xl border border-zinc-200 bg-tm-card p-10 text-center shadow-sm">
         <span className="flex h-14 w-14 items-center justify-center rounded-full bg-tm-green/15 text-2xl text-tm-green">✓</span>
         <h3 className="mt-5 text-2xl font-bold">Thanks for your review, {f.name.split(" ")[0]}!</h3>
         <p className="mt-2 max-w-sm text-zinc-600">It&apos;s now live on our site.</p>
@@ -51,7 +51,7 @@ export default function ReviewForm({ countries }: { countries: string[] }) {
   const shown = hover || f.rating;
 
   return (
-    <form onSubmit={submit} className="space-y-5 rounded-3xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+    <form onSubmit={submit} className="space-y-5 rounded-3xl border border-zinc-200 bg-tm-card p-6 shadow-sm sm:p-8">
       <div>
         <span className={label}>Your rating</span>
         <div className="flex items-center gap-3">
@@ -119,7 +119,7 @@ export default function ReviewForm({ countries }: { countries: string[] }) {
       <input className="hidden" tabIndex={-1} autoComplete="off" value={f.website} onChange={set("website")} aria-hidden />
       {error && <p className="text-sm text-red-600">{error}</p>}
       <button
-        className="w-full rounded-xl bg-tm-blue px-5 py-3.5 text-base font-semibold text-white transition hover:bg-tm-blue-dark active:scale-[0.99] disabled:opacity-60"
+        className="w-full rounded-xl bg-tm-blue px-5 py-3.5 text-base font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-[0.99] disabled:opacity-60"
         disabled={state === "sending"}
       >
         {state === "sending" ? "Sending…" : "Submit review"}

@@ -8,9 +8,9 @@ export const metadata: Metadata = { title: `Page not found | ${APP_NAME}` };
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-full flex-col bg-white text-zinc-900">
+    <div className="flex min-h-full flex-col bg-tm-card text-zinc-900">
       <Header />
-      <main className="flex flex-1 items-center justify-center bg-gradient-to-b from-tm-blue-light/60 to-white px-4 py-24">
+      <main className="flex flex-1 items-center justify-center bg-gradient-to-b from-tm-blue-light/60 to-tm-card px-4 py-24">
         <div className="max-w-lg text-center">
           <Eyebrow>404</Eyebrow>
           <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Page not found</h1>

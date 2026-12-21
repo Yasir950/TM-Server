@@ -11,7 +11,7 @@ screenshots. The source is in [`desktop/`](../desktop). Builds exist for Windows
 
 - **Install** `Workchime-Setup.exe` (Windows, one-click per-user install) or `Workchime.dmg` (macOS). The web app's
   logo menu (top-left mark, `AppMenu` in [Chat.tsx](../src/components/chat/Chat.tsx)) offers the right installer
-  for the OS, and the public `/download` page lists them too. Inside the desktop app the menu says "You're using the
+  on Windows and macOS, and links phones, tablets and other systems to the public `/download` page, which lists both. Inside the desktop app the menu says "You're using the
   desktop app" instead.
 - **Sign in through the browser.** A signed-out desktop window shows "Welcome to Workchime" with a **Sign in with your
   browser** button. The system browser opens `/desktop-auth`, the user signs in or signs up there, and the browser
@@ -22,7 +22,8 @@ screenshots. The source is in [`desktop/`](../desktop). Builds exist for Windows
   *Open at login* (checkbox, only enabled in packaged builds); *Quit Workchime*.
 - **Open at login.** On by default the first time a packaged build runs. The app then starts hidden in the tray.
 - **Incoming calls** appear in a small always-on-top window in the middle of the screen, even while the main window is
-  hidden in the tray, with **Answer** and **Decline** (Escape declines).
+  hidden in the tray, with **Answer** and **Decline** (Escape declines once the window has focus). It appears without
+  taking focus, so typing in another app can't answer a call by accident.
 - **Scheduled meetings** that start ring the same way, labelled "Scheduled call starting".
 - **Calls open in their own window** (520 x 420, title "Workchime call"), like a Slack huddle window.
 - **Screen sharing** in calls shows a "Choose what to share" picker with *Entire screen* and *Window* tabs and live
@@ -76,7 +77,8 @@ desktop app" button and to detect builds too old to update themselves.
 ### Permissions
 
 `setPermissionRequestHandler` grants `media`, `notifications`, `display-capture`, `clipboard-sanitized-write` and
-`fullscreen` only to pages on `ORIGIN`, and denies everything else. On macOS the app also calls
+`fullscreen` only when the requesting frame is on `ORIGIN` (an embedded page from another origin is refused), and denies
+everything else. On macOS the app also calls
 `systemPreferences.askForMediaAccess` for microphone and camera at startup.
 
 ### Login item
@@ -97,7 +99,10 @@ the checkbox reflects changes made in OS settings. On macOS and Linux it is also
 - Any other URL on the app origin: allowed.
 - Other http, https, mailto and tel URLs: opened in the default browser and denied in-app.
 
-Child windows get the same open handler, and any `will-navigate` away from the origin goes to the default browser.
+Child windows get the same open handler. A `will-navigate` away from the origin, in the main window or a child, is
+cancelled; http, https, mailto and tel URLs then open in the default browser, and other schemes (`file:`, `ms-msdt:`, …)
+are dropped rather than handed to the OS. The ring and picker windows are local pages that never navigate or open
+windows, so a link dropped on them does nothing.
 
 ### Incoming-call ring window
 
@@ -125,7 +130,9 @@ sequenceDiagram
   quiet). Meeting rings pass `meeting: true`, the meeting title as `caller` and "Organized by …" as `where`.
 - `showRing` sanitises its input: caller up to 120 characters (default "Someone"), where up to 160, avatar only if it is
   an `https://` URL. The window is centred on the display under the cursor, frameless, not resizable, and set
-  always-on-top at the `screen-saver` level. It closes itself after 45 seconds in case the web app never sends `ringEnd`
+  always-on-top at the `screen-saver` level. It is shown with `showInactive()` (and `acceptFirstMouse` on macOS), so it
+  does not take focus from the app the user is typing in: Answer has autofocus, and a stray Enter or Space would otherwise
+  answer the call. It closes itself after 45 seconds in case the web app never sends `ringEnd`
   (the web app rings for 30 seconds).
 - [ring.html](../desktop/ring.html) has a strict CSP (`default-src 'none'`, images from https and data only) and shows
   the avatar or an initial, the caller name, the location, and Answer / Decline buttons. The whole window is draggable
@@ -208,7 +215,8 @@ sequenceDiagram
 
 - The `state` is kept on disk, so the link still works if the app was quit and is relaunched by the link. A link
   whose `state` does not match the sign-in this app started, or is older than 30 minutes, is ignored. Someone else's
-  link therefore cannot sign the app into their account.
+  link therefore cannot sign the app into their account. A refused link (for example a second click on **Open
+  Workchime** after the first one was used) still brings the window forward.
 - If the token arrives before the window exists, it is held until the web app calls `takeAuth()` on load.
 - [desktop-auth/page.tsx](../src/app/desktop-auth/page.tsx): without `?state` it tells the user to start from the
   desktop app. Signed out, it shows `Auth` with `redirectTo` set to itself, so confirmation and reset emails come back
@@ -304,7 +312,7 @@ Pages: `/desktop-auth` ([page.tsx](../src/app/desktop-auth/page.tsx)) is served 
 | `WORKCHIME_URL` | Build machine / Actions variable, or a dev shell | App origin to load. `configure-url.mjs` requires it for packaging: HTTPS with path `/`, or `localhost` with path `/app`, with no query or hash. The workflow defaults to `https://app.workchime.app`. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Web deployment | Needed by `/api/desktop-auth` |
 | `VERCEL_DEPLOYMENT_ID` / `VERCEL_GIT_COMMIT_SHA` / `NEXT_DEPLOYMENT_ID` | Web deployment | Version reported by `/api/version` |
-| `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Web deployment | Installer links in the logo menu and download page. The defaults are `/download/Workchime-Setup.exe` and `/download/Workchime.dmg`. `.env.example` suggests the GitHub `desktop-latest` assets. |
+| `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Web deployment | Installer links in the logo menu and download page (trimmed). The defaults are `Workchime-Setup.exe` and `Workchime.dmg` on the GitHub `desktop-latest` release (`DESKTOP_RELEASE` in brand.ts). |
 | `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | GitHub Actions secrets | macOS signing and notarization (optional) |
 
 Supabase Auth must allow redirects to `https://app.workchime.app/desktop-auth` (README), so confirmation and reset emails
@@ -322,6 +330,14 @@ npm start            # rasterizes icons, then electron .
 
 `npm start` loads `runtime-config.json` if one is present. Otherwise it uses `WORKCHIME_URL`, or
 `http://localhost:3000/app`. Run the web app with `npm run dev` at the repo root.
+
+- A development run uses the same userData folder (`%APPDATA%\Workchime`) and single-instance lock as an installed
+  Workchime. If the installed app is running, `npm start` just brings that one forward and exits. Quit it, or run
+  `npm start -- --user-data-dir=<some other folder>`.
+- A development run registers `workchime://` to `electron.exe` (current user), replacing the installed app's
+  registration. Starting the installed app again puts it back (every start calls `setAsDefaultProtocolClient`).
+- If `electron .` fails with "Electron failed to install correctly", the binary download in
+  `node_modules/electron` did not finish (`dist/` holds only `locales`, no `path.txt`). Reinstall the package.
 
 Scripts in [package.json](../desktop/package.json):
 
@@ -407,13 +423,9 @@ instead of OS notifications for calls, and activity tracking (desktop only). See
 
 ## Limitations and notes
 
-- **Installer link defaults may 404.** `DESKTOP_WIN_URL` / `DESKTOP_MAC_URL` default to `/download/Workchime-Setup.exe`
-  and `/download/Workchime.dmg`, but there is no `public/download/` directory in the repo, and `/download` is a site page.
-  Unless `NEXT_PUBLIC_DESKTOP_*_URL` is set, those links probably do not resolve. `.env.example` says they "default to
-  public/download/".
 - **Hardcoded release location.** `publish` in package.json and `DESKTOP_RELEASE` in brand.ts both name the GitHub repo
   directly. Moving the repository means updating both.
-- **`runtime-config.json` is generated but not gitignored.** It is untracked, but a local copy left over from packaging
+- **A leftover `runtime-config.json` wins.** The file is gitignored, but a local copy left over from packaging
   overrides `WORKCHIME_URL` on `npm start`, so a development run then loads production. Delete it for local work.
 - **Windows signing** is not set up. The Windows job also receives `CSC_LINK` when that secret exists; whether
   electron-builder then tries to sign the exe with the macOS certificate has not been verified.

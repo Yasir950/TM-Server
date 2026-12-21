@@ -229,7 +229,7 @@ function PinButton({ pinned, light, small, onClick }: { pinned: boolean; light?:
       title={pinned ? "Unpin" : "Pin"}
       aria-label={pinned ? "Unpin" : "Pin"}
       aria-pressed={pinned}
-      className={`flex shrink-0 items-center justify-center rounded-full shadow-sm backdrop-blur transition active:scale-95 ${small ? "h-6 w-6" : "h-7 w-7"} ${pinned ? "bg-tm-blue text-white" : light ? "bg-white/90 text-zinc-700 ring-1 ring-zinc-200/80 hover:bg-white" : "bg-black/50 text-white hover:bg-black/70"}`}
+      className={`flex shrink-0 items-center justify-center rounded-full shadow-sm backdrop-blur transition active:scale-95 ${small ? "h-6 w-6" : "h-7 w-7"} ${pinned ? "bg-tm-blue text-tm-on-blue" : light ? "bg-white/90 text-zinc-700 ring-1 ring-zinc-200/80 hover:bg-tm-card" : "bg-black/50 text-white hover:bg-black/70"}`}
     >
       <Icon name="pin" size={small ? 12 : 14} />
     </button>
@@ -328,7 +328,7 @@ function ScreenTile({
   onStop?: () => void;
 }) {
   return (
-    <div className="group relative h-full min-h-0 w-full min-w-0 overflow-hidden rounded-2xl bg-zinc-900 ring-2 ring-tm-blue/30">
+    <div className="group relative h-full min-h-0 w-full min-w-0 overflow-hidden rounded-2xl bg-[#0f172a] ring-2 ring-tm-blue/30">
       <div className="absolute inset-0">
         <Video stream={stream} contain />
       </div>
@@ -379,7 +379,7 @@ function Btn({ dark, on, danger, disabled, title, onClick, children }: { dark?: 
   const tone = danger
     ? "bg-red-500 px-3.5 font-semibold text-white hover:bg-red-600"
     : on
-      ? dark ? "bg-white text-slate-900" : "bg-zinc-800 text-white"
+      ? dark ? "bg-white text-slate-900" : "bg-tm-ink text-tm-card"
       : dark ? "bg-white/10 hover:bg-white/20" : "border border-tm-line text-zinc-600 hover:bg-tm-surface";
   return (
     <button onClick={onClick} disabled={disabled} title={title} aria-label={title} className={`flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-xl text-sm transition active:scale-95 disabled:opacity-40 ${tone}`}>
@@ -903,7 +903,7 @@ export default function Huddle({
           <Icon name="smile" />
         </Btn>
         {picking && (
-          <div className={`tm-pop absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 gap-0.5 rounded-xl p-1 ${dark ? "bg-slate-800" : "tm-float bg-white"}`}>
+          <div className={`tm-pop absolute bottom-full left-1/2 z-10 mb-2 flex -translate-x-1/2 gap-0.5 rounded-xl p-1 ${dark ? "bg-slate-800" : "tm-float bg-tm-card"}`}>
             {REACTIONS.map((e) => (
               <button key={e} onClick={() => react(e)} title={`React ${e}`} className={`flex h-9 w-9 items-center justify-center rounded-lg text-xl transition hover:scale-110 active:scale-95 ${dark ? "hover:bg-white/10" : "hover:bg-tm-surface"}`}>
                 {e}
@@ -976,7 +976,7 @@ export default function Huddle({
   // mini: the small panel floating over the app (Slack's huddle panel), dragged by its header
   const screen = (mini: boolean) => (
     // Framed in the app's colors: a green-to-blue header band and a green border round the window
-    <div className={`flex h-full flex-col bg-white text-zinc-900 ${mini ? "" : "border-[3px] border-tm-green"}`}>
+    <div className={`flex h-full flex-col bg-tm-card text-zinc-900 ${mini ? "" : "border-[3px] border-tm-green"}`}>
       <header
         onPointerDown={mini ? startDrag : undefined}
         onDoubleClick={mini ? resetPos : undefined}
@@ -996,7 +996,7 @@ export default function Huddle({
           </button>
         )}
         <span
-          className={`h-2 w-2 shrink-0 rounded-full ring-2 ring-white/40 ${alone ? "bg-amber-300" : "bg-white"} ${calling ? "animate-pulse" : ""}`}
+          className={`h-2 w-2 shrink-0 rounded-full ring-2 ring-white/40 ${alone ? "bg-amber-300" : "bg-tm-card"} ${calling ? "animate-pulse" : ""}`}
         />
         <Icon name="headphones" size={16} className="shrink-0 text-white/90" />
         <span className="min-w-0 flex-1 truncate text-sm">
@@ -1116,7 +1116,7 @@ export default function Huddle({
 
         {error && <p className="text-center text-xs text-amber-600">{error}</p>}
         <div className="flex justify-center">
-          <div className={`rounded-2xl bg-white shadow-md ring-2 ring-tm-green/35 ${mini ? "p-1" : "p-1.5"}`}>
+          <div className={`rounded-2xl bg-tm-card shadow-md ring-2 ring-tm-green/35 ${mini ? "p-1" : "p-1.5"}`}>
             {controls(mini)}
           </div>
         </div>
@@ -1150,7 +1150,7 @@ export default function Huddle({
       {popout ? (
         createPortal(screen(false), popout.document.body)
       ) : launching ? null : expanded ? (
-        <div className="tm-fade fixed inset-0 z-50 bg-white pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">{screen(false)}</div>
+        <div className="tm-fade fixed inset-0 z-50 bg-tm-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">{screen(false)}</div>
       ) : (
         card
       )}
@@ -1169,7 +1169,7 @@ export function HuddleElsewhere() {
   const { huddle, huddleElsewhere, huddleName, takeHuddleHere, leaveHuddleElsewhere } = useChat();
   if (huddle || !huddleElsewhere) return null;
   return (
-    <div className="tm-pop tm-float fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-white py-2 pr-2 pl-3">
+    <div className="tm-pop tm-float fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-tm-card py-2 pr-2 pl-3">
       <Icon name="headphones" size={18} className="shrink-0 text-tm-green" />
       <span className="min-w-0 flex-1 truncate text-sm">
         <span className="font-semibold">{CALL}</span>
@@ -1287,7 +1287,7 @@ export function IncomingHuddle() {
       <div
         role="alertdialog"
         aria-label={ring.meeting ? `${ring.title} is starting` : `${displayName(caller)} is calling you`}
-        className="tm-pop tm-float flex w-full max-w-sm flex-col items-center rounded-3xl bg-white px-8 pt-10 pb-8 text-center"
+        className="tm-pop tm-float flex w-full max-w-sm flex-col items-center rounded-3xl bg-tm-card px-8 pt-10 pb-8 text-center"
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
           <Icon name={ring.meeting ? "calendar" : "headphones"} size={14} />
@@ -1322,7 +1322,7 @@ export function IncomingHuddle() {
             <Icon name="phoneOff" size={18} />
             Decline
           </button>
-          <button onClick={join} autoFocus className="flex items-center justify-center gap-2 rounded-xl bg-tm-blue py-3 text-sm font-semibold text-white transition hover:bg-tm-blue-dark active:scale-[0.98]">
+          <button onClick={join} autoFocus className="flex items-center justify-center gap-2 rounded-xl bg-tm-blue py-3 text-sm font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-[0.98]">
             <Icon name="headphones" size={18} />
             Join
           </button>

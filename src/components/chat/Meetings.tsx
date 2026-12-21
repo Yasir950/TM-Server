@@ -241,7 +241,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
 
   const start = new Date(m.starts_at);
   return (
-    <div className={`tm-fade-up flex gap-4 rounded-2xl border bg-white p-4 ${live ? "border-tm-green/50" : "border-tm-line"} ${over || m.cancelled_at ? "opacity-60" : ""}`}>
+    <div className={`tm-fade-up flex gap-4 rounded-2xl border bg-tm-card p-4 ${live ? "border-tm-green/50" : "border-tm-line"} ${over || m.cancelled_at ? "opacity-60" : ""}`}>
       <div className="flex w-12 shrink-0 flex-col items-center rounded-xl bg-tm-surface py-1.5">
         <span className="text-[11px] font-semibold text-zinc-500 uppercase">{start.toLocaleDateString([], { month: "short" })}</span>
         <span className="text-xl leading-tight font-bold">{start.getDate()}</span>
@@ -261,7 +261,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
           {m.meeting_invitees.slice(0, 8).map((i) => (
             <span key={i.user_id} className={`relative ${i.response === "declined" ? "opacity-35 grayscale" : ""}`}>
               <Avatar profile={profiles[i.user_id]} size={22} />
-              {i.response === "accepted" && <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-tm-green" />}
+              {i.response === "accepted" && <span className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-tm-ring bg-tm-green" />}
             </span>
           ))}
           <span className="ml-1 text-xs text-zinc-400">
@@ -351,7 +351,7 @@ export function MeetingBanner({ channelId }: { channelId: string }) {
         <span className="text-zinc-600">{live ? ` is happening now · until ${timeOf(new Date(meetingEnd(m)).toISOString())}` : ` starts at ${timeOf(m.starts_at)}`}</span>
       </span>
       {live && (
-        <button onClick={() => join(m)} className="shrink-0 rounded-lg bg-tm-blue px-3 py-1 text-xs font-semibold text-white transition hover:bg-tm-blue-dark">
+        <button onClick={() => join(m)} className="shrink-0 rounded-lg bg-tm-blue px-3 py-1 text-xs font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark">
           Join
         </button>
       )}

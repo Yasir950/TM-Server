@@ -16,7 +16,7 @@ const INVITE_KEY = "tm-invite";
 export const inviteUrl = (token: string) => appHref(`/?invite=${encodeURIComponent(token)}`);
 const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
 const roleTag: Record<Role, string> = {
-  owner: "bg-tm-blue text-white",
+  owner: "bg-tm-blue text-tm-on-blue",
   admin: "bg-tm-blue-light text-tm-blue-dark",
   member: "bg-tm-green-light text-tm-green",
   guest: "bg-amber-50 text-amber-700",
@@ -38,7 +38,7 @@ const clearInvite = () => {
 
 export function CompanyLogo({ company, size = 32 }: { company?: Pick<Company, "name" | "logo_url"> | null; size?: number }) {
   return (
-    <div className="shrink-0 overflow-hidden rounded-[30%] bg-tm-blue text-white" style={{ width: size, height: size }}>
+    <div className="shrink-0 overflow-hidden rounded-[30%] bg-tm-blue text-tm-on-blue" style={{ width: size, height: size }}>
       {company?.logo_url ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={company.logo_url} alt="" className="h-full w-full object-cover" />
@@ -89,7 +89,7 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 );
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="space-y-3 rounded-2xl border border-tm-line bg-white p-5">
+  <section className="space-y-3 rounded-2xl border border-tm-line bg-tm-card p-5">
     <h2 className="text-sm font-semibold text-zinc-500">{title}</h2>
     {children}
   </section>
@@ -200,7 +200,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
       <Logo height={48} />
       <h1 className="mt-8 text-center text-3xl font-bold">Welcome{me ? `, ${displayName(me).split(" ")[0]}` : ""}</h1>
       <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">Create a company for your team, or join one you&apos;ve been invited to.</p>
-      <div className="tm-raised mt-8 w-full max-w-md rounded-2xl bg-white p-6">{body}</div>
+      <div className="tm-raised mt-8 w-full max-w-md rounded-2xl bg-tm-card p-6">{body}</div>
       <p className="mt-6 text-sm text-zinc-500">
         Not you?{" "}
         <button className="font-semibold text-tm-blue hover:underline" onClick={signOut}>
@@ -256,20 +256,21 @@ export function InviteFromUrl() {
   );
 }
 
-// Sidebar header: current company + switcher --------------------------------
+// Top bar workspace switcher -----------------------------------------------
 
 export function CompanySwitcher() {
   const { company, companies, switchCompany, setView } = useChat();
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   return (
-    <div className="relative mb-2">
-      <button onClick={() => setOpen(!open)} className="flex max-w-full items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-white">
-        <span className="truncate text-lg font-bold text-zinc-900">{company?.name}</span>
-        <Icon name="chevronDown" size={18} className="text-zinc-600" />
+    <div className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+      <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-white/10">
+        <CompanyLogo company={company} size={32} />
+        <span className="truncate text-lg font-semibold text-white">{company?.name}</span>
+        <Icon name="chevronDown" size={16} className="text-white/60" />
       </button>
       {open && (
-        <div className="tm-pop tm-float absolute top-12 right-0 left-0 z-40 rounded-2xl bg-white p-2 text-sm" onMouseLeave={() => setOpen(false)}>
+        <div className="tm-pop tm-float absolute top-10 left-0 z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm" onMouseLeave={() => setOpen(false)}>
           {companies.map((c) => (
             <button key={c.id} onClick={() => (setOpen(false), c.id !== company?.id && switchCompany(c.id))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-tm-blue-light">
               <CompanyLogo company={c} size={22} />
@@ -386,11 +387,11 @@ export function MembersView() {
               <li key={m.user_id}>
                 <button
                   onClick={() => showMember(m.user_id)}
-                  className="tm-fade-up flex h-full w-full flex-col overflow-hidden rounded-xl border border-tm-line bg-white text-left transition hover:-translate-y-px hover:border-tm-blue/30"
+                  className="tm-fade-up flex h-full w-full flex-col overflow-hidden rounded-xl border border-tm-line bg-tm-card text-left transition hover:-translate-y-px hover:border-tm-blue/30"
                 >
                   <span className="relative block">
                     <Photo profile={p} className={`aspect-square w-full ${m.status === "deactivated" ? "opacity-50 grayscale" : ""}`} />
-                    {m.status === "active" && <span title={label} className={`absolute right-1.5 bottom-1.5 h-3 w-3 rounded-full border-2 border-white ${dot}`} />}
+                    {m.status === "active" && <span title={label} className={`absolute right-1.5 bottom-1.5 h-3 w-3 rounded-full border-2 border-tm-ring ${dot}`} />}
                   </span>
                   <span className="block min-w-0 p-2">
                     <span className="flex items-center gap-1 text-sm font-semibold text-zinc-900">
@@ -415,7 +416,7 @@ export function MembersView() {
           <section className="space-y-2 border-t border-tm-line pt-4">
             <h3 className="text-sm font-semibold text-zinc-900">Pending invitations ({pending.length})</h3>
             {pendingNote && <p className="text-xs text-zinc-500">{pendingNote}</p>}
-            <ul className="divide-y divide-tm-line rounded-xl border border-tm-line bg-white text-sm">
+            <ul className="divide-y divide-tm-line rounded-xl border border-tm-line bg-tm-card text-sm">
               {pending.map((i) => (
                 <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                   <span className="min-w-0 flex-1 truncate font-medium">{i.email}</span>

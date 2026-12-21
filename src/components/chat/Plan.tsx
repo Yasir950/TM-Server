@@ -41,7 +41,7 @@ export function Locked({ title, children }: { title: string; children: React.Rea
     <section className="rounded-2xl border border-dashed border-tm-line bg-tm-surface/60 p-5">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-500">
         {title}
-        <span className="rounded-md bg-tm-blue px-1.5 py-0.5 text-[10px] font-semibold text-white">PRO</span>
+        <span className="rounded-md bg-tm-blue px-1.5 py-0.5 text-[10px] font-semibold text-tm-on-blue">PRO</span>
       </h2>
       <p className="mt-1 text-sm text-zinc-500">{children}</p>
     </section>
@@ -88,7 +88,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
   };
 
   return (
-    <section className="rounded-2xl border border-tm-line bg-white p-5">
+    <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <h2 className="text-sm font-semibold text-zinc-500">Plan</h2>

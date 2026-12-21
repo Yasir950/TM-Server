@@ -13,6 +13,20 @@ const ORIGIN = new URL(APP_URL).origin;
 // Sign-in links from the website: workchime://auth?state=…&token_hash=…
 const PROTOCOL = "workchime";
 
+// True for a URL on the app origin; false for anything else, including an empty or unparsable URL
+function onOrigin(url) {
+  try {
+    return new URL(url).origin === ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+// Only web, mail and phone links go to the OS: other schemes (file:, ms-msdt:, search-ms:, …) can start programs
+function openOutside(url) {
+  if (/^(https?|mailto|tel):/i.test(url)) shell.openExternal(url);
+}
+
 let win;
 let tray;
 let quitting = false;
@@ -48,8 +62,9 @@ async function start() {
   ses.setUserAgent(`${ses.getUserAgent()} WorkchimeDesktop/${app.getVersion()}`);
 
   // Mic, camera, notifications and screen share for our own origin only
-  ses.setPermissionRequestHandler((wc, permission, cb) => {
-    const ok = new URL(wc.getURL()).origin === ORIGIN;
+  // Checked against the frame that asks (an embedded page from elsewhere doesn't get our permissions)
+  ses.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const ok = onOrigin(details?.requestingUrl || wc.getURL());
     cb(ok && ["media", "notifications", "display-capture", "clipboard-sanitized-write", "fullscreen"].includes(permission));
   });
 
@@ -82,7 +97,7 @@ async function start() {
   }
 
   // From the web app (preload.js): a notification was clicked, or a call is ringing
-  const fromApp = (e) => e.senderFrame && new URL(e.senderFrame.url).origin === ORIGIN;
+  const fromApp = (e) => !!e.senderFrame && onOrigin(e.senderFrame.url);
   ipcMain.on("show", (e) => fromApp(e) && showWindow());
   ipcMain.on("ring", (e, info) => {
     if (!fromApp(e) || !win) return;
@@ -125,9 +140,9 @@ async function start() {
     wc.on("did-create-window", (child) => {
       child.webContents.setWindowOpenHandler(openHandler);
       child.webContents.on("will-navigate", (ev, url) => {
-        if (new URL(url).origin === ORIGIN) return;
+        if (onOrigin(url)) return;
         ev.preventDefault();
-        if (/^(https?|mailto|tel):/.test(url)) shell.openExternal(url);
+        openOutside(url);
       });
     });
   });
@@ -174,15 +189,26 @@ function showRing(info) {
     title: "Incoming call",
     backgroundColor: "#ffffff",
     show: false,
+    // macOS: the first click on the (unfocused) window presses the button instead of only focusing it
+    acceptFirstMouse: true,
     webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "ring-preload.js") },
   });
+  lockLocalPage(w);
   w.setAlwaysOnTop(true, "screen-saver");
-  w.once("ready-to-show", () => w.show());
+  // Without taking focus: Answer has autofocus, so a key pressed while typing elsewhere would answer the call
+  w.once("ready-to-show", () => w.showInactive());
   w.on("closed", () => ringWin === w && (ringWin = null));
   w.loadFile(path.join(__dirname, "ring.html"));
   ringWin = w;
   // In case the web app never says the ring ended (it rings for 30 seconds)
   ringTimer = setTimeout(closeRing, 45_000);
+}
+
+// The app's own local pages (ring, picker) never navigate or open windows: a link dropped on one would load in it,
+// next to its preload's IPC
+function lockLocalPage(w) {
+  w.webContents.on("will-navigate", (e) => e.preventDefault());
+  w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 }
 
 function closeRing() {
@@ -228,6 +254,7 @@ function pickSource(sources, parent) {
       resolve(sources.find((s) => s.id === id) ?? null);
       if (!picker.isDestroyed()) picker.close();
     };
+    lockLocalPage(picker);
     picking = { wc, list, finish };
     picker.on("closed", () => finish(null));
     picker.once("ready-to-show", () => picker.show());
@@ -247,26 +274,27 @@ function beginSignIn() {
 }
 
 function handleLink(url) {
-  let link;
+  let link = null;
   try {
     link = new URL(url);
-  } catch {
-    return;
-  }
-  if (link.protocol !== `${PROTOCOL}:` || link.hostname !== "auth") return;
+  } catch {}
+  if (!link || link.protocol !== `${PROTOCOL}:` || link.hostname !== "auth") return win && showWindow();
   let saved = null;
   try {
     saved = JSON.parse(fs.readFileSync(stateFile(), "utf8"));
   } catch {}
   const token = link.searchParams.get("token_hash");
   // Only the sign-in this app started, so a link from someone else can't sign it into their account
-  if (!saved || !token || link.searchParams.get("state") !== saved.state || Date.now() - saved.at > SIGN_IN_WINDOW) return;
-  fs.rmSync(stateFile(), { force: true });
-  pendingToken = token;
-  // Before the window exists the web app takes the token when it loads
+  const ok = !!saved && !!token && link.searchParams.get("state") === saved.state && Date.now() - saved.at <= SIGN_IN_WINDOW;
+  if (ok) {
+    fs.rmSync(stateFile(), { force: true });
+    pendingToken = token;
+  }
+  // Before the window exists the web app takes the token when it loads. A link that was refused (used already,
+  // say, from clicking "Open Workchime" a second time) still brings the app forward rather than doing nothing.
   if (!win) return;
   showWindow();
-  win.webContents.send("auth");
+  if (ok) win.webContents.send("auth");
 }
 
 // Activity tracker: when the company's admins track this member (src/components/chat/Tracking.tsx asks the server and
@@ -552,10 +580,9 @@ function createWindow() {
 
   win.webContents.setWindowOpenHandler(openHandler);
   win.webContents.on("will-navigate", (e, url) => {
-    if (new URL(url).origin !== ORIGIN) {
-      e.preventDefault();
-      shell.openExternal(url);
-    }
+    if (onOrigin(url)) return;
+    e.preventDefault();
+    openOutside(url);
   });
 
   // Offline or server down: retry rather than leave a blank window
@@ -588,7 +615,7 @@ function openHandler({ url, frameName }) {
       overrideBrowserWindowOptions: { width: 520, height: 420, minWidth: 360, minHeight: 300, autoHideMenuBar: true, title: "Workchime call", backgroundColor: "#ffffff" },
     };
   if (origin === ORIGIN) return { action: "allow" };
-  if (/^(https?|mailto|tel):/.test(url)) shell.openExternal(url);
+  openOutside(url);
   return { action: "deny" };
 }
 
@@ -600,8 +627,8 @@ function contextMenu(wc, p) {
     if (!items.length) items.push({ label: "No suggestions", enabled: false });
     items.push({ label: "Add to dictionary", click: () => wc.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: "separator" });
   }
-  if (p.linkURL && /^(https?|mailto):/.test(p.linkURL)) {
-    items.push({ label: "Open link in browser", click: () => shell.openExternal(p.linkURL) }, { label: "Copy link", click: () => clipboard.writeText(p.linkURL) }, { type: "separator" });
+  if (p.linkURL && /^(https?|mailto):/i.test(p.linkURL)) {
+    items.push({ label: "Open link in browser", click: () => openOutside(p.linkURL) }, { label: "Copy link", click: () => clipboard.writeText(p.linkURL) }, { type: "separator" });
   }
   if (p.mediaType === "image" && p.srcURL) {
     items.push({ label: "Copy image", click: () => wc.copyImageAt(p.x, p.y) }, { label: "Save image as…", click: () => wc.downloadURL(p.srcURL) }, { type: "separator" });

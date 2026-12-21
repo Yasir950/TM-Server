@@ -39,7 +39,7 @@ function initials(name: string) {
 function ReviewCard({ r }: { r: Review }) {
   const meta = [r.company, r.company_size && `${r.company_size} people`, r.country].filter(Boolean).join(" · ");
   return (
-    <figure className="flex h-full flex-col rounded-2xl border border-zinc-200 bg-white p-7 shadow-sm">
+    <figure className="flex h-full flex-col rounded-2xl border border-zinc-200 bg-tm-card p-7 shadow-sm">
       <Stars rating={r.rating} />
       <blockquote className="mt-4 flex-1 leading-7 whitespace-pre-line text-zinc-700">{r.description}</blockquote>
       <figcaption className="mt-6 flex items-center gap-3">
@@ -111,7 +111,7 @@ export async function ReviewsPage() {
   const reviews = await getApprovedReviews();
   return (
     <>
-      <section className="bg-gradient-to-b from-tm-blue-light/70 to-white">
+      <section className="bg-gradient-to-b from-tm-blue-light/70 to-tm-card">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 sm:py-24 lg:px-8">
           <div className="mx-auto max-w-2xl text-center">
             <Eyebrow>Reviews</Eyebrow>

@@ -132,7 +132,7 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
   const [, icon, title, subtitle] = SECTIONS.find(([id]) => id === section)!;
   const tone = SECTION_TONE[section];
   return (
-    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: `linear-gradient(135deg, ${RAIL} 0%, #0d1f9e 60%, #0755f4 140%)` }}>
+    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: `linear-gradient(135deg, ${RAIL} 0%, #0d1f9e 60%, #0678f5 140%)` }}>
       <header className="flex h-14 shrink-0 items-center gap-3 px-3 md:px-5">
         <Mark size={28} className="rounded-[25%] shadow-lg shadow-black/20" />
         <span className="text-[17px] font-semibold tracking-tight text-white">{APP_NAME}</span>
@@ -158,7 +158,7 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
                   key={id}
                   onClick={() => setSection(id)}
                   className={`group flex shrink-0 items-center gap-3 rounded-xl px-2 py-1.5 text-left text-[15px] whitespace-nowrap transition md:w-full ${
-                    on ? "bg-white font-semibold text-zinc-900 shadow-sm ring-1 ring-tm-line" : "text-zinc-600 hover:bg-white/70 hover:text-zinc-900"
+                    on ? "bg-tm-card font-semibold text-zinc-900 shadow-sm ring-1 ring-tm-line" : "text-zinc-600 hover:bg-tm-card/70 hover:text-zinc-900"
                   }`}
                 >
                   <span className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${on ? `${t.solid} text-white shadow-sm` : `${t.soft} ${t.text} group-hover:scale-105`}`}>
@@ -179,7 +179,7 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
             Sign out
           </button>
         </aside>
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white shadow-sm ring-1 ring-tm-line md:rounded-3xl">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-tm-card shadow-sm ring-1 ring-tm-line md:rounded-3xl">
           <header className="flex h-16 shrink-0 items-center gap-3 border-b border-tm-line px-3 md:px-6">
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone.solid} text-white shadow-sm`}>
               <Icon name={icon} size={18} />
@@ -192,7 +192,7 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
               Sign out
             </button>
           </header>
-          <div key={section} className="tm-fade flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-tm-surface/60 to-white p-3 md:p-6">
+          <div key={section} className="tm-fade flex-1 space-y-4 overflow-y-auto bg-gradient-to-b from-tm-surface/60 to-tm-card p-3 md:p-6">
             {noticeBar}
             {body}
           </div>
@@ -289,7 +289,7 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
       {full && (
         <section
           className="relative overflow-hidden rounded-3xl p-6 text-white shadow-sm md:p-7"
-          style={{ background: `linear-gradient(120deg, ${RAIL} 0%, #1008d9 55%, #0755f4 100%)` }}
+          style={{ background: `linear-gradient(120deg, ${RAIL} 0%, #1008d9 55%, #0678f5 100%)` }}
         >
           <div className="pointer-events-none absolute -top-16 -right-10 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-20 left-1/3 h-48 w-48 rounded-full bg-tm-green/30 blur-3xl" />
@@ -319,7 +319,7 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map(([label, v, sub, ic, t]) => (
-          <div key={label} className="group relative overflow-hidden rounded-2xl border border-tm-line bg-white p-4 transition hover:-translate-y-0.5 hover:shadow-md">
+          <div key={label} className="group relative overflow-hidden rounded-2xl border border-tm-line bg-tm-card p-4 transition hover:-translate-y-0.5 hover:shadow-md">
             <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${t.bar}`} />
             <div className="flex items-start justify-between gap-2">
               <div className="text-xs font-medium text-zinc-500">{label}</div>
@@ -342,7 +342,7 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
         ))}
       </div>
 
-      <section className="rounded-2xl border border-tm-line bg-white p-5">
+      <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
         <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="text-sm font-semibold text-zinc-800">New companies per day</h2>
           <span className="text-xs text-zinc-400">last 30 days</span>
@@ -390,7 +390,7 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
 
       {full && (
         <div className="grid gap-3 lg:grid-cols-5">
-          <section className="rounded-2xl border border-tm-line bg-white p-5 lg:col-span-2">
+          <section className="rounded-2xl border border-tm-line bg-tm-card p-5 lg:col-span-2">
             <h2 className="mb-4 text-sm font-semibold text-zinc-800">Plans</h2>
             {!companies ? (
               <RowSkeleton count={3} size={20} />
@@ -412,7 +412,7 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
               </>
             )}
           </section>
-          <section className="rounded-2xl border border-tm-line bg-white p-5 lg:col-span-3">
+          <section className="rounded-2xl border border-tm-line bg-tm-card p-5 lg:col-span-3">
             <h2 className="mb-4 text-sm font-semibold text-zinc-800">
               Most active companies <span className="font-normal text-zinc-400">· messages in 7 days</span>
             </h2>
@@ -503,7 +503,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
         {shown && <span className="text-sm text-zinc-500">{shown.length} {shown.length === 1 ? "company" : "companies"}</span>}
       </div>
       {!shown && <RowSkeleton />}
-      <ul className="divide-y divide-tm-line overflow-hidden rounded-2xl border border-tm-line bg-white">
+      <ul className="divide-y divide-tm-line overflow-hidden rounded-2xl border border-tm-line bg-tm-card">
         {shown?.map((c) => (
           <li key={c.id} className={open === c.id ? "bg-tm-surface/40" : ""}>
             <div className="flex flex-wrap items-center gap-3 p-3 transition hover:bg-tm-surface/60">
@@ -562,7 +562,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
                   {chans?.map((ch, i) => (
                     <Fragment key={ch.id}>
                       {ch.kind === "dm" && chans[i - 1]?.kind !== "dm" && <li className="pt-3 pb-1 text-xs font-semibold tracking-wide text-zinc-400 uppercase">Direct messages</li>}
-                      <li className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-white">
+                      <li className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-tm-card">
                         <ChannelIcon kind={ch.kind} size={14} className="w-4 text-zinc-400" />
                         <span className="min-w-0 flex-1 truncate">
                           {ch.kind === "dm" ? ch.people || "Empty conversation" : ch.name}
@@ -625,7 +625,7 @@ function Requests({ notify }: { notify: (s: string) => void }) {
         {shown?.map((r) => (
           <li
             key={r.id}
-            className={`rounded-2xl border border-l-4 border-tm-line bg-white p-4 transition hover:shadow-sm ${r.handled_at ? "opacity-60" : ""} ${
+            className={`rounded-2xl border border-l-4 border-tm-line bg-tm-card p-4 transition hover:shadow-sm ${r.handled_at ? "opacity-60" : ""} ${
               r.kind === "general" ? "border-l-zinc-300" : r.kind === "upgrade" ? "border-l-tm-green" : "border-l-tm-blue"
             }`}
           >
@@ -651,7 +651,7 @@ function Requests({ notify }: { notify: (s: string) => void }) {
           </li>
         ))}
         {shown?.length === 0 && (
-          <li className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-tm-line bg-white p-10 text-center text-sm text-zinc-400">
+          <li className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-tm-line bg-tm-card p-10 text-center text-sm text-zinc-400">
             <Icon name="checkCircle" size={28} className="text-tm-green" />
             All caught up. No open requests.
           </li>
@@ -703,7 +703,7 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
       {!shown && <RowSkeleton />}
       <ul className="grid gap-3 xl:grid-cols-2">
         {shown?.map((r) => (
-          <li key={r.id} className="flex flex-col rounded-2xl border border-tm-line bg-white p-4 transition hover:shadow-sm">
+          <li key={r.id} className="flex flex-col rounded-2xl border border-tm-line bg-tm-card p-4 transition hover:shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Initials name={r.name} size={32} />
               <span className="font-semibold">{r.name}</span>
@@ -731,7 +731,7 @@ function Reviews({ notify }: { notify: (s: string) => void }) {
           </li>
         ))}
         {shown?.length === 0 && (
-          <li className="rounded-2xl border border-dashed border-tm-line bg-white p-10 text-center text-sm text-zinc-400 xl:col-span-2">
+          <li className="rounded-2xl border border-dashed border-tm-line bg-tm-card p-10 text-center text-sm text-zinc-400 xl:col-span-2">
             {filter === "hidden" ? "No hidden reviews" : "No reviews"}
           </li>
         )}
@@ -778,7 +778,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-tm-line bg-white p-4">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-tm-line bg-tm-card p-4">
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{CAMPAIGN.name}</div>
           <div className="text-sm text-zinc-500">
@@ -794,7 +794,7 @@ function EmailCampaigns({ notify }: { notify: (s: string) => void }) {
           {busy === "all" ? "Sending…" : "Send to company owners"}
         </button>
       </div>
-      <iframe title="Email preview" src={`/api/announce?campaign=${CAMPAIGN.id}`} className="h-[900px] w-full rounded-2xl border border-tm-line bg-white" />
+      <iframe title="Email preview" src={`/api/announce?campaign=${CAMPAIGN.id}`} className="h-[900px] w-full rounded-2xl border border-tm-line bg-tm-card" />
     </div>
   );
 }
@@ -845,7 +845,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
         {shown && <span className="text-sm text-zinc-500">{shown.length} {shown.length === 1 ? "user" : "users"}</span>}
       </div>
       {!shown && <RowSkeleton />}
-      <ul className="divide-y divide-tm-line overflow-hidden rounded-2xl border border-tm-line bg-white">
+      <ul className="divide-y divide-tm-line overflow-hidden rounded-2xl border border-tm-line bg-tm-card">
         {shown?.map((u) => (
           <li key={u.id} className="flex flex-wrap items-center gap-3 p-3 transition hover:bg-tm-surface/60">
             <span className={`rounded-full ${u.super_admin ? "p-0.5 ring-2 ring-amber-400" : ""}`}>

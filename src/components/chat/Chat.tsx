@@ -5,7 +5,7 @@ import { supabase, displayName, activeStatus, inDnd, isAdmin, meetingLive, type 
 import { dayLabel, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn } from "../ui";
 import { InCallIcon } from "./InCall";
-import { useChat } from "./store";
+import { useChat, type ChatTab } from "./store";
 import ChannelView from "./ChannelView";
 import ThreadPanel from "./ThreadPanel";
 import { BrowseChannels, ChannelDetails, CreateChannel, NewDM } from "./Modals";
@@ -13,23 +13,24 @@ import { QuickSwitcher, RemindersView, SavedView, SearchView, StatusModal, Threa
 import AdminView from "./Admin";
 import TrackingView, { ActivityTracker } from "./Tracking";
 import SuperAdminView from "./SuperAdmin";
-import { CompanyLogo, CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal } from "./Company";
+import { CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal } from "./Company";
 import Huddle, { HuddleElsewhere, IncomingHuddle } from "./Huddle";
 import { MeetingsView, useNow } from "./Meetings";
 import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projects";
 import { ChannelIcon, Icon, type IconName } from "../icons";
-import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_MAC_URL, DESKTOP_RELEASE, DESKTOP_WIN_URL, RAIL } from "@/lib/brand";
+import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_MAC_URL, DESKTOP_RELEASE, DESKTOP_WIN_URL } from "@/lib/brand";
 import { enablePush, signOut } from "@/lib/push";
-import { getDomainSection } from "@/lib/domains";
+import { domainHref, getDomainSection } from "@/lib/domains";
+import { setThemePref, useApplyTheme, useResolvedTheme } from "@/lib/theme";
 
 export default function Chat() {
-  const { activeId, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, showChannelDetails, taskId } = useChat();
+  const { activeId, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, showChannelDetails, taskId, tab, setTab } = useChat();
   const [switcher, setSwitcher] = useState(false);
-  const [tab, setTab] = useState<Tab>("home");
   const [adminWorkspace, setAdminWorkspace] = useState(false);
   // This member is tracked by the activity tracker (components/chat/Tracking.tsx), so the rail lists it for them too
   const [tracked, setTracked] = useState(false);
   const isAdminHost = getDomainSection(window.location.host) === "admin";
+  useApplyTheme();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -43,7 +44,7 @@ export default function Chat() {
   }, []);
 
   if (isAdminHost && !superAdmin)
-    return <div className="flex h-full items-center justify-center bg-white p-6 text-center text-sm text-red-600">Super-admin access is required for this domain.</div>;
+    return <div className="flex h-full items-center justify-center bg-tm-card p-6 text-center text-sm text-red-600">Super-admin access is required for this domain.</div>;
   // The admin host opens the platform overview until a super admin explicitly opens a company.
   if (superAdmin && (!company || (isAdminHost && !adminWorkspace)))
     return (
@@ -74,16 +75,21 @@ export default function Chat() {
   const mobileList = open ? "hidden md:flex" : "flex";
 
   return (
-    <div className="flex h-full flex-col pt-[env(safe-area-inset-top)]" style={{ background: RAIL }}>
+    <div className="flex h-full flex-col bg-tm-rail pt-[env(safe-area-inset-top)]">
+      <a href="#main" className="tm-skip">
+        Skip to conversation
+      </a>
       <DesktopUpdateBar />
       <ActivityTracker onTracked={setTracked} />
       <TopBar onSwitcher={() => setSwitcher(true)} className={mobileList} />
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
         <Rail tab={tab} onTab={setTab} className={mobileList} tracked={tracked} />
-        <div className="flex min-h-0 min-w-0 flex-1 bg-tm-surface md:gap-2 md:rounded-tl-2xl md:p-2">
+        <div className="flex min-h-0 min-w-0 flex-1">
           <Sidebar tab={tab} className={mobileList} />
           <main
-            className={`tm-raised min-w-0 flex-1 flex-col overflow-hidden bg-white max-md:pb-[env(safe-area-inset-bottom)] md:rounded-2xl ${
+            id="main"
+            tabIndex={-1}
+            className={`focus:outline-none min-w-0 flex-1 flex-col overflow-hidden bg-tm-card md:rounded-tl-[2px] max-md:pb-[env(safe-area-inset-bottom)] ${
               pane ? "hidden lg:flex" : open ? "flex" : "hidden md:flex"
             }`}
           >
@@ -110,7 +116,7 @@ function Toasts() {
   return (
     <div className="fixed right-4 bottom-20 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 md:bottom-4" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="tm-pop tm-float flex items-start gap-3 rounded-2xl bg-white p-3">
+        <div key={t.id} className="tm-pop tm-float flex items-start gap-3 rounded-2xl bg-tm-card p-3">
           <button
             onClick={() => {
               t.onOpen();
@@ -152,20 +158,27 @@ function Empty() {
 }
 
 function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: string }) {
-  const { me, setView, query } = useChat();
-  const [q, setQ] = useState(query);
+  const { me, setView, query, canGoBack, canGoForward, goBack, goForward } = useChat();
+  const [draft, setDraft] = useState({ query, text: query });
+  const q = draft.query === query ? draft.text : query;
   const [menu, setMenu] = useState(false);
   const [statusModal, setStatusModal] = useState(false);
   const [profileModal, setProfileModal] = useState(false);
   const status = activeStatus(me);
   const dnd = inDnd(me);
+  const dark = useResolvedTheme() === "dark";
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
     window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
   }, [menu]);
 
   const setDnd = async (hours: number | null) => {
@@ -174,13 +187,24 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
   };
 
   return (
-    <header className={`${className} h-12 shrink-0 items-center gap-3 px-3 md:gap-4 md:px-4`} style={{ background: RAIL }}>
+    <header className={`${className} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
       {/* Lines up over the 64px rail on desktop */}
-      <span className="flex shrink-0 justify-center md:-ml-4 md:w-16">
+      <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:border-r md:border-white/10 md:shadow-[1px_0_1px_rgb(0_0_0/0.3)]">
         <AppMenu />
       </span>
+      <div className="min-w-0 max-w-[38vw] md:w-56 md:max-w-none">
+        <CompanySwitcher />
+      </div>
+      <div className="flex shrink-0 items-center">
+        <button type="button" onClick={goBack} disabled={!canGoBack} title="Go back" aria-label="Go back" className="flex h-8 w-7 items-center justify-center rounded-md text-white/55 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent">
+          <Icon name="arrowLeft" size={18} />
+        </button>
+        <button type="button" onClick={goForward} disabled={!canGoForward} title="Go forward" aria-label="Go forward" className="flex h-8 w-7 items-center justify-center rounded-md text-white/55 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent">
+          <Icon name="arrowRight" size={18} />
+        </button>
+      </div>
       <form
-        className="mx-auto flex w-full max-w-xl items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-white transition focus-within:bg-white focus-within:text-zinc-900"
+        className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-white transition focus-within:bg-tm-card focus-within:text-zinc-900"
         onSubmit={(e) => {
           e.preventDefault();
           if (q.trim()) setView("search", q.trim());
@@ -189,16 +213,17 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
         <Icon name="search" size={16} className="opacity-60" />
         <input
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => setDraft({ query, text: e.target.value })}
           placeholder="Search messages  ·  from:@name  in:#channel  has:link"
-          className="flex-1 bg-transparent text-sm outline-none placeholder:text-current placeholder:opacity-60"
+          aria-label="Search messages"
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-current placeholder:opacity-60"
         />
-        <button type="button" onClick={onSwitcher} className="hidden rounded-md border md:block border-current/20 px-1.5 py-0.5 font-mono text-[11px] opacity-60 hover:opacity-100">
+        <button type="button" onClick={onSwitcher} aria-label="Jump to a conversation (Ctrl K)" className="hidden rounded-md border md:block border-current/20 px-1.5 py-0.5 font-mono text-[11px] opacity-60 hover:opacity-100">
           Ctrl K
         </button>
       </form>
       <div className="relative" ref={menuRef}>
-        <button onClick={() => setMenu(!menu)} className="flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10">
+        <button onClick={() => setMenu(!menu)} aria-label="Your profile and preferences" aria-haspopup="true" aria-expanded={menu} className="flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10">
           {status && <span title={status.text}>{status.emoji || <Icon name="messages" size={16} className="text-white/80" />}</span>}
           {dnd && (
             <span title="Notifications paused">
@@ -208,7 +233,7 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
           <Avatar profile={me} size={30} online />
         </button>
         {menu && (
-          <div className="tm-pop tm-float absolute top-11 right-0 z-40 w-64 rounded-2xl bg-white p-2 text-sm">
+          <div className="tm-pop tm-float absolute top-11 right-0 z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm">
             <div className="flex items-center gap-3 px-2 py-2">
               <Avatar profile={me} size={40} online />
               <div className="min-w-0">
@@ -218,6 +243,10 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
             </div>
             <MenuItem icon="user" onClick={() => { setProfileModal(true); setMenu(false); }}>Edit profile</MenuItem>
             <MenuItem icon="smile" onClick={() => { setStatusModal(true); setMenu(false); }}>{status ? "Edit status" : "Set a status"}</MenuItem>
+            {/* Phones have no room on the bottom tab bar for the rail's sun/moon button */}
+            <div className="md:hidden">
+              <MenuItem icon={dark ? "sun" : "moon"} onClick={() => setThemePref(dark ? "light" : "dark")}>{dark ? "Light mode" : "Dark mode"}</MenuItem>
+            </div>
             <div className="my-1 h-px bg-tm-line" />
             {dnd ? (
               <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
@@ -242,19 +271,18 @@ function TopBar({ onSwitcher, className }: { onSwitcher: () => void; className: 
 
 // Desktop app too old to update itself (see DESKTOP_AUTO_UPDATE_SINCE): ask for a one-time install. Hidden for the session once dismissed.
 function DesktopUpdateBar() {
-  const [show, setShow] = useState(false);
-  const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
-
-  useEffect(() => {
+  // Chat only renders in the browser (it reads window at render), so this is worked out once, up front
+  const [show, setShow] = useState(() => {
     const v = /WorkchimeDesktop\/(\d+)\.(\d+)\.(\d+)/.exec(navigator.userAgent)?.slice(1).map(Number);
-    if (!v) return;
+    if (!v) return false;
     const i = v.findIndex((n, k) => n !== DESKTOP_AUTO_UPDATE_SINCE[k]);
     let dismissed = false;
     try {
       dismissed = sessionStorage.getItem("desktop-update-dismissed") === "1";
     } catch {}
-    setShow(i >= 0 && v[i] < DESKTOP_AUTO_UPDATE_SINCE[i] && !dismissed);
-  }, []);
+    return i >= 0 && v[i] < DESKTOP_AUTO_UPDATE_SINCE[i] && !dismissed;
+  });
+  const mac = /Mac/i.test(navigator.platform || navigator.userAgent);
 
   if (!show) return null;
   const dismiss = () => {
@@ -267,7 +295,7 @@ function DesktopUpdateBar() {
     <div className="flex items-center gap-3 bg-amber-50 px-4 py-2 text-sm text-amber-900">
       <Icon name="download" size={16} className="shrink-0" />
       <span className="flex-1">A new version of the desktop app is ready. Install it once, and future updates arrive on their own.</span>
-      <a href={`${DESKTOP_RELEASE}/${mac ? "Workchime.dmg" : "Workchime-Setup.exe"}`} target="_blank" rel="noreferrer" className="rounded-lg bg-amber-900 px-3 py-1 font-medium text-white hover:bg-amber-800">
+      <a href={`${DESKTOP_RELEASE}/${mac ? "Workchime.dmg" : "Workchime-Setup.exe"}`} target="_blank" rel="noreferrer" className="rounded-lg bg-tm-ink px-3 py-1 font-medium text-tm-card hover:opacity-90">
         Download update
       </a>
       <button onClick={dismiss} className="rounded-lg p-1 hover:bg-amber-100" aria-label="Dismiss">
@@ -275,6 +303,17 @@ function DesktopUpdateBar() {
       </button>
     </div>
   );
+}
+
+// The installer for this computer, or null where there is no desktop build (phones, tablets, Linux).
+// iPadOS reports itself as a Mac, so a Mac with a touch screen counts as a tablet.
+function desktopInstaller(): string | null {
+  const ua = navigator.userAgent;
+  const platform = navigator.platform || ua;
+  if (/Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) return null;
+  if (/Mac/i.test(platform)) return DESKTOP_MAC_URL;
+  if (/Win/i.test(platform)) return DESKTOP_WIN_URL;
+  return null;
 }
 
 // The app mark opens a small menu offering the desktop app
@@ -296,19 +335,18 @@ function AppMenu() {
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen(!open)} title={APP_NAME} className="block rounded-[25%] transition hover:opacity-90">
+      <button onClick={() => setOpen(!open)} title={APP_NAME} aria-label={`${APP_NAME} menu`} aria-haspopup="true" aria-expanded={open} className="block rounded-[25%] transition hover:opacity-90">
         <Mark size={32} className="rounded-[25%]" animated />
       </button>
       {open && (
-        <div className="tm-pop tm-float absolute top-11 left-0 z-40 w-64 rounded-2xl bg-white p-2 text-sm">
+        <div className="tm-pop tm-float absolute top-11 left-0 z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm">
           <div className="px-2 py-2 font-semibold text-zinc-900">{APP_NAME}</div>
           {navigator.userAgent.includes("WorkchimeDesktop") ? (
             <p className="px-2 pb-1 text-zinc-500">You&apos;re using the desktop app.</p>
           ) : (
-            // Mac gets the .dmg, everyone else the Windows installer
+            // Mac gets the .dmg and Windows the installer; phones, tablets and other systems get the download page
             <a
-              href={/Mac/i.test(navigator.platform || navigator.userAgent) ? DESKTOP_MAC_URL : DESKTOP_WIN_URL}
-              download
+              href={desktopInstaller() ?? domainHref("site", "/download")}
               onClick={() => setOpen(false)}
               className={`${btn} flex w-full items-center justify-center gap-2`}
             >
@@ -332,21 +370,35 @@ const MenuItem = ({ onClick, icon, children }: { onClick: () => void; icon?: Ico
   </button>
 );
 
-type Tab = "home" | "dms" | "activity";
+// Sun / moon at the foot of the rail: flips between light and dark, remembered on this device (lib/theme.ts).
+// Until it's pressed the app follows the system setting.
+function ThemeToggle() {
+  const dark = useResolvedTheme() === "dark";
+  const label = dark ? "Switch to light mode" : "Switch to dark mode";
+  return (
+    <button
+      onClick={() => setThemePref(dark ? "light" : "dark")}
+      title={label}
+      aria-label={label}
+      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white/70 transition hover:bg-white/10 hover:text-white md:mt-auto md:mb-2 md:flex"
+    >
+      <Icon name={dark ? "sun" : "moon"} size={20} />
+    </button>
+  );
+}
 
-const railRing = { boxShadow: `0 0 0 2px ${RAIL}` };
+type Tab = ChatTab;
+
+const railRing = { boxShadow: "0 0 0 2px var(--tm-rail)" };
 
 // Slack-style app rail: switches what the sidebar lists
-function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) => void; className: string; tracked: boolean }) {
-  const { me, company, plan, channels, memberships, unread, threadUnread, view, setView, notifications } = useChat();
+function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, clearView?: boolean) => void; className: string; tracked: boolean }) {
+  const { me, plan, channels, memberships, unread, threadUnread, view, setView, notifications } = useChat();
   // Views opened from the rail; while one shows, the tab buttons aren't highlighted
   const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin" || view === "tracking";
   // Home always closes whatever view fills the main pane (Members, Projects, Search, …) and goes back to the
   // conversation; before, it only did that for the views opened from the rail, so from anywhere else it looked dead
-  const tabTo = (t: Tab) => {
-    onTab(t);
-    if (railView || (t === "home" && view)) setView(null);
-  };
+  const tabTo = (t: Tab) => onTab(t, railView || (t === "home" && !!view));
   let dmUnread = 0;
   let homeUnread = false;
   let mentions = 0;
@@ -370,12 +422,9 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) =>
   return (
     // Bottom tab bar on phones, left rail from md up
     <nav
-      className={`${className} shrink-0 justify-around overflow-y-auto border-t border-white/10 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:border-0 md:pt-3 md:pb-1`}
-      style={{ background: RAIL }}
+      aria-label="Main"
+      className={`${className} relative z-10 shrink-0 justify-around overflow-y-auto bg-tm-rail border-t border-white/10 md:border-t-0 md:border-r md:shadow-[1px_0_1px_rgb(0_0_0/0.3)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
     >
-      <button onClick={() => tabTo("home")} title={company?.name} className="mb-2 hidden rounded-[30%] md:block ring-2 ring-white/20 transition hover:ring-white/50">
-        <CompanyLogo company={company} size={30} />
-      </button>
       <RailButton active={!railView && tab === "home"} onClick={() => tabTo("home")} icon="home" label="Home" dot={homeUnread} />
       <RailButton active={!railView && tab === "dms"} onClick={() => tabTo("dms")} icon="dms" label="DMs" count={dmUnread} />
       <RailButton active={!railView && tab === "activity"} onClick={() => tabTo("activity")} icon="bell" label="Activity" count={mentions} />
@@ -384,12 +433,13 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab) =>
       <RailButton active={view === "reminders"} onClick={() => setView("reminders")} icon="clock" label="Reminders" />
       {((isAdmin(me) && plan?.employee_tracking) || tracked) && <RailButton active={view === "tracking"} onClick={() => setView("tracking")} icon="eye" label="Tracker" />}
       {isAdmin(me) && <RailButton active={view === "admin"} onClick={() => setView("admin")} icon="wrench" label="Admin" />}
+      <ThemeToggle />
     </nav>
   );
 }
 
 const RailButton = ({ active, onClick, icon, label, count, dot }: { active: boolean; onClick: () => void; icon: IconName; label: string; count?: number; dot?: boolean }) => (
-  <button onClick={onClick} title={label} className="group flex flex-1 flex-col items-center gap-1 text-[11px] font-semibold md:min-h-[52px] md:flex-none">
+  <button onClick={onClick} title={label} aria-current={active ? "page" : undefined} className="group flex flex-1 flex-col items-center gap-1 rounded-xl text-[11px] font-semibold md:min-h-[52px] md:flex-none">
     <span
       className={`relative flex h-10 w-10 items-center justify-center rounded-xl transition md:h-9 md:w-9 ${
         active ? "bg-white/20 text-white" : "text-white/70 group-hover:bg-white/10 group-hover:text-white"
@@ -397,11 +447,11 @@ const RailButton = ({ active, onClick, icon, label, count, dot }: { active: bool
     >
       <Icon name={icon} size={20} />
       {!!count && (
-        <span className="tm-pop absolute -top-1 -right-1.5 min-w-[18px] rounded-full bg-tm-green px-1 text-center text-[10px] leading-[18px] font-bold text-white" style={railRing}>
+        <span className="tm-pop absolute -top-1 -right-1.5 min-w-[18px] rounded-full bg-red-600 px-1 text-center text-[10px] leading-[18px] font-bold text-white" style={railRing}>
           {count > 99 ? "99+" : count}
         </span>
       )}
-      {!count && dot && <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-white" style={railRing} />}
+      {!count && dot && <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-tm-card" style={railRing} />}
     </span>
     <span className={`max-w-14 text-center leading-3 md:text-[9px] ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
   </button>
@@ -425,7 +475,7 @@ function DmList({ onNew }: { onNew: () => void }) {
       <PanelHeader
         title="Direct messages"
         action={
-          <button onClick={onNew} title="New message" className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-white hover:text-tm-blue">
+          <button onClick={onNew} title="New message" aria-label="New message" className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-tm-card hover:text-white">
             <Icon name="plus" size={18} />
           </button>
         }
@@ -442,7 +492,8 @@ function DmList({ onNew }: { onNew: () => void }) {
             <button
               key={c.id}
               onClick={() => setActive(c.id)}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${active ? "tm-raised bg-white" : "hover:bg-white/70"}`}
+              aria-current={active ? "page" : undefined}
+              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${active ? "bg-tm-card shadow-[inset_3px_0_0_var(--tm-cyan)]" : "hover:bg-tm-surface"}`}
             >
               {others.length > 1 ? (
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-tm-blue-light text-sm font-bold text-tm-blue">{others.length}</span>
@@ -451,7 +502,7 @@ function DmList({ onNew }: { onNew: () => void }) {
               )}
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2">
-                  <span className={`flex-1 truncate text-[15px] ${bold ? "font-bold text-zinc-900" : "font-semibold text-zinc-700"} ${active ? "text-tm-blue" : ""}`}>{channelTitle(c)}</span>
+                  <span className={`flex-1 truncate text-[15px] ${bold ? "font-bold text-zinc-900" : "font-semibold text-zinc-700"}`}>{channelTitle(c)}</span>
                   {pv && <span className="shrink-0 text-[11px] text-zinc-400">{dayLabel(pv.created_at) === "Today" ? timeOf(pv.created_at) : dayLabel(pv.created_at)}</span>}
                 </span>
                 <span className={`block truncate text-[13px] ${bold ? "text-zinc-800" : "text-zinc-500"}`}>
@@ -504,7 +555,7 @@ function ActivityList() {
         title="Activity"
         action={
           unreadCount > 0 && (
-            <button onClick={() => markNotificationsRead()} className="rounded-lg px-2 py-1 text-xs font-medium text-tm-blue transition hover:bg-white">
+            <button onClick={() => markNotificationsRead()} className="rounded-lg px-2 py-1 text-xs font-medium text-tm-blue transition hover:bg-tm-surface">
               Mark all read
             </button>
           )
@@ -523,11 +574,11 @@ function ActivityList() {
                   markNotificationsRead([n.id]);
                   if (n.task_id) openTask(n.task_id);
                 }}
-                className={`tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-white ${isNew ? "bg-tm-blue-light/60" : ""}`}
+                className={`tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-tm-surface ${isNew ? "bg-tm-blue-light" : ""}`}
               >
                 <span className="relative">
                   <Avatar profile={n.actor_id ? profiles[n.actor_id] : undefined} size={32} />
-                  <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-md bg-tm-blue text-white ring-2 ring-white">
+                  <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-md bg-tm-blue text-tm-on-blue ring-2 ring-tm-ring">
                     <Icon name="checkSquare" size={10} />
                   </span>
                 </span>
@@ -546,7 +597,7 @@ function ActivityList() {
           if (!m) return null;
           const ch = channels[m.channel_id];
           return (
-            <button key={m.id} onClick={() => open(m)} className="tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-white">
+            <button key={m.id} onClick={() => open(m)} className="tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-tm-surface">
               <Avatar profile={profiles[m.user_id]} size={32} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2 text-xs text-zinc-400">
@@ -613,7 +664,7 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
   };
 
   return (
-    <aside className={`${className} w-full shrink-0 flex-col px-2 pt-3 md:w-64 md:p-0`}>
+    <aside aria-label="Conversations" className={`${className} tm-sidebar w-full shrink-0 flex-col px-2 pt-3 md:w-64 md:border-r md:border-white/10 md:p-2`}>
       {tab === "dms" ? (
         <nav className="flex-1 overflow-y-auto pr-1 pb-4">
           <DmList onNew={() => setModal("dm")} />
@@ -624,7 +675,6 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
         </nav>
       ) : (
         <nav className="flex-1 overflow-y-auto pr-1 pb-4">
-          <CompanySwitcher />
           <div className="space-y-0.5">
             <NavButton
               active={view === "threads"}
@@ -644,7 +694,7 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
             {superAdmin && <NavButton active={view === "platform"} onClick={() => setView("platform")} icon="shield" label="Super admin" />}
           </div>
           {notifPerm === "default" && (
-            <div className="mt-3 flex items-start gap-1 rounded-xl border border-tm-line bg-white text-xs text-zinc-600">
+            <div className="mt-3 flex items-start gap-1 rounded-xl border border-tm-line bg-tm-card text-xs text-zinc-600">
               <button
                 onClick={() =>
                   Notification.requestPermission().then((p) => {
@@ -667,7 +717,7 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
           <SidebarProjects renderSection={(children, onAdd) => <Section title="Projects" onAdd={onAdd}>{children}</Section>} />
           <Section title="Channels" onAdd={() => setModal("create")}>
             {rooms.map(renderItem)}
-            <button onClick={() => setModal("browse")} className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-white">
+            <button onClick={() => setModal("browse")} className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-tm-surface hover:text-white">
               + Browse channels
             </button>
           </Section>
@@ -686,8 +736,9 @@ function Sidebar({ tab, className }: { tab: Tab; className: string }) {
 const NavButton = ({ active, onClick, icon, label, badge }: { active: boolean; onClick: () => void; icon: IconName; label: string; badge?: React.ReactNode }) => (
   <button
     onClick={onClick}
+    aria-current={active ? "page" : undefined}
     className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-[15px] transition md:py-1.5 ${
-      active ? "tm-raised bg-white font-semibold text-tm-blue" : badge ? "font-bold text-zinc-900 hover:bg-white/70" : "text-zinc-600 hover:bg-white/70"
+      active ? "bg-tm-card font-semibold text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : badge ? "font-bold text-zinc-900 hover:bg-tm-surface" : "text-zinc-600 hover:bg-tm-surface"
     }`}
   >
     <span className="flex w-5 justify-center">
@@ -698,9 +749,9 @@ const NavButton = ({ active, onClick, icon, label, badge }: { active: boolean; o
   </button>
 );
 
-// Green for mentions/DMs, neutral for plain unread
+// Red for mentions/DMs, neutral for plain unread
 const Badge = ({ count, strong }: { count: number; strong?: boolean }) => (
-  <span className={`tm-pop min-w-5 rounded-full px-1.5 py-px text-center text-[11px] font-bold ${strong ? "bg-tm-green text-white" : "bg-zinc-200 text-zinc-700"}`}>
+  <span className={`tm-pop min-w-5 rounded-full px-1.5 py-px text-center text-[11px] font-bold ${strong ? "bg-red-600 text-white" : "bg-zinc-200 text-zinc-700"}`}>
     {count > 99 ? "99+" : count}
   </span>
 );
@@ -710,12 +761,12 @@ function Section({ title, onAdd, children }: { title: string; onAdd?: () => void
   return (
     <div className="mt-5">
       <div className="flex items-center px-2.5 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-        <button onClick={() => setCollapsed(!collapsed)} className="flex flex-1 items-center gap-1.5 transition hover:text-zinc-700">
-          <span className={`text-[8px] transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`}>▼</span>
+        <button onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} className="flex flex-1 items-center gap-1.5 rounded transition hover:text-zinc-700">
+          <span aria-hidden className={`text-[8px] transition-transform duration-200 ${collapsed ? "-rotate-90" : ""}`}>▼</span>
           {title}
         </button>
         {onAdd && (
-          <button onClick={onAdd} className="rounded-md px-1.5 text-base leading-none transition hover:bg-white hover:text-tm-blue" title={`Add to ${title.toLowerCase()}`}>
+          <button onClick={onAdd} className="rounded-md px-1.5 text-base leading-none transition hover:bg-tm-card hover:text-white" title={`Add to ${title.toLowerCase()}`} aria-label={`Add to ${title.toLowerCase()}`}>
             +
           </button>
         )}
@@ -736,8 +787,9 @@ function Item({ id, icon, label, status }: { id: string; icon: React.ReactNode; 
   return (
     <button
       onClick={() => setActive(id)}
+      aria-current={active ? "page" : undefined}
       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition md:py-1.5 ${
-        active ? "tm-raised bg-white text-tm-blue" : "text-zinc-600 hover:bg-white/70"
+        active ? "bg-tm-card text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-600 hover:bg-tm-surface"
       } ${muted && !active ? "opacity-50" : ""}`}
     >
       <span className="flex w-5 shrink-0 justify-center text-zinc-400">{icon}</span>
@@ -755,7 +807,7 @@ function Item({ id, icon, label, status }: { id: string; icon: React.ReactNode; 
         </span>
       )}
       {!active && !muted && threadReplies && !u?.unread && (
-        <span className="h-2 w-2 shrink-0 rounded-full bg-tm-blue" title="New replies in threads you follow" />
+        <span className="h-2 w-2 shrink-0 rounded-full bg-white" title="New replies in threads you follow" />
       )}
       {!active && (u?.mentions ? <Badge count={u.mentions} strong /> : u?.unread && !muted ? <Badge count={u.unread} /> : null)}
     </button>

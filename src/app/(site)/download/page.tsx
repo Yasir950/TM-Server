@@ -45,7 +45,7 @@ const desktop: [React.ReactNode, string, string, string, string[]][] = [
 export default function Download() {
   return (
     <>
-      <section className="bg-gradient-to-b from-tm-blue-light/70 to-white">
+      <section className="bg-gradient-to-b from-tm-blue-light/70 to-tm-card">
         <div className="mx-auto max-w-7xl px-4 pt-20 pb-10 text-center sm:px-6 sm:pt-24 lg:px-8">
           <Mark size={72} className="mx-auto shadow-lg" animated />
           <h1 className="mx-auto mt-8 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">Get {APP_NAME} on every device</h1>
@@ -57,7 +57,7 @@ export default function Download() {
 
       <section className="mx-auto grid max-w-5xl gap-6 px-4 pb-20 sm:px-6 md:grid-cols-2 lg:px-8">
         {desktop.map(([logo, name, req, href, points]) => (
-          <div key={name} className="flex flex-col rounded-3xl border border-zinc-200 bg-white p-8 shadow-sm">
+          <div key={name} className="flex flex-col rounded-3xl border border-zinc-200 bg-tm-card p-8 shadow-sm">
             {logo}
             <h2 className="mt-6 text-2xl font-bold">{APP_NAME} for {name}</h2>
             <p className="mt-1 text-sm text-zinc-500">{req}</p>
@@ -101,7 +101,7 @@ export default function Download() {
                 "Launch it from your home screen and tap Enable notifications, so messages and calls reach you.",
               ].map((s, i) => (
                 <li key={i} className="flex gap-4">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-tm-blue text-sm font-semibold text-white">{i + 1}</span>
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-tm-blue text-sm font-semibold text-tm-on-blue">{i + 1}</span>
                   <span className="pt-0.5 leading-7">{s}</span>
                 </li>
               ))}

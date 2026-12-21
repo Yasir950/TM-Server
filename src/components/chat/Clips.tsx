@@ -293,7 +293,7 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
             key={id}
             disabled={rec.recording || !!clip}
             onClick={() => id !== source && switchTo(id)}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50 ${source === id ? "tm-raised bg-white text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
+            className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:opacity-50 ${source === id ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
           >
             <Icon name={icon} size={16} /> {label}
           </button>
@@ -364,7 +364,7 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
               onClick={() => stream && rec.start(stream)}
               className="flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 active:scale-[0.98] disabled:opacity-50"
             >
-              <span className="h-2.5 w-2.5 rounded-full bg-white" /> Start recording
+              <span className="h-2.5 w-2.5 rounded-full bg-tm-card" /> Start recording
             </button>
           </>
         )}
@@ -386,7 +386,7 @@ export function AudioPlayer({ src, duration = 0, peaks }: { src: string; duratio
   const progress = dur ? Math.min(1, time / dur) : 0;
 
   return (
-    <div className="flex w-80 max-w-full items-center gap-3 rounded-xl border border-tm-line bg-white px-2.5 py-2">
+    <div className="flex w-80 max-w-full items-center gap-3 rounded-xl border border-tm-line bg-tm-card px-2.5 py-2">
       <audio
         ref={el}
         src={src}
@@ -405,7 +405,7 @@ export function AudioPlayer({ src, duration = 0, peaks }: { src: string; duratio
         type="button"
         title={playing ? "Pause" : "Play"}
         onClick={() => (el.current!.paused ? el.current!.play() : el.current!.pause())}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tm-blue text-white transition hover:bg-tm-blue-dark active:scale-95"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-tm-blue text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-95"
       >
         <Icon name={playing ? "pause" : "play"} size={15} filled />
       </button>

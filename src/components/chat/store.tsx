@@ -15,6 +15,9 @@ type ThreadUnread = Record<string, { channelId: string; unread: number; mentions
 type Preview = { body: string; user_id: string; created_at: string };
 export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "admin" | "tracking" | "members" | "company" | "platform" | null;
 export type Thread = { id: string; channelId: string };
+export type ChatTab = "home" | "dms" | "activity";
+type NavigationLocation = { tab: ChatTab; activeId: string | null; focusId: string | null; view: View; query: string; projectId: string | null };
+type NavigationHistory = { entries: NavigationLocation[]; index: number };
 // meeting: set when the ring is a scheduled meeting starting, rather than someone calling
 export type Ring = { channelId: string; from: string; title: string; meeting?: string };
 // In-app notification card; from is the sender's user id (absent for bots)
@@ -52,6 +55,12 @@ type ChatState = {
   focusId: string | null;
   view: View;
   query: string;
+  tab: ChatTab;
+  setTab: (tab: ChatTab, clearView?: boolean) => void;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  goBack: () => void;
+  goForward: () => void;
   // Bumped by every setView("search"), so searching the same words again re-runs the search
   searchRun: number;
   huddle: string | null;
@@ -188,6 +197,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [away, setAway] = useState<Set<string>>(new Set());
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [tab, setTabState] = useState<ChatTab>("home");
   const [thread, setThread] = useState<Thread | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [view, setViewState] = useState<View>(null);
@@ -228,6 +238,61 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [loaded, setLoaded] = useState(false);
   // A conversation marked unread keeps its read cursor until the user navigates away
   const [heldRead, setHeldRead] = useState<string | null>(null);
+  const [navigation, setNavigation] = useState<NavigationHistory>({
+    entries: [{ tab: "home", activeId: null, focusId: null, view: null, query: "", projectId: null }],
+    index: 0,
+  });
+  const currentNavigation = useMemo<NavigationLocation>(
+    () => ({
+      tab,
+      activeId,
+      focusId,
+      view,
+      query: view === "search" ? query : "",
+      projectId: view === "projects" ? projectId : null,
+    }),
+    [tab, activeId, focusId, view, query, projectId],
+  );
+  const recordNavigation = useCallback((next: NavigationLocation) => {
+    setNavigation((stack) => {
+      const entries = stack.entries.slice(0, stack.index + 1);
+      entries[stack.index] = currentNavigation;
+      const previous = entries[stack.index];
+      if (
+        previous.tab === next.tab &&
+        previous.activeId === next.activeId &&
+        previous.focusId === next.focusId &&
+        previous.view === next.view &&
+        previous.query === next.query &&
+        previous.projectId === next.projectId
+      ) return stack;
+      entries.push(next);
+      return { entries, index: entries.length - 1 };
+    });
+  }, [currentNavigation]);
+  const moveNavigation = useCallback((offset: -1 | 1) => {
+    const stack = navigation;
+    const index = stack.index + offset;
+    if (index < 0 || index >= stack.entries.length) return;
+    setNavigation({ ...stack, index });
+    const destination = stack.entries[index];
+    setTabState(destination.tab);
+    setHeldRead(null);
+    setActiveId(destination.activeId);
+    setFocusId(destination.focusId);
+    setViewState(destination.view);
+    setQuery(destination.query);
+    setProjectId(destination.projectId);
+    setThread(null);
+    setChannelDetails(null);
+    if (destination.view === "search") setSearchRun((n) => n + 1);
+  }, [navigation]);
+  const goBack = useCallback(() => moveNavigation(-1), [moveNavigation]);
+  const goForward = useCallback(() => moveNavigation(1), [moveNavigation]);
+  const resetNavigation = useCallback(() => {
+    const initial = { tab, activeId: null, focusId: null, view: null, query: "", projectId: null };
+    setNavigation({ entries: [initial], index: 0 });
+  }, [tab]);
 
   // Realtime callbacks read the latest state through this ref
   const live = useRef({ activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere });
@@ -247,7 +312,14 @@ export function ChatProvider({ session, children }: { session: Session; children
     return next;
   }, []);
 
+  // Each reload takes a number; only the newest one may write state, so a slow older reload never overwrites newer data
+  const reloadSeq = useRef(0);
+  // Membership changes the user just made. A reload that began before the write was saved may have read the old row,
+  // so these are laid over its result. `settled` is the reload number at the time the write finished (Infinity while it is still running).
+  const pendingMem = useRef(new Map<string, { patch: Partial<Membership>; settled: number; token: object }>());
+
   const reload = useCallback(async () => {
+    const seq = ++reloadSeq.current;
     const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: cos }, { data: dir }, { data: sa }, , { data: planRows }] = await Promise.all([
       supabase.from("profiles").select("*"),
       supabase.from("channel_members").select("*").eq("user_id", uid),
@@ -271,6 +343,12 @@ export function ChatProvider({ session, children }: { session: Session; children
     const inCo = new Set((chans ?? []).map((c) => c.id));
     const mems = (allMems ?? []).filter((m) => inCo.has(m.channel_id));
     const dirMap: Record<string, Member> = Object.fromEntries(((dir ?? []) as Member[]).map((m) => [m.user_id, m]));
+    if (seq !== reloadSeq.current) return;
+    const memMap: Record<string, Membership> = Object.fromEntries(mems.map((m) => [m.channel_id, m]));
+    for (const [id, p] of pendingMem.current) {
+      if (seq > p.settled) pendingMem.current.delete(id); // this reload began after the write was saved, so its data already includes it
+      else if (memMap[id]) memMap[id] = { ...memMap[id], ...p.patch };
+    }
     setSuperAdmin(!!sa);
     setCompanies(cos ?? []);
     setCompany((cos ?? []).find((c) => c.id === co) ?? null);
@@ -282,7 +360,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         (profs ?? []).filter((p) => p.id === uid || dirMap[p.id]).map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member") }]),
       ),
     );
-    setMemberships(Object.fromEntries(mems.map((m) => [m.channel_id, m])));
+    setMemberships(memMap);
     setChannels(Object.fromEntries((chans ?? []).map((c) => [c.id, c])));
     const dm: Record<string, string[]> = {};
     const dmIds = new Set((chans ?? []).filter((c) => c.kind === "dm").map((c) => c.id));
@@ -313,11 +391,12 @@ export function ChatProvider({ session, children }: { session: Session; children
       setChannelDetails(null);
       setViewState(null);
       setProjectId(null);
+      resetNavigation();
       setTaskId(null);
       await reload();
       return true;
     },
-    [reload],
+    [reload, resetNavigation],
   );
 
   const markThreadRead = useCallback(
@@ -357,13 +436,26 @@ export function ChatProvider({ session, children }: { session: Session; children
 
   const updateMembership = useCallback(
     async (channelId: string, patch: Partial<Membership>) => {
+      const token = {};
+      const prev = pendingMem.current.get(channelId);
+      pendingMem.current.set(channelId, { patch: { ...prev?.patch, ...patch }, settled: Infinity, token });
       setMemberships((m) => ({ ...m, [channelId]: { ...m[channelId], ...patch } }));
-      await supabase.from("channel_members").update(patch).match({ channel_id: channelId, user_id: uid });
+      const { error } = await supabase.from("channel_members").update(patch).match({ channel_id: channelId, user_id: uid });
+      const entry = pendingMem.current.get(channelId);
+      if (entry?.token !== token) return; // a newer change to this conversation is still in flight
+      if (error) {
+        pendingMem.current.delete(channelId);
+        showAlert(error.message);
+        await reload();
+        return;
+      }
+      entry.settled = reloadSeq.current;
     },
-    [uid],
+    [uid, reload],
   );
 
   const setActive = useCallback((id: string | null, focus: string | null = null) => {
+    recordNavigation({ ...currentNavigation, activeId: id, focusId: focus, view: null, query: "", projectId: null });
     setHeldRead((h) => (h === id ? h : null));
     setActiveId(id);
     setThread(null);
@@ -371,9 +463,10 @@ export function ChatProvider({ session, children }: { session: Session; children
     setFocusId(focus);
     setViewState(null);
     if (id) localStorage.setItem("tm:active", id);
-  }, []);
+  }, [currentNavigation, recordNavigation]);
 
   const setView = useCallback((v: View, q = "") => {
+    recordNavigation({ ...currentNavigation, view: v, query: v === "search" ? q : "", projectId: null });
     setHeldRead(null);
     setViewState(v);
     setQuery(q);
@@ -381,15 +474,36 @@ export function ChatProvider({ session, children }: { session: Session; children
     setThread(null);
     setChannelDetails(null);
     setProjectId(null);
-  }, []);
+  }, [currentNavigation, recordNavigation]);
+
+  const setTab = useCallback((nextTab: ChatTab, clearView = false) => {
+    const nextView = clearView ? null : currentNavigation.view;
+    recordNavigation({
+      ...currentNavigation,
+      tab: nextTab,
+      view: nextView,
+      query: nextView === "search" ? currentNavigation.query : "",
+      projectId: nextView === "projects" ? currentNavigation.projectId : null,
+    });
+    setTabState(nextTab);
+    if (clearView) {
+      setHeldRead(null);
+      setViewState(null);
+      setQuery("");
+      setProjectId(null);
+      setThread(null);
+      setChannelDetails(null);
+    }
+  }, [currentNavigation, recordNavigation]);
 
   const openProject = useCallback((id: string | null) => {
+    recordNavigation({ ...currentNavigation, view: "projects", query: "", projectId: id });
     setHeldRead(null);
     setViewState("projects");
     setProjectId(id);
     setThread(null);
     setChannelDetails(null);
-  }, []);
+  }, [currentNavigation, recordNavigation]);
 
   // Opening something in the right pane replaces whatever it showed
   const openThread = useCallback((t: Thread | null) => {
@@ -1021,6 +1135,12 @@ export function ChatProvider({ session, children }: { session: Session; children
             focusId,
             view,
             query,
+            tab,
+            setTab,
+            canGoBack: navigation.index > 0,
+            canGoForward: navigation.index < navigation.entries.length - 1,
+            goBack,
+            goForward,
             searchRun,
             huddle,
             huddleResume,
@@ -1058,7 +1178,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

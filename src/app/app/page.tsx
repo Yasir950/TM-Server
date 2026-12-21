@@ -134,7 +134,7 @@ function Home() {
   if (verifying || session === undefined || toSite || !accessChecked) return <LoadingScreen />;
   if (session && accessError) {
     return (
-      <div className="flex min-h-full flex-col items-center justify-center bg-white px-4 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center bg-tm-card px-4 text-center">
         <p className="max-w-md text-sm text-red-600" role="alert">{accessError}</p>
         <button className="mt-4 text-sm font-semibold text-tm-blue hover:underline" onClick={() => supabase.auth.signOut()}>
           Sign out

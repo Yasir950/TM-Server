@@ -371,17 +371,27 @@ package is installed.
 ## Styling and theming
 
 - Tailwind CSS v4 through `@tailwindcss/turbopack` (configured in [next.config.ts](../next.config.ts)).
-- [src/app/globals.css](../src/app/globals.css) defines brand tokens with `@theme inline`: `tm-navy` (Midnight
-  `#0b105f`), `tm-blue` (Electric blue `#0755f4`) with dark/light variants, `tm-cyan`, `tm-indigo`, `tm-ink`,
-  `tm-surface` (Cloud), `tm-line`, and `tm-green` reserved for status (online, live, accepted). Fonts are Inter
-  (`--font-sans`) and Geist Mono (`--font-mono`) loaded with `next/font/google` in
-  [layout.tsx](../src/app/layout.tsx).
+- Colors follow [docs/DESIGN-PROPOSAL.md](DESIGN-PROPOSAL.md). [src/app/globals.css](../src/app/globals.css)
+  registers the brand/role colors with `@theme inline` as `tm-*` utilities that read `--tm-*` variables
+  (`tm-navy`, `tm-rail`, `tm-brand` `#0678f5`, `tm-blue` primary `#0563ce`, `tm-blue-dark`, `tm-blue-light`,
+  `tm-on-blue`, `tm-cyan`, `tm-indigo`, `tm-ink`, `tm-card`, `tm-surface`, `tm-page`, `tm-line`, `tm-ring`,
+  `tm-me`, and `tm-green` for status only). Tailwind's own `zinc-*` greys (and a few status tints) are overridden
+  as variables too, so existing `text-zinc-500`-style classes follow the theme. Fonts are Inter (`--font-sans`) and
+  JetBrains Mono (`--font-mono`) from `next/font/google` in [layout.tsx](../src/app/layout.tsx).
+- Variable scopes: `:root` (light), `[data-theme="dark"]` on `<html>` (dark), `.tm-sidebar` (the navy sidebar:
+  white names, `#c7cbf0` secondary text), `.tm-float` (menus and popovers get the page palette back, even inside
+  the sidebar) and `.tm-light` (always light). Use `bg-tm-card` rather than `bg-white` for surfaces, and
+  `text-tm-on-blue` for text on `bg-tm-blue`.
 - Base layer gives every clickable element a pointer cursor; thin custom scrollbars; keyframe animations
   (`tm-fade-up`, `tm-fade`, `tm-pop`, `tm-slide-in`, `tm-rise` for call reactions) and helper classes such as
   `tm-raised`.
-- The dark app chrome colour is `RAIL = "#0b105f"` in [brand.ts](../src/lib/brand.ts), also used as the PWA
-  `theme_color`/`background_color` and the root viewport `themeColor`.
-- There is a single light theme; there is no dark mode.
+- The app chrome (top bar, rail, sidebar) is `bg-tm-rail`: `#0b105f` in light mode, `#080c3a` in dark.
+  `RAIL = "#0b105f"` in [brand.ts](../src/lib/brand.ts) is still the PWA `theme_color`/`background_color` and the
+  root viewport `themeColor`.
+- Light and dark themes: the sun/moon button at the foot of the app rail (the profile menu on phones) switches them,
+  remembered per device in `localStorage["tm-theme"]`, following the system setting until pressed
+  ([lib/theme.ts](../src/lib/theme.ts)). Only the signed-in app is themed; the public site stays light.
+  [lib/theme-script.ts](../src/lib/theme-script.ts) applies a saved dark theme before first paint.
 - Brand source files are in `docs/01_Source` to `docs/06_Web_Assets`.
 
 ## PWA: manifest and service worker

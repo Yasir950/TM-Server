@@ -142,7 +142,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         {!isDM && (
           <button
             onClick={() => setCanvas(!canvas)}
-            className={`shrink-0 rounded-xl border px-2 py-1.5 text-sm transition md:px-2.5 md:py-1 ${canvas ? "border-zinc-800 bg-zinc-800 text-white" : "border-tm-line text-zinc-500 hover:bg-tm-surface"}`}
+            className={`shrink-0 rounded-xl border px-2 py-1.5 text-sm transition md:px-2.5 md:py-1 ${canvas ? "border-tm-ink bg-tm-ink text-tm-card" : "border-tm-line text-zinc-500 hover:bg-tm-surface"}`}
             title="Channel canvas"
           >
             <span className="flex items-center gap-1.5">
@@ -159,7 +159,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
           {people.length > 0 ? (
             <span className="flex -space-x-1.5">
               {people.slice(0, 5).map((id) => (
-                <span key={id} className="rounded-[30%] ring-2 ring-white">
+                <span key={id} className="rounded-[30%] ring-2 ring-tm-ring">
                   <Avatar profile={profiles[id]} size={20} />
                 </span>
               ))}
@@ -344,7 +344,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
           <Fragment key={m.id}>
             {newDay && !inThread && (
               <div className="sticky top-1 z-10 my-3 flex justify-center">
-                <span className="tm-raised rounded-full bg-white/90 px-3 py-1 text-xs font-medium text-zinc-500 backdrop-blur">{dayLabel(m.created_at)}</span>
+                <span className="tm-raised rounded-full bg-tm-card px-3 py-1 text-xs font-medium text-zinc-500">{dayLabel(m.created_at)}</span>
               </div>
             )}
             {showNew && (
@@ -377,12 +377,12 @@ function SeenBy({ ids, names }: { ids: string[]; names: string[] }) {
     <div className="tm-fade flex justify-end px-6 pt-0.5 pb-1" title={`Seen by ${names.join(", ")}`}>
       <span className="flex -space-x-1">
         {ids.slice(0, MAX).map((id) => (
-          <span key={id} className="rounded-[30%] ring-2 ring-white">
+          <span key={id} className="rounded-[30%] ring-2 ring-tm-ring">
             <Avatar profile={profiles[id]} size={16} />
           </span>
         ))}
         {ids.length > MAX && (
-          <span className="flex h-[16px] min-w-[16px] items-center justify-center rounded-[30%] bg-zinc-200 px-0.5 text-[9px] font-semibold text-zinc-600 ring-2 ring-white">
+          <span className="flex h-[16px] min-w-[16px] items-center justify-center rounded-[30%] bg-zinc-200 px-0.5 text-[9px] font-semibold text-zinc-600 ring-2 ring-tm-ring">
             +{ids.length - MAX}
           </span>
         )}
@@ -451,7 +451,7 @@ function PinnedBar({ channelId }: { channelId: string }) {
           <span className="font-medium">{cur.bot_name ?? displayName(profiles[cur.user_id])}:</span> {plainText(cur.body) || "Attachment"}
         </span>
       </button>
-      <button onClick={unpin} title="Unpin this message" className="shrink-0 rounded-md p-1 text-zinc-400 opacity-0 transition group-hover:opacity-100 hover:bg-white hover:text-zinc-700">
+      <button onClick={unpin} title="Unpin this message" className="shrink-0 rounded-md p-1 text-zinc-400 opacity-0 transition group-hover:opacity-100 hover:bg-tm-card hover:text-zinc-700">
         <Icon name="x" size={14} />
       </button>
     </div>
@@ -480,7 +480,7 @@ function CallBanner({ channelId }: { channelId: string }) {
           </span>
         ))}
         {huddlers.length > 5 && (
-          <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-[30%] bg-white px-1 text-[11px] font-semibold text-zinc-600 ring-2 ring-tm-green-light">
+          <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-[30%] bg-tm-card px-1 text-[11px] font-semibold text-zinc-600 ring-2 ring-tm-green-light">
             +{huddlers.length - 5}
           </span>
         )}
@@ -521,7 +521,7 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
 
   // Green while a call is running here and you're not in it yet, so it reads as "join"
   const tone = inHuddle
-    ? "border-zinc-800 bg-zinc-800 text-white"
+    ? "border-tm-ink bg-tm-ink text-tm-card"
     : huddlers.length
       ? "border-tm-green bg-tm-green font-semibold text-white"
       : "border-tm-line text-zinc-500";
@@ -563,7 +563,7 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
         )}
       </div>
       {menu && onSchedule && (
-        <div className="tm-pop tm-float absolute top-10 right-0 z-40 w-56 rounded-2xl bg-white p-1.5 text-sm text-zinc-700">
+        <div className="tm-pop tm-float absolute top-10 right-0 z-40 w-56 rounded-2xl bg-tm-card p-1.5 text-sm text-zinc-700">
           <button onClick={pick(() => setHuddle(inHuddle ? null : channelId))} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-tm-blue-light hover:text-tm-blue-dark">
             <Icon name="headphones" size={16} />
             {inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${call}` : `Start ${call} now`}

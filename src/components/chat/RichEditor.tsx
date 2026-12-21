@@ -216,7 +216,7 @@ function LinkForm({ editor, onClose }: { editor: Editor; onClose: () => void }) 
     onClose();
   }
 
-  const field = "w-full rounded-lg border border-tm-line bg-tm-surface px-2.5 py-1.5 text-sm text-zinc-800 outline-none focus:border-tm-blue/50 focus:bg-white";
+  const field = "w-full rounded-lg border border-tm-line bg-tm-surface px-2.5 py-1.5 text-sm text-zinc-800 outline-none focus:border-tm-blue/50 focus:bg-tm-card";
   return (
     <form
       ref={ref}
@@ -229,7 +229,7 @@ function LinkForm({ editor, onClose }: { editor: Editor; onClose: () => void }) 
         }
       }}
       // Opens upward: the composer sits at the bottom of the screen
-      className="tm-pop tm-float absolute bottom-full left-2 z-30 mb-2 w-80 space-y-2 rounded-xl bg-white p-3"
+      className="tm-pop tm-float absolute bottom-full left-2 z-30 mb-2 w-80 space-y-2 rounded-xl bg-tm-card p-3"
     >
       <label className="block text-xs font-semibold text-zinc-600">
         Text

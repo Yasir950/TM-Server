@@ -1,31 +1,172 @@
 @import "tailwindcss";
 
-/* Workchime brand (docs/04_Brand_Guidelines, docs/06_Web_Assets/brand-tokens.css):
-   Electric blue on white and Cloud, Midnight for dark chrome, the Cyan -> Electric blue -> Deep indigo gradient for accents.
-   tm-green stays for status only (online, live, accepted, approved): the brand palette has no green. */
+/* Workchime design system (docs/DESIGN-PROPOSAL.md, docs/visuals.html).
+   Every color is a CSS variable so one class works in light mode, dark mode and on the navy sidebar:
+   - the tm-* brand/role colors are registered below and read --tm-* at the element (theme inline);
+   - the zinc greys and the few status tints are Tailwind's own --color-* variables, overridden per scope.
+   Scopes: :root (light), [data-theme="dark"] on <html> (dark, the app only), .tm-sidebar (navy chrome),
+   .tm-float (menus and popovers get the page palette back, even inside the sidebar), .tm-light (always light). */
 @theme inline {
-  --color-tm-navy: #0b105f; /* Midnight */
-  --color-tm-blue: #0755f4; /* Electric blue */
-  --color-tm-blue-dark: #0544c6;
-  --color-tm-blue-light: #e8effe;
-  --color-tm-cyan: #00c4ed; /* Cyan */
-  --color-tm-indigo: #1008d9; /* Deep indigo */
-  --color-tm-ink: #17223d; /* Ink */
-  --color-tm-green: #12b76a;
-  --color-tm-green-light: #e7f8ef;
-  --color-tm-surface: #f2f6ff; /* Cloud */
-  --color-tm-line: #e3e9f5;
-  --font-sans: var(--font-inter);
-  --font-mono: var(--font-geist-mono);
+  --color-tm-navy: var(--tm-navy); /* Wordmark navy */
+  --color-tm-rail: var(--tm-rail); /* App chrome: top bar, rail, sidebar */
+  --color-tm-brand: var(--tm-brand); /* Brand blue: icons, indicators, graphics; never white body text on it */
+  --color-tm-blue: var(--tm-blue); /* Primary: buttons, links, active text */
+  --color-tm-blue-dark: var(--tm-blue-dark); /* Primary hover */
+  --color-tm-blue-light: var(--tm-blue-light); /* Selected rows, mention pills */
+  --color-tm-on-blue: var(--tm-on-blue); /* Text on a primary background */
+  --color-tm-cyan: var(--tm-cyan);
+  --color-tm-indigo: var(--tm-indigo);
+  --color-tm-ink: var(--tm-ink); /* Text primary */
+  --color-tm-green: var(--tm-green); /* Status only: online, live, accepted, approved */
+  --color-tm-green-light: var(--tm-green-light);
+  --color-tm-surface: var(--tm-surface); /* Surface muted: hover rows, wells, inputs */
+  --color-tm-card: var(--tm-card); /* Surface: cards, message area, modals */
+  --color-tm-page: var(--tm-page); /* Page background */
+  --color-tm-line: var(--tm-line); /* Border */
+  --color-tm-line-strong: var(--tm-line-strong); /* Input border */
+  --color-tm-me: var(--tm-mention-me-bg); /* Your own mentions: pill and message highlight */
+  --color-tm-ring: var(--tm-ring); /* Cut-out around presence dots and stacked avatars: the background they sit on */
+  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Light (default). Greys follow the proposal's slate scale; zinc-400 is the muted-text color, 4.76:1 on white. */
+:root,
+.tm-float,
+.tm-light,
+[data-theme="dark"] .tm-light {
+  color-scheme: light;
+  --tm-navy: #0b105f;
+  --tm-rail: #0b105f;
+  --tm-brand: #0678f5;
+  --tm-blue: #0563ce;
+  --tm-blue-dark: #044fa6;
+  --tm-blue-light: #e7f0fe;
+  --tm-on-blue: #ffffff;
+  --tm-cyan: #00c4ed;
+  --tm-indigo: #1008d9;
+  --tm-ink: #0f172a;
+  --tm-green: #15803d;
+  --tm-green-light: #dcfce7;
+  --tm-surface: #f1f5f9;
+  --tm-card: #ffffff;
+  --tm-page: #f8fafc;
+  --tm-line: #d9e1ec;
+  --tm-line-strong: #b6c2d2;
+  --tm-ring: #ffffff;
+  --tm-mention-fg: #0456b8;
+  --tm-mention-bg: #e7f0fe;
+  --tm-mention-me-fg: #92400e;
+  --tm-mention-me-bg: #fef3c7;
+  --tm-focus: #0678f5;
+  --color-zinc-50: #f8fafc;
+  --color-zinc-100: #eef2f7;
+  --color-zinc-200: #d9e1ec;
+  --color-zinc-300: #b6c2d2;
+  --color-zinc-400: #64748b;
+  --color-zinc-500: #526077;
+  --color-zinc-600: #475569;
+  --color-zinc-700: #334155;
+  --color-zinc-800: #1e293b;
+  --color-zinc-900: #0f172a;
+  --color-zinc-950: #020617;
+  --color-red-600: #dc2626;
+  --color-red-700: #b91c1c;
+}
+
+/* Dark: the proposal's dark set. Only the signed-in app turns it on (the theme switch in the profile menu). */
+[data-theme="dark"],
+[data-theme="dark"] .tm-float {
+  color-scheme: dark;
+  --tm-navy: #c7cbf0;
+  --tm-rail: #080c3a;
+  --tm-brand: #4d9fff;
+  --tm-blue: #4d9fff;
+  --tm-blue-dark: #6fb1ff;
+  --tm-blue-light: #16294a;
+  --tm-on-blue: #06182e;
+  --tm-cyan: #38d6f5;
+  --tm-indigo: #8b85ff;
+  --tm-ink: #f1f5f9;
+  --tm-green: #16a34a;
+  --tm-green-light: #10301e;
+  --tm-surface: #1a2745;
+  --tm-card: #111a2e;
+  --tm-page: #0b1220;
+  --tm-line: #26334d;
+  --tm-line-strong: #3a4a68;
+  --tm-ring: #111a2e;
+  --tm-mention-fg: #9cc8ff;
+  --tm-mention-bg: #16294a;
+  --tm-mention-me-fg: #fcd34d;
+  --tm-mention-me-bg: #3a2a0c;
+  --tm-focus: #4d9fff;
+  --color-zinc-50: #16213a;
+  --color-zinc-100: #1a2745;
+  --color-zinc-200: #26334d;
+  --color-zinc-300: #3a4a68;
+  --color-zinc-400: #8b97ad;
+  --color-zinc-500: #a8b3c7;
+  --color-zinc-600: #b9c3d4;
+  --color-zinc-700: #cdd5e2;
+  --color-zinc-800: #e2e8f0;
+  --color-zinc-900: #f1f5f9;
+  --color-zinc-950: #f8fafc;
+  /* Status tints: dark wells with light text */
+  --color-red-50: #3b1219;
+  --color-red-100: #4c1720;
+  --color-red-500: #f87171;
+  --color-red-600: #ef4444;
+  --color-red-700: #dc2626;
+  --color-amber-50: #33260f;
+  --color-amber-100: #45320f;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-amber-950: #fffbeb;
+  --color-green-700: #4ade80;
+  --color-sky-50: #0f2740;
+  --color-sky-600: #7dd3fc;
+  --color-violet-50: #241c45;
+  --color-violet-600: #c4b5fd;
+  --color-violet-700: #c4b5fd;
+  --color-rose-600: #fb7185;
+}
+
+/* The navy sidebar (both modes): white names, #C7CBF0 secondary text, white overlays for hover and active rows */
+.tm-sidebar {
+  --tm-card: rgb(255 255 255 / 0.14);
+  --tm-surface: rgb(255 255 255 / 0.08);
+  --tm-line: rgb(255 255 255 / 0.14);
+  --tm-blue: #8cc4ff;
+  --tm-blue-dark: #ffffff;
+  --tm-blue-light: rgb(255 255 255 / 0.12);
+  --tm-on-blue: #06182e;
+  --tm-ink: #ffffff;
+  --tm-ring: var(--tm-rail);
+  --tm-focus: #00c4ed;
+  --color-zinc-50: rgb(255 255 255 / 0.05);
+  --color-zinc-100: rgb(255 255 255 / 0.08);
+  --color-zinc-200: rgb(255 255 255 / 0.16);
+  --color-zinc-300: rgb(255 255 255 / 0.3);
+  --color-zinc-400: #c7cbf0;
+  --color-zinc-500: #c7cbf0;
+  --color-zinc-600: #e4e6f8;
+  --color-zinc-700: #ffffff;
+  --color-zinc-800: #ffffff;
+  --color-zinc-900: #ffffff;
+  background: var(--tm-rail);
+  color: #ffffff;
 }
 
 body {
-  background: #ffffff;
-  color: #17223d;
+  background: var(--tm-card);
+  color: var(--tm-ink);
 }
 
-/* Tailwind v4 resets buttons to the default cursor; give every clickable element a pointer */
 @layer base {
+  /* Tailwind v4 resets buttons to the default cursor; give every clickable element a pointer */
   button:not(:disabled),
   [role="button"],
   a[href],
@@ -40,20 +181,65 @@ body {
   button:disabled {
     cursor: not-allowed;
   }
+  /* Keyboard focus is always visible: a 2px brand-blue ring with a 2px gap (mouse clicks don't show it) */
+  :focus-visible {
+    outline: 2px solid var(--tm-focus);
+    outline-offset: 2px;
+  }
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline-offset: 0;
+  }
+  ::placeholder {
+    color: var(--color-zinc-400);
+  }
+}
+
+/* Skip link: hidden until a keyboard user tabs to it */
+.tm-skip {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  transform: translateY(-200%);
+  border-radius: 8px;
+  background: var(--tm-blue);
+  color: var(--tm-on-blue);
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tm-skip:focus {
+  transform: none;
 }
 
 /* Soft, thin scrollbars */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #d5ddec transparent;
+  scrollbar-color: var(--color-zinc-300) transparent;
 }
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 4px;
+  height: 4px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  background: #d5ddec;
-  border-radius: 8px;
+  background: var(--color-zinc-300);
+  border-radius: 4px;
+}
+/* Navy chrome: a faint white thumb instead of the grey one */
+.tm-sidebar *,
+.tm-sidebar {
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+.tm-sidebar ::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 0.18);
+}
+.tm-sidebar ::-webkit-scrollbar-thumb:hover {
+  background: rgb(255 255 255 / 0.32);
 }
 
 @keyframes tm-fade-up {
@@ -87,9 +273,16 @@ body {
 .tm-pop { animation: tm-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .tm-slide-in { animation: tm-slide-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .tm-dot { animation: tm-dot 1.2s infinite; display: inline-block; }
-/* Flat surfaces: a hairline outline separates raised and floating panels (no shadows) */
-.tm-raised { outline: 1px solid var(--color-tm-line); outline-offset: -1px; }
-.tm-float { outline: 1px solid #dde4f2; outline-offset: -1px; }
+/* Raised panels get a hairline outline; floating menus and popovers a visible border and a soft shadow, so they
+   read as on top (testers missed the message actions toolbar when it was flat) */
+.tm-raised { outline: 1px solid var(--tm-line); outline-offset: -1px; }
+.tm-float {
+  outline: 1px solid var(--tm-line);
+  outline-offset: -1px;
+  box-shadow: 0 8px 24px -6px rgb(15 23 42 / 0.18), 0 2px 6px -2px rgb(15 23 42 / 0.08);
+  color: var(--tm-ink);
+}
+[data-theme="dark"] .tm-float { box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.55); }
 /* Loading screen: the app icon breathes and the name pulses */
 @keyframes tm-loader-breathe {
   0%, 100% { transform: scale(1); }
@@ -102,10 +295,9 @@ body {
 .tm-loader { animation: tm-loader-breathe 2.4s ease-in-out infinite; }
 .tm-loader-name { animation: tm-loader-name 2.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .tm-loader, .tm-loader-name { animation: none; }
-}
-@media (prefers-reduced-motion: reduce) {
+  .tm-loader, .tm-loader-name,
   .tm-fade-up, .tm-fade, .tm-pop, .tm-slide-in, .tm-dot, .tm-rise { animation: none; }
+  * { scroll-behavior: auto !important; }
 }
 
 /* Formatted message bodies and the rich composer share these */
@@ -120,11 +312,33 @@ body {
 .tm-rich ol { list-style: decimal; }
 .tm-rich ol ol { list-style: lower-alpha; }
 .tm-rich li > p { margin: 0; }
-.tm-rich blockquote { border-left: 3px solid #d4d4d8; padding-left: 10px; color: #52525b; }
-.tm-rich :not(pre) > code { font-family: var(--font-geist-mono); font-size: 0.85em; padding: 1px 4px; border-radius: 4px; background: #f4f4f5; border: 1px solid #e4e4e7; color: #c0392b; }
-.tm-rich pre { font-family: var(--font-geist-mono); font-size: 0.85em; padding: 8px 10px; margin: 4px 0; border-radius: 6px; background: #f8f8f8; border: 1px solid #e4e4e7; white-space: pre-wrap; }
-.tm-rich a { color: var(--color-tm-blue); }
-.tm-rich a:hover { text-decoration: underline; }
+.tm-rich blockquote,
+.tm-quote { border-left: 3px solid var(--color-zinc-300); padding-left: 10px; color: var(--color-zinc-600); }
+.tm-rich :not(pre) > code,
+.tm-code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--color-zinc-100);
+  border: 1px solid var(--tm-line);
+  color: var(--color-red-600);
+}
+.tm-rich pre,
+.tm-pre {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  padding: 8px 10px;
+  margin: 4px 0;
+  border-radius: 6px;
+  background: var(--color-zinc-50);
+  border: 1px solid var(--tm-line);
+  white-space: pre-wrap;
+}
+.tm-rich a,
+.tm-link { color: var(--tm-blue); }
+.tm-rich a:hover,
+.tm-link:hover { text-decoration: underline; }
 
 /* .tm-editor wraps <EditorContent>; .ProseMirror is the editable (focusable) element inside it */
 .tm-editor .ProseMirror {
@@ -148,44 +362,20 @@ body {
   content: attr(data-placeholder);
   float: left;
   height: 0;
-  color: #a1a1aa;
+  color: var(--color-zinc-400);
   pointer-events: none;
 }
 
-.tm-code {
-  font-family: var(--font-geist-mono);
-  font-size: 0.85em;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: #f4f4f5;
-  border: 1px solid #e4e4e7;
-  color: #c0392b;
-}
-.tm-pre {
-  font-family: var(--font-geist-mono);
-  font-size: 0.85em;
-  padding: 8px 10px;
-  margin: 4px 0;
-  border-radius: 6px;
-  background: #f8f8f8;
-  border: 1px solid #e4e4e7;
-  white-space: pre-wrap;
-}
-.tm-quote {
-  border-left: 3px solid #d4d4d8;
-  padding-left: 10px;
-  color: #52525b;
-}
-.tm-link {
-  color: var(--color-tm-blue);
-}
-.tm-link:hover {
-  text-decoration: underline;
-}
+/* Mentions: a blue pill for other people and channels, an amber pill when it's you (also in Activity) */
 .tm-mention {
-  color: var(--color-tm-blue);
-  background: var(--color-tm-blue-light);
+  color: var(--tm-mention-fg);
+  background: var(--tm-mention-bg);
   border-radius: 3px;
   padding: 0 2px;
   font-weight: 500;
 }
+.tm-mention-me {
+  color: var(--tm-mention-me-fg);
+  background: var(--tm-mention-me-bg);
+}
+
