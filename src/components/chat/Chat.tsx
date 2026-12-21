@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { supabase, displayName, activeStatus, inDnd, isAdmin, meetingLive, type Channel, type Message, type Profile } from "@/lib/supabase";
 import { dayLabel, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn } from "../ui";
@@ -243,10 +244,14 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
   const dnd = inDnd(me);
   const dark = useResolvedTheme() === "dark";
   const menuRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!menu) return;
-    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    const close = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!menuRef.current?.contains(target) && !popupRef.current?.contains(target)) setMenu(false);
+    };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
     window.addEventListener("mousedown", close);
     window.addEventListener("keydown", esc);
@@ -260,7 +265,38 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
     await pauseNotifications(me.id, hours);
     setMenu(false);
   };
-  const menuPosition = placement === "rail" ? "bottom-0 left-full ml-3" : "top-11 right-0";
+  const menuPosition = placement === "rail" ? "fixed bottom-1 left-[4.5rem]" : "absolute top-11 right-0";
+  const menuContent = (
+    <div ref={popupRef} className={`tm-pop tm-float ${menuPosition} z-50 w-64 rounded-2xl bg-tm-card p-2 text-sm`}>
+      <div className="flex items-center gap-3 px-2 py-2">
+        <Avatar profile={me} size={40} online />
+        <div className="min-w-0">
+          <div className="truncate font-semibold">{displayName(me)}</div>
+          <div className="truncate text-xs text-zinc-500">{status ? `${status.emoji} ${status.text}` : `@${me.username}`}</div>
+        </div>
+      </div>
+      <MenuItem icon="user" onClick={() => { setProfileModal(true); setMenu(false); }}>Edit profile</MenuItem>
+      <MenuItem icon="smile" onClick={() => { setStatusModal(true); setMenu(false); }}>{status ? "Edit status" : "Set a status"}</MenuItem>
+      {placement === "header" && (
+        <div className="md:hidden">
+          <MenuItem icon={dark ? "sun" : "moon"} onClick={() => setThemePref(dark ? "light" : "dark")}>{dark ? "Light mode" : "Dark mode"}</MenuItem>
+        </div>
+      )}
+      <div className="my-1 h-px bg-tm-line" />
+      {dnd ? (
+        <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
+      ) : (
+        <>
+          <div className="px-3 pt-1 pb-0.5 text-xs text-zinc-400">Pause notifications</div>
+          {[[0.5, "30 minutes"], [1, "1 hour"], [8, "8 hours"], [24, "24 hours"]].map(([h, label]) => (
+            <MenuItem key={h} icon="moon" onClick={() => setDnd(h as number)}>{label}</MenuItem>
+          ))}
+        </>
+      )}
+      <div className="my-1 h-px bg-tm-line" />
+      <MenuItem onClick={signOut}>Sign out</MenuItem>
+    </div>
+  );
 
   return (
     <>
@@ -281,37 +317,7 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
           )}
           <Avatar profile={me} size={30} online />
         </button>
-        {menu && (
-          <div className={`tm-pop tm-float absolute ${menuPosition} z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm`}>
-            <div className="flex items-center gap-3 px-2 py-2">
-              <Avatar profile={me} size={40} online />
-              <div className="min-w-0">
-                <div className="truncate font-semibold">{displayName(me)}</div>
-                <div className="truncate text-xs text-zinc-500">{status ? `${status.emoji} ${status.text}` : `@${me.username}`}</div>
-              </div>
-            </div>
-            <MenuItem icon="user" onClick={() => { setProfileModal(true); setMenu(false); }}>Edit profile</MenuItem>
-            <MenuItem icon="smile" onClick={() => { setStatusModal(true); setMenu(false); }}>{status ? "Edit status" : "Set a status"}</MenuItem>
-            {placement === "header" && (
-              <div className="md:hidden">
-                <MenuItem icon={dark ? "sun" : "moon"} onClick={() => setThemePref(dark ? "light" : "dark")}>{dark ? "Light mode" : "Dark mode"}</MenuItem>
-              </div>
-            )}
-            <div className="my-1 h-px bg-tm-line" />
-            {dnd ? (
-              <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
-            ) : (
-              <>
-                <div className="px-3 pt-1 pb-0.5 text-xs text-zinc-400">Pause notifications</div>
-                {[[0.5, "30 minutes"], [1, "1 hour"], [8, "8 hours"], [24, "24 hours"]].map(([h, label]) => (
-                  <MenuItem key={h} icon="moon" onClick={() => setDnd(h as number)}>{label}</MenuItem>
-                ))}
-              </>
-            )}
-            <div className="my-1 h-px bg-tm-line" />
-            <MenuItem onClick={signOut}>Sign out</MenuItem>
-          </div>
-        )}
+        {menu && (placement === "rail" ? typeof document !== "undefined" && createPortal(menuContent, document.body) : menuContent)}
       </div>
       {statusModal && <StatusModal onClose={() => setStatusModal(false)} />}
       {profileModal && <ProfileModal onClose={() => setProfileModal(false)} />}
@@ -485,12 +491,8 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
         {((isAdmin(me) && plan?.employee_tracking) || tracked) && <RailButton active={view === "tracking"} onClick={() => setView("tracking")} icon="eye" label="Tracker" />}
         {isAdmin(me) && <RailButton active={view === "admin"} onClick={() => setView("admin")} icon="wrench" label="Admin" />}
         <ThemeToggle />
+        {window.workchime?.windowControls && <ProfileMenu placement="rail" />}
       </nav>
-      {window.workchime?.windowControls && (
-        <div className="fixed bottom-1 left-3 z-50 hidden md:block">
-          <ProfileMenu placement="rail" />
-        </div>
-      )}
     </>
   );
 }
