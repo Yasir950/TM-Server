@@ -417,7 +417,7 @@ function ProjectBoard({ projectId }: { projectId: string }) {
   const update = async (id: string, patch: Partial<Task>) => {
     setTasks((ts) => ts?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? ts);
     const { error } = await supabase.from("tasks").update(patch).eq("id", id);
-    if (error) showAlert(error.message);
+    if (error) showAlert(taskError(error.message));
   };
   const add = (t: Task) => setTasks((ts) => (ts?.some((x) => x.id === t.id) ? ts : [...(ts ?? []), t]));
 
@@ -843,6 +843,10 @@ function useWritableProjects() {
   return projects.filter((p) => !p.archived && (isAdmin(me) || p.project_members.some((m) => m.user_id === me.id)));
 }
 
+// The database refuses assignees outside the project (tasks_before): say what to do instead of the raw error
+const ASSIGN_HINT = "Only people in this project can be assigned. Add them in Project settings (People) first.";
+const taskError = (msg: string) => (/can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : msg);
+
 export function CreateTask({ projectId, status = "todo", onClose, onCreated }: { projectId?: string; status?: TaskStatus; onClose: () => void; onCreated?: (t: Task) => void }) {
   const { me, profiles, projects, openTask } = useChat();
   const writable = useWritableProjects();
@@ -879,7 +883,7 @@ export function CreateTask({ projectId, status = "todo", onClose, onCreated }: {
       .select()
       .single();
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) return setError(taskError(error.message));
     onCreated?.(data as Task);
     if (another) {
       setTitle("");
@@ -939,6 +943,7 @@ export function CreateTask({ projectId, status = "todo", onClose, onCreated }: {
                 </option>
               ))}
             </select>
+            <span className="mt-1 block text-xs font-normal text-zinc-500">Project members only. Add people in Project settings.</span>
           </label>
           <label className="block text-sm font-medium">
             Priority
@@ -1049,9 +1054,14 @@ export function TaskDialog() {
   const canDelete = canManage || task.reporter_id === me.id;
 
   const save = async (patch: Partial<Task>) => {
+    const before = Object.fromEntries(Object.keys(patch).map((k) => [k, task[k as keyof Task]])) as Partial<Task>;
     setTask((t) => (t ? { ...t, ...patch } : t));
     const { error } = await supabase.from("tasks").update(patch).eq("id", task.id);
-    if (error) showAlert(error.message);
+    if (error) {
+      // Put the field back so the task doesn't look saved when it wasn't
+      setTask((t) => (t ? { ...t, ...before } : t));
+      showAlert(taskError(error.message));
+    }
   };
   const remove = async () => {
     if (!(await askConfirm(`Delete ${key}? Its comments and history are deleted too.`, { title: "Delete task", confirmLabel: "Delete", danger: true }))) return;
@@ -1123,6 +1133,7 @@ export function TaskDialog() {
                 ))}
               </select>
             </div>
+            <p className="mt-0.5 text-xs text-zinc-500">Project members only.</p>
             {task.assignee_id !== me.id && members.some((m) => m.user_id === me.id) && (
               <button onClick={() => save({ assignee_id: me.id })} className="mt-0.5 text-xs text-tm-blue hover:underline">
                 Assign to me
@@ -1647,7 +1658,7 @@ export function MyTasksView() {
   const update = async (id: string, patch: Partial<Task>) => {
     setTasks((ts) => ts?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? ts);
     const { error } = await supabase.from("tasks").update(patch).eq("id", id);
-    if (error) showAlert(error.message);
+    if (error) showAlert(taskError(error.message));
   };
 
   return (

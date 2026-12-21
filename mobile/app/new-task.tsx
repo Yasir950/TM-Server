@@ -9,6 +9,7 @@ import Choice from "@/components/Choice";
 import WhenPicker from "@/components/WhenPicker";
 import { Button, C, GhostButton, Label, field } from "@/components/ui";
 import { Icon } from "@/components/Icon";
+import { taskError } from "@/lib/format";
 
 // Port of CreateTask; ?p= project, ?s= status column
 export default function NewTask() {
@@ -47,7 +48,7 @@ export default function NewTask() {
       .select()
       .single();
     setBusy(false);
-    if (error) return setError(error.message);
+    if (error) return setError(taskError(error.message));
     if (another) {
       setTitle("");
       setDescription("");

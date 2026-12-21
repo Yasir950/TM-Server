@@ -27,6 +27,13 @@ export default function SignIn() {
           : await supabase.auth.signUp({ email: email.trim(), password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo } });
     setBusy(false);
     if (res.error) return setMsg({ error: true, text: res.error.message });
+    // Supabase answers a sign-up for a registered email with a stand-in user with no identities and sends nothing
+    const user = "user" in res.data ? (res.data.user as { identities?: unknown[] } | null) : null;
+    if (mode === "signup" && user && user.identities?.length === 0) {
+      setMode("signin");
+      setPassword("");
+      return setMsg({ error: true, text: `${email.trim()} is already registered. Sign in instead, or reset your password if you've forgotten it.` });
+    }
     if (mode === "forgot") setMsg({ text: "If an account exists for that email, a reset link is on its way." });
     else if (mode === "signup" && !("session" in res.data && res.data.session)) setMsg({ text: "Check your email to confirm your account, then sign in." });
   }

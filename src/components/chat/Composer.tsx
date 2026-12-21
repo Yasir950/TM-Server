@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, type Editor } from "@tiptap/react";
 import { supabase, displayName, fmtBytes, type Attachment, type Message, type Profile } from "@/lib/supabase";
 import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
+import { resolveMentions } from "@/lib/mentions";
 import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
@@ -170,14 +171,23 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         if (error) throw error;
         attachments.push({ name: f.name, path, size: f.size, type: f.type || "application/octet-stream", ...clipMeta.get(f) });
       }
-      const byName = new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), p.id]));
-      const mentions = [...body.matchAll(/(?:^|\s)@([\w.-]+)/g)].map((m) => byName.get(m[1].toLowerCase())).filter(Boolean) as string[];
+      const resolved = resolveMentions(body, Object.values(profiles));
+      body = resolved.body;
+      const mentions = resolved.ids.filter((id) => id !== me.id);
       const { data, error } = await supabase
         .from("messages")
-        .insert({ channel_id: channelId, user_id: me.id, parent_id: parentId ?? null, also_in_channel: !!parentId && alsoSend, body, attachments, mentions: [...new Set(mentions)] })
+        .insert({ channel_id: channelId, user_id: me.id, parent_id: parentId ?? null, also_in_channel: !!parentId && alsoSend, body, attachments, mentions })
         .select()
         .single();
       if (error) throw error;
+      // People outside the conversation can't see the message, so their mention never reaches them: say so
+      const ch = channels[channelId];
+      if (mentions.length && ch && ch.kind !== "dm") {
+        const { data: inIt } = await supabase.from("channel_members").select("user_id").eq("channel_id", channelId).in("user_id", mentions);
+        const outside = mentions.filter((id) => !inIt?.some((r) => r.user_id === id)).map((id) => displayName(profiles[id]));
+        if (inIt && outside.length)
+          setNotice(`${outside.join(", ")} ${outside.length === 1 ? "isn't" : "aren't"} in #${ch.name}, so they weren't notified. Add them to the channel to include them.`);
+      }
       setPlain("");
       setFiles([]);
       setAlsoSend(false);

@@ -10,6 +10,7 @@ import Choice from "@/components/Choice";
 import WhenPicker from "@/components/WhenPicker";
 import { Avatar, C, Empty, GhostButton, Label, Segmented, field } from "@/components/ui";
 import { Icon } from "@/components/Icon";
+import { taskError } from "@/lib/format";
 
 type TaskWithProject = Task & { projects: Project | null };
 
@@ -83,9 +84,14 @@ export default function TaskScreen() {
   const canDelete = manage || task.reporter_id === me.id;
 
   const save = async (patch: Partial<Task>) => {
+    const before = Object.fromEntries(Object.keys(patch).map((k) => [k, task[k as keyof Task]])) as Partial<Task>;
     setTask((t) => (t ? { ...t, ...patch } : t));
     const { error } = await supabase.from("tasks").update(patch).eq("id", task.id);
-    if (error) Alert.alert("Couldn't save", error.message);
+    if (error) {
+      // Put the field back so the task doesn't look saved when it wasn't
+      setTask((t) => (t ? { ...t, ...before } : t));
+      Alert.alert("Couldn't save", taskError(error.message));
+    }
   };
   const remove = () =>
     Alert.alert(`Delete ${key}?`, "Its comments and history are deleted too.", [

@@ -8,7 +8,7 @@ import { randomUUID } from "expo-crypto";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import { supabase, displayName, fmtBytes, type Attachment, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { mentionIds } from "@/lib/format";
+import { resolveMentions } from "@/lib/format";
 import { COMMANDS, runCommand } from "@/lib/commands";
 import { Avatar, C } from "./ui";
 import { Icon } from "./Icon";
@@ -137,10 +137,11 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
         if (error) throw error;
         attachments.push({ name: f.name, path, size, type: f.type, ...(f.duration ? { duration: f.duration } : {}) });
       }
-      const byName = new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), p.id]));
+      const resolved = resolveMentions(body, Object.values(profiles));
+      body = resolved.body;
       const { data, error } = await supabase
         .from("messages")
-        .insert({ channel_id: channelId, user_id: me.id, parent_id: parentId, also_in_channel: !!parentId && alsoSend, body, attachments, mentions: mentionIds(body, byName) })
+        .insert({ channel_id: channelId, user_id: me.id, parent_id: parentId, also_in_channel: !!parentId && alsoSend, body, attachments, mentions: resolved.ids.filter((id) => id !== me.id) })
         .select()
         .single();
       if (error) throw error;

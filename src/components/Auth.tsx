@@ -124,7 +124,13 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
         : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? appHref("/") } });
     setBusy(false);
     if (error) setMsg({ error: true, text: error.message, resend: /not confirmed/i.test(error.message) });
-    else if (mode === "signup" && !data.session)
+    // Supabase answers a sign-up for a registered email with a stand-in user with no identities and sends nothing:
+    // send them to sign in, email kept
+    else if (mode === "signup" && data.user && data.user.identities?.length === 0) {
+      setMode("signin");
+      setPassword("");
+      setMsg({ error: true, text: `${email} is already registered. Sign in instead, or reset your password if you've forgotten it.` });
+    } else if (mode === "signup" && !data.session)
       setMsg({ text: `Check your email (${email}) for a link to confirm your account. It can take a few minutes; check your spam folder too.`, resend: true });
   }
 
