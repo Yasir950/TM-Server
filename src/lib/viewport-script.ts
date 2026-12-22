@@ -1,8 +1,53 @@
-// Runs in <head> before the page paints. On phones the on-screen keyboard doesn't shrink 100dvh (iOS Safari ignores
-// interactive-widget=resizes-content), so Safari scrolled and panned the whole locked page to show the focused field:
-// the app slid up, an empty band showed under it, and the page could be dragged up, down and sideways.
-// This keeps --tm-vh equal to the visible height (the screen minus the keyboard) and --tm-vtop equal to how far iOS
-// has panned the visible area down the page; .tm-app / .tm-screen are fixed to exactly that box, so they stay on screen
-// wherever Safari pans. (A page that can't scroll is panned, not scrolled: scrollTo can't undo it, so we follow it.)
+// Runs in <head> before the page paints (stringified into an inline script, so no imports).
+// On phones the on-screen keyboard doesn't shrink 100dvh (iOS Safari ignores interactive-widget=resizes-content), and
+// iOS pans the visible area down a page that can't scroll to show the focused field: the app slid up with an empty
+// band under it. This keeps --tm-vh equal to the visible height (screen minus keyboard) and --tm-vtop equal to how far
+// iOS has panned; .tm-app / .tm-screen are fixed to exactly that box (globals.css), so they stay on screen.
+// iOS sends its viewport events late (often only when the keyboard animation has finished, seconds later on close), so
+// around every focus change and viewport event the box is re-read every frame for a while instead of waiting for them.
 // Pinch-zoomed (scale > 1): the visible area is legitimately smaller and pannable, so nothing is touched.
-export const VIEWPORT_SCRIPT = `(function(){try{var v=window.visualViewport;if(!v)return;var r=document.documentElement;function u(){if(v.scale>1.01){r.style.removeProperty("--tm-vh");r.style.removeProperty("--tm-vtop");return;}r.style.setProperty("--tm-vh",Math.round(v.height)+"px");r.style.setProperty("--tm-vtop",Math.max(0,Math.round(v.offsetTop))+"px");if(document.querySelector(".tm-app,.tm-screen")&&(window.scrollY||window.scrollX))window.scrollTo(0,0);}v.addEventListener("resize",u);v.addEventListener("scroll",u);u();}catch(e){}})();`;
+function viewportSync() {
+  try {
+    const v = window.visualViewport;
+    if (!v) return;
+    const vv = v;
+    const root = document.documentElement;
+    let height = "";
+    let top = "";
+    let until = 0;
+    let frame = 0;
+    const apply = () => {
+      if (vv.scale > 1.01) {
+        if (height) {
+          root.style.removeProperty("--tm-vh");
+          root.style.removeProperty("--tm-vtop");
+          height = top = "";
+        }
+        return;
+      }
+      const h = Math.round(vv.height) + "px";
+      const t = Math.max(0, Math.round(vv.offsetTop)) + "px";
+      if (h !== height) root.style.setProperty("--tm-vh", (height = h));
+      if (t !== top) root.style.setProperty("--tm-vtop", (top = t));
+      // iOS sometimes leaves a locked page scrolled after the keyboard closes
+      if ((window.scrollY || window.scrollX) && document.querySelector(".tm-app,.tm-screen")) window.scrollTo(0, 0);
+    };
+    const tick = () => {
+      apply();
+      frame = performance.now() < until ? requestAnimationFrame(tick) : 0;
+    };
+    const watch = () => {
+      until = performance.now() + 1200;
+      apply();
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    vv.addEventListener("resize", watch);
+    vv.addEventListener("scroll", watch);
+    window.addEventListener("scroll", watch, { passive: true });
+    document.addEventListener("focusin", watch);
+    document.addEventListener("focusout", watch);
+    apply();
+  } catch {}
+}
+
+export const VIEWPORT_SCRIPT = `(${viewportSync.toString()})();`;
