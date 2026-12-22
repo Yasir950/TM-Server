@@ -260,6 +260,15 @@ html:has(.tm-app),
 html:has(.tm-screen) {
   height: var(--tm-vh, 100%);
 }
+/* Pinned to the visible area: with the keyboard open iOS pans the view down a page that can't scroll, which left the
+   app above the screen with an empty navy band under it. --tm-vtop follows that pan (src/lib/viewport-script.ts). */
+.tm-app,
+.tm-screen {
+  position: fixed;
+  top: var(--tm-vtop, 0px);
+  left: 0;
+  right: 0;
+}
 
 /* Logo without a forced variant: the navy wordmark in light mode, the white one in dark mode */
 .tm-logo-night,
