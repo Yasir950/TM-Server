@@ -235,6 +235,7 @@ body {
 .tm-app {
   height: 100%;
   height: 100dvh;
+  height: var(--tm-vh, 100dvh);
 }
 /* Full-screen pages outside the app (sign-in, sign-up, loading, onboarding): the same, but the page scrolls inside
    itself when its content is taller than the screen (a small phone, or the keyboard is open). Before, the whole
@@ -242,6 +243,7 @@ body {
 .tm-screen {
   height: 100%;
   height: 100dvh;
+  height: var(--tm-vh, 100dvh);
   overflow-y: auto;
   overscroll-behavior: none;
 }
@@ -251,6 +253,12 @@ html:has(.tm-screen),
 html:has(.tm-screen) body {
   overflow: hidden;
   overscroll-behavior: none;
+}
+/* --tm-vh (src/lib/viewport-script.ts) is the visible height with the keyboard open: the document is no taller than
+   that, so there is no empty band under the app for iOS to pan to. */
+html:has(.tm-app),
+html:has(.tm-screen) {
+  height: var(--tm-vh, 100%);
 }
 
 /* Logo without a forced variant: the navy wordmark in light mode, the white one in dark mode */

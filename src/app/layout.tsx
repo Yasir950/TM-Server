@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { APP_NAME } from "@/lib/brand";
 import { THEME_SCRIPT } from "@/lib/theme-script";
+import { VIEWPORT_SCRIPT } from "@/lib/viewport-script";
 import "./globals.css";
 
 // Inter everywhere (UI, messages, marketing), JetBrains Mono for task IDs and code (docs/DESIGN-PROPOSAL.md section 3).
@@ -26,10 +27,13 @@ export const metadata: Metadata = {
   appleWebApp: { title: APP_NAME },
 };
 
-// Phones: draw under the notch (padded via safe-area insets) and shrink the layout when the keyboard opens
+// Phones: draw under the notch (padded via safe-area insets) and shrink the layout when the keyboard opens.
+// maximumScale 1: iOS zoomed the page into a focused field and left it zoomed and pannable sideways. iOS still allows
+// pinch-zoom with it; the keyboard shrink on iOS comes from VIEWPORT_SCRIPT, which Safari needs (it ignores interactiveWidget).
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: "#0b105f",
@@ -41,6 +45,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: VIEWPORT_SCRIPT }} />
       </head>
       <body className="h-full font-sans">{children}</body>
     </html>
