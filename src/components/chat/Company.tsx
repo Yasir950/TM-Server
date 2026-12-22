@@ -828,10 +828,14 @@ export function CompanyView() {
   // The company as it was when the form last took it in. A save sends only the fields changed since then, and only
   // if they still hold these values, so two admins editing at once don't silently undo each other's changes.
   const [base, setBase] = useState<Company>(company!);
-  // Another admin's saved change (arriving over Realtime) fills the fields this admin hasn't touched
-  if (company && company !== base) {
-    setBase(company);
-    setForm((f) => ({ ...company, ...Object.fromEntries(PROFILE_FIELDS.filter((k) => f[k] !== base[k]).map((k) => [k, f[k]])) }));
+  const [seen, setSeen] = useState<Company>(company!);
+  // Another admin's saved change (arriving over Realtime) fills the fields this admin hasn't touched. A field being
+  // edited keeps the value it started from in base, so saving it over the other change is caught as a conflict.
+  if (company && company !== seen) {
+    setSeen(company);
+    const touched = PROFILE_FIELDS.filter((k) => form[k] !== base[k]);
+    setBase({ ...company, ...Object.fromEntries(touched.map((k) => [k, base[k]])) });
+    setForm({ ...company, ...Object.fromEntries(touched.map((k) => [k, form[k]])) });
   }
   const [invites, setInvites] = useState<Invite[]>([]);
   const [requests, setRequests] = useState<{ user_id: string; full_name: string; username: string; email: string; created_at: string }[]>([]);
@@ -955,9 +959,13 @@ export function CompanyView() {
                 for (const k of changed) q = q.eq(k, base[k]);
                 const { data, error } = await q.select("id");
                 if (!error && !data?.length) {
+                  // The admin has now been told: the next save goes over the latest saved values
+                  const { data: fresh } = await supabase.from("companies").select("*").eq("id", company.id).maybeSingle();
+                  if (fresh) setBase(fresh as Company);
                   await reload();
                   return setNotice({ text: "Another admin changed this profile while you were editing. Your edits are still in the form: check them and save again.", error: true });
                 }
+                if (!error) setBase((b) => ({ ...b, ...Object.fromEntries(changed.map((k) => [k, profileValue(form, k)])) }));
                 await done(error, "Company profile saved");
               }}
             >

@@ -193,8 +193,9 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         // The storage policy refuses uploads once the company's quota is used up
         if (error && /row-level security|policy/i.test(error.message))
           throw new Error(`Your company has used all of its file storage${plan ? ` on the ${plan.name} plan` : ""}. An admin can free up space or upgrade.`);
-        // The plan's per-file limit is also enforced by the database (enforce_attachment_size)
-        if (error && /file_too_large|exceeded the maximum/i.test(error.message))
+        // The plan's per-file limit is also enforced by the database (enforce_attachment_size). Storage doesn't pass
+        // that message on: it answers "database error, code: 22023"
+        if (error && /file_too_large|exceeded the maximum|code: 22023/i.test(error.message))
           throw new Error(`${f.name} is too large. Files on the ${plan?.name ?? "current"} plan can be up to ${plan?.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "the plan's limit"}.`);
         if (error) throw error;
         attachments.push({ name: f.name, path, size: f.size, type: f.type || "application/octet-stream", ...clipMeta.get(f) });
