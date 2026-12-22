@@ -81,9 +81,14 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     const onScroll = (e: Event) => !popRef.current?.contains(e.target as Node) && place();
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", place);
+    // The emoji picker loads lazily and has no size on the first pass: place it again once it has one
+    const pop = popRef.current?.firstElementChild;
+    const ro = pop ? new ResizeObserver(place) : null;
+    if (pop) ro?.observe(pop);
     return () => {
       window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", place);
+      ro?.disconnect();
     };
   }, [menu, picker]);
 

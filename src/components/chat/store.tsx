@@ -200,6 +200,10 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [away, setAway] = useState<Set<string>>(new Set());
   const [activeId, setActiveId] = useState<string | null>(null);
+  // A conversation opened on purpose (link, search result, Browse channels, Back/Forward) is shown even when the user
+  // isn't a member: ChannelView then previews a public channel with Join, or says it isn't available. One restored
+  // from the last session is only shown while it is still one of the user's channels.
+  const [openedId, setOpenedId] = useState<string | null>(null);
   const [tab, setTabState] = useState<ChatTab>("home");
   const [thread, setThread] = useState<Thread | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -283,6 +287,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     setTabState(destination.tab);
     setHeldRead(null);
     setActiveId(destination.activeId);
+    setOpenedId(destination.activeId);
     setFocusId(destination.focusId);
     setViewState(destination.view);
     setQuery(destination.query);
@@ -430,6 +435,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         return false;
       }
       setActiveId(null);
+      setOpenedId(null);
       setThread(null);
       setMemberCard(null);
       setChannelDetails(null);
@@ -502,6 +508,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     recordNavigation({ ...currentNavigation, activeId: id, focusId: focus, view: null, query: "", projectId: null });
     setHeldRead((h) => (h === id ? h : null));
     setActiveId(id);
+    setOpenedId(id);
     setThread(null);
     setChannelDetails(null);
     setFocusId(focus);
@@ -1241,7 +1248,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             previews,
             online,
             away,
-            activeId: activeId && channels[activeId] ? activeId : null,
+            activeId: activeId && (channels[activeId] || activeId === openedId) ? activeId : null,
             thread,
             focusId,
             view,
@@ -1290,7 +1297,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;
