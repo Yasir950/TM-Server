@@ -7,6 +7,15 @@ const appPaths = new Set(["/app", "/desktop-auth", "/call", "/manifest.webmanife
 
 export function proxy(request: NextRequest) {
   const section = getDomainSection(request.headers.get("host") ?? request.nextUrl.host);
+  if (!section) {
+    const pathname = request.nextUrl.pathname.endsWith("/") ? request.nextUrl.pathname.slice(0, -1) : request.nextUrl.pathname;
+    const hostname = request.nextUrl.hostname.toLowerCase();
+    if ((hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") && pathname === "/admin") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/app";
+      return NextResponse.rewrite(url);
+    }
+  }
   if (!section) return NextResponse.next();
 
   const urls = getDomainUrls();

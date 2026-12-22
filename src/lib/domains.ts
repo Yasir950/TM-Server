@@ -46,6 +46,17 @@ export function getDomainSection(host: string): DomainSection | null {
   return null;
 }
 
+export function isAdminLocation(location: { host: string; pathname: string }): boolean {
+  const section = getDomainSection(location.host);
+  if (section) return section === "admin";
+
+  if (getDomainUrls().admin) return false;
+  const hostname = location.host.toLowerCase().split(":")[0];
+  const isLocalhost = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+  const pathname = location.pathname.endsWith("/") ? location.pathname.slice(0, -1) : location.pathname;
+  return isLocalhost && pathname === "/admin";
+}
+
 export function domainHref(section: DomainSection, path: string): string {
   const origin = getOrigin(section);
   return origin ? new URL(path, origin).toString() : path;

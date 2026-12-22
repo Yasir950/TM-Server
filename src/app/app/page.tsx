@@ -8,7 +8,7 @@ import Auth, { DesktopSignIn } from "@/components/Auth";
 import { LoadingScreen } from "@/components/ui";
 import { ChatProvider } from "@/components/chat/store";
 import Chat from "@/components/chat/Chat";
-import { getDomainSection, getDomainUrls } from "@/lib/domains";
+import { getDomainSection, getDomainUrls, isAdminLocation } from "@/lib/domains";
 
 // The app's production URL is the app-domain root, rewritten internally to /app; locally it stays at /app.
 // Signed-out visitors who just typed /app on an unconfigured/local host get the public site.
@@ -16,7 +16,7 @@ import { getDomainSection, getDomainUrls } from "@/lib/domains";
 // the desktop app and the installed home-screen app go straight to sign-in.
 const showPublicSite = (hasQuery: boolean) => {
   const section = getDomainSection(window.location.host);
-  return section !== "app" && section !== "admin" && !hasQuery && !window.location.hash && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
+  return section !== "app" && section !== "admin" && !isAdminLocation(window.location) && !hasQuery && !window.location.hash && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
 };
 
 // Cache Components keeps this page alive (hidden) after it sends a signed-out visitor to the site, so the query
@@ -88,8 +88,13 @@ function Home() {
       const isSuperAdmin = data;
       const section = getDomainSection(window.location.host);
       const urls = getDomainUrls();
-      const destination = isSuperAdmin ? urls.admin : urls.app;
-      const shouldMove = (isSuperAdmin && section === "app") || (!isSuperAdmin && section === "admin");
+      const localAdmin = isAdminLocation(window.location);
+      const isLocalhost = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname.toLowerCase());
+      const destination = isSuperAdmin
+        ? (urls.admin ?? (isLocalhost ? new URL("/admin", window.location.origin).toString() : null))
+        : (urls.app ?? (isLocalhost ? new URL("/app", window.location.origin).toString() : null));
+      const shouldMove = (isSuperAdmin && (section === "app" || (isLocalhost && !localAdmin)))
+        || (!isSuperAdmin && (section === "admin" || localAdmin));
       if (shouldMove && destination) {
         const current = new URL(window.location.href);
         const target = new URL(destination);

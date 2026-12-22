@@ -242,9 +242,11 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
   const start = new Date(m.starts_at);
   return (
     <div className={`tm-fade-up flex gap-4 rounded-2xl border bg-tm-card p-4 ${live ? "border-tm-green/50" : "border-tm-line"} ${over || m.cancelled_at ? "opacity-60" : ""}`}>
-      <div className="flex w-12 shrink-0 flex-col items-center rounded-xl bg-tm-surface py-1.5">
-        <span className="text-[11px] font-semibold text-zinc-500 uppercase">{start.toLocaleDateString([], { month: "short" })}</span>
-        <span className="text-xl leading-tight font-bold">{start.getDate()}</span>
+      <div className="flex h-16 w-14 shrink-0 flex-col overflow-hidden rounded-xl border border-tm-line bg-tm-card text-center">
+        <span className="flex h-5 w-full items-center justify-center bg-tm-blue text-[10px] font-bold tracking-wide text-white uppercase">
+          {start.toLocaleDateString([], { month: "short" })}
+        </span>
+        <span className="flex flex-1 items-center justify-center text-xl leading-none font-bold text-zinc-800">{start.getDate()}</span>
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
