@@ -1,9 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { supabase, type Message, type Reaction } from "@/lib/supabase";
 
 const PAGE = 50;
+
+// Realtime came back after a drop (or the device came back online): open conversations refetch what they missed.
+// ChatProvider fires it; every useMessages listens.
+const resyncListeners = new Set<() => void>();
+export const onResync = (l: () => void) => {
+  resyncListeners.add(l);
+  return () => void resyncListeners.delete(l);
+};
+export const emitResync = () => resyncListeners.forEach((l) => l());
+
+const byTime = (a: Message, b: Message) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
+// Adds or replaces by id, keeps time order
+const merge = (list: Message[], incoming: Message[]) => {
+  if (!incoming.length) return list;
+  const map = new Map(list.map((m) => [m.id, m]));
+  for (const m of incoming) map.set(m.id, m);
+  return [...map.values()].sort(byTime);
+};
+const reactionKey = (r: Reaction) => `${r.message_id}|${r.user_id}|${r.emoji}`;
 
 // Loads a channel's top-level messages (parentId null) or one thread (parent + replies), kept live via Realtime
 export function useMessages(channelId: string, parentId: string | null) {
@@ -11,12 +30,25 @@ export function useMessages(channelId: string, parentId: string | null) {
   const [reactions, setReactions] = useState<Reaction[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  // The oldest message loaded by a page fetch. Realtime updates never move it, so editing or reacting to a
+  // message older than what's loaded can't make "load older" skip the messages in between.
+  const oldest = useRef<string | null>(null);
+  // One "load older" at a time: two at once fetched and prepended the same page twice
+  const loadingOlder = useRef<Promise<void> | null>(null);
+  const messagesRef = useRef<Message[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
-  const upsert = useCallback((m: Message) => {
-    setMessages((list) => {
-      const i = list.findIndex((x) => x.id === m.id);
-      if (i >= 0) return list.map((x) => (x.id === m.id ? m : x));
-      return [...list, m].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const upsert = useCallback((m: Message) => setMessages((list) => merge(list, [m])), []);
+  // An edit or deletion only changes messages already on screen
+  const replace = useCallback((m: Message) => setMessages((list) => (list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? m : x)) : list)), []);
+
+  const addReactions = useCallback((rx: Reaction[], forIds?: Set<string>) => {
+    setReactions((r) => {
+      const map = new Map((forIds ? r.filter((x) => !forIds.has(x.message_id)) : r).map((x) => [reactionKey(x), x]));
+      for (const x of rx) map.set(reactionKey(x), x);
+      return [...map.values()];
     });
   }, []);
 
@@ -28,34 +60,71 @@ export function useMessages(channelId: string, parentId: string | null) {
         q = q.or("parent_id.is.null,also_in_channel.eq.true").order("created_at", { ascending: false }).limit(PAGE);
         if (before) q = q.lt("created_at", before);
       }
-      const { data } = await q;
-      const page = ((data ?? []) as Message[]).sort((a, b) => a.created_at.localeCompare(b.created_at));
-      if (!parentId) setHasMore(page.length === PAGE);
+      const { data, error } = await q;
+      if (error) throw error;
+      const page = ((data ?? []) as Message[]).sort(byTime);
       if (page.length) {
-        const { data: rx } = await supabase.from("reactions").select("*").in("message_id", page.map((m) => m.id));
-        setReactions((r) => [...r, ...((rx ?? []) as Reaction[])]);
+        const ids = page.map((m) => m.id);
+        const { data: rx } = await supabase.from("reactions").select("*").in("message_id", ids);
+        addReactions((rx ?? []) as Reaction[], new Set(ids));
       }
       return page;
     },
-    [channelId, parentId],
+    [channelId, parentId, addReactions],
   );
 
   useEffect(() => {
+    let active = true;
+    oldest.current = null;
+    loadingOlder.current = null;
     // State is set after the async fetch resolves, not synchronously
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchPage().then((page) => {
-      setMessages(page);
-      setLoading(false);
-    });
+    setMessages([]);
+    setReactions([]);
+    setLoading(true);
+    const first = () =>
+      fetchPage().then(
+        (page) => {
+          if (!active) return;
+          oldest.current = page[0]?.created_at ?? null;
+          if (!parentId) setHasMore(page.length === PAGE);
+          setMessages(page);
+          setLoading(false);
+        },
+        () => active && setTimeout(() => active && first(), 3000),
+      );
+    first();
+
+    // Catch up after a disconnect: fetch the newest page and merge it in. When more than a page was missed,
+    // the list starts over from the newest page so there is no hole in the middle of it.
+    const resync = () => {
+      fetchPage().then(
+        (page) => {
+          if (!active || !page.length) return;
+          const have = messagesRef.current;
+          const newestHave = have[have.length - 1]?.created_at;
+          const gap = !parentId && page.length === PAGE && newestHave && page[0].created_at > newestHave;
+          if (gap || !have.length) {
+            oldest.current = page[0].created_at;
+            if (!parentId) setHasMore(page.length === PAGE);
+            setMessages(page);
+          } else setMessages((list) => merge(list, page));
+          setLoading(false);
+        },
+        () => {},
+      );
+    };
+    const offResync = onResync(resync);
 
     const belongs = (m: Message) => (parentId ? m.id === parentId || m.parent_id === parentId : !m.parent_id || m.also_in_channel);
+    let dropped = false;
     const rt = supabase
       .channel(`msgs:${channelId}:${parentId ?? "root"}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `channel_id=eq.${channelId}` }, ({ new: m }) => {
         if (belongs(m as Message)) upsert(m as Message);
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages", filter: `channel_id=eq.${channelId}` }, ({ new: m }) => {
-        if (belongs(m as Message)) upsert(m as Message);
+        if (belongs(m as Message)) replace(m as Message);
       })
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "reactions", filter: `channel_id=eq.${channelId}` }, ({ new: r }) =>
         setReactions((list) => [...list.filter((x) => !same(x, r as Reaction)), r as Reaction]),
@@ -63,17 +132,39 @@ export function useMessages(channelId: string, parentId: string | null) {
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "reactions" }, ({ old: r }) =>
         setReactions((list) => list.filter((x) => !same(x, r as Reaction))),
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") dropped = true;
+        else if (status === "SUBSCRIBED" && dropped) {
+          dropped = false;
+          resync();
+        }
+      });
     return () => {
+      active = false;
+      offResync();
       supabase.removeChannel(rt);
     };
-  }, [channelId, parentId, fetchPage, upsert]);
+  }, [channelId, parentId, fetchPage, upsert, replace]);
 
   const loadOlder = useCallback(async () => {
-    if (!messages.length) return;
-    const page = await fetchPage(messages[0].created_at);
-    setMessages((list) => [...page, ...list]);
-  }, [messages, fetchPage]);
+    if (loadingOlder.current) return loadingOlder.current;
+    const before = oldest.current;
+    if (!before) return;
+    const run = (async () => {
+      try {
+        const page = await fetchPage(before);
+        if (oldest.current !== before) return; // the conversation changed or was reloaded meanwhile
+        if (page.length) oldest.current = page[0].created_at;
+        setHasMore(page.length === PAGE);
+        // Always a new list, so the message list's scroll keeper runs and lets go of its "loading older" state
+        setMessages((list) => [...merge(list, page)]);
+      } finally {
+        loadingOlder.current = null;
+      }
+    })();
+    loadingOlder.current = run;
+    return run;
+  }, [fetchPage]);
 
   return { messages, reactions, setReactions, upsert, hasMore, loading, loadOlder };
 }

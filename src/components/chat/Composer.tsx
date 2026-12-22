@@ -23,6 +23,23 @@ type Props = {
 
 const FORMAT_KEY = "tm:formatbar";
 
+// Storage object keys only take a safe subset of ASCII, so "Résumé.pdf" or "報告.docx" was refused outright.
+// The key gets a transliterated, sanitized name; the attachment keeps the real one for display and download.
+export function storageName(name: string) {
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
+  const clean = (s: string) =>
+    s
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9._-]+/g, "_")
+      .replace(/_+/g, "_")
+      .replace(/^[_.]+|[_.]+$/g, "");
+  const safeExt = clean(ext).slice(0, 16);
+  const safeStem = clean(stem).slice(0, 100) || "file";
+  return safeExt ? `${safeStem}.${safeExt}` : safeStem;
+}
+
 // Mirrors the modes in /api/ai/rewrite
 type RewriteMode = "improve" | "grammar" | "shorter" | "formal" | "friendly";
 const REWRITES: [RewriteMode, string, string][] = [
@@ -144,26 +161,34 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
     if (!editor) return;
     let body = toMrkdwn(editor.getJSON());
     if ((!body && !files.length) || sending) return;
+    // Per-file limit comes from the company's plan; the bucket only knows the largest plan's limit
+    const tooBig = plan?.max_file_bytes ? files.find((f) => f.size > plan.max_file_bytes!) : undefined;
+    if (tooBig && plan?.max_file_bytes)
+      return setError(`${tooBig.name} is ${fmtBytes(tooBig.size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(plan.max_file_bytes)}.`);
+    // The box empties as soon as the message is on its way, so whatever is typed while it sends is the next
+    // message's draft and is never wiped. A failed send puts the message back in front of it.
+    const sentText = body;
+    const sentFiles = files;
+    const sentAlso = alsoSend;
+    setPlain("");
+    setFiles([]);
+    setAlsoSend(false);
+    setUndo(null);
     setSending(true);
     setError("");
     setNotice("");
     try {
-      if (body.startsWith("/") && !files.length) {
+      if (body.startsWith("/") && !sentFiles.length) {
         const r = await runCommand(body, { me, channel: channels[channelId], threadId: parentId, profiles, reload, openReminders: () => setView("reminders") });
         if (r && !r.body) {
-          setPlain("");
           setNotice(r.notice ?? "");
           return;
         }
         if (r?.body) body = r.body;
       }
       const attachments: Attachment[] = [];
-      // Per-file limit comes from the company's plan; the bucket only knows the largest plan's limit
-      const tooBig = plan?.max_file_bytes ? files.find((f) => f.size > plan.max_file_bytes!) : undefined;
-      if (tooBig && plan?.max_file_bytes)
-        throw new Error(`${tooBig.name} is ${fmtBytes(tooBig.size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(plan.max_file_bytes)}.`);
-      for (const f of files) {
-        const path = `${channelId}/${crypto.randomUUID()}/${f.name}`;
+      for (const f of sentFiles) {
+        const path = `${channelId}/${crypto.randomUUID()}/${storageName(f.name)}`;
         const { error } = await supabase.storage.from("attachments").upload(path, f, { contentType: f.type });
         // The storage policy refuses uploads once the company's quota is used up
         if (error && /row-level security|policy/i.test(error.message))
@@ -176,7 +201,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       const mentions = resolved.ids.filter((id) => id !== me.id);
       const { data, error } = await supabase
         .from("messages")
-        .insert({ channel_id: channelId, user_id: me.id, parent_id: parentId ?? null, also_in_channel: !!parentId && alsoSend, body, attachments, mentions })
+        .insert({ channel_id: channelId, user_id: me.id, parent_id: parentId ?? null, also_in_channel: !!parentId && sentAlso, body, attachments, mentions })
         .select()
         .single();
       if (error) throw error;
@@ -188,16 +213,17 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         if (inIt && outside.length)
           setNotice(`${outside.join(", ")} ${outside.length === 1 ? "isn't" : "aren't"} in #${ch.name}, so they weren't notified. Add them to the channel to include them.`);
       }
-      setPlain("");
-      setFiles([]);
-      setAlsoSend(false);
-      setUndo(null);
       onSent?.(data as Message);
     } catch (e) {
       setError((e as Error).message);
+      // Put the unsent message back, ahead of anything typed since
+      const typed = editor.isDestroyed ? "" : toMrkdwn(editor.getJSON());
+      if (!editor.isDestroyed) setDraft(typed ? `${sentText}\n\n${typed}` : sentText);
+      setFiles((f) => [...sentFiles, ...f]);
+      if (sentAlso) setAlsoSend(true);
     } finally {
       setSending(false);
-      editor.commands.focus();
+      if (!editor.isDestroyed) editor.commands.focus();
     }
   }
 

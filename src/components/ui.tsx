@@ -424,19 +424,21 @@ export function EmojiPopover({ onPick, onClose, className = "" }: { onPick: (emo
 
 const urlCache = new Map<string, string>();
 
-export function useSignedUrl(path: string) {
-  const [url, setUrl] = useState(urlCache.get(path) ?? null);
+// With download set, the link saves the file under that name (object keys only carry a sanitized one)
+export function useSignedUrl(path: string, download?: string) {
+  const key = download ? `${path}\n${download}` : path;
+  const [url, setUrl] = useState(urlCache.get(key) ?? null);
   useEffect(() => {
-    if (urlCache.has(path)) return;
+    if (urlCache.has(key)) return;
     supabase.storage
       .from("attachments")
-      .createSignedUrl(path, 3600)
+      .createSignedUrl(path, 3600, download ? { download } : undefined)
       .then(({ data }) => {
         if (data) {
-          urlCache.set(path, data.signedUrl);
+          urlCache.set(key, data.signedUrl);
           setUrl(data.signedUrl);
         }
       });
-  }, [path]);
+  }, [key, path, download]);
   return url;
 }

@@ -453,6 +453,11 @@ export default function Huddle({
   const state = useRef(mine);
   const peers = useRef(new Map<string, Peer>());
   const room = useRef<RealtimeChannel | null>(null);
+  // People of this company. A presence entry or signal from anyone else is ignored: no connection is ever made to them.
+  const known = useRef(profiles);
+  useEffect(() => {
+    known.current = profiles;
+  }, [profiles]);
   const joinedAt = useRef(0);
   const attendees = useRef(new Set<string>());
 
@@ -470,7 +475,9 @@ export default function Huddle({
     selfKey.current = self;
     const conns = peers.current;
     const sending = tracks.current;
-    const ch = supabase.channel(`huddle:${channelId}`, { config: { presence: { key: self }, broadcast: { self: false } } });
+    // A private topic: the database only lets people who can read this conversation join it (can_use_topic)
+    const ch = supabase.channel(`huddle:${channelId}`, { config: { private: true, presence: { key: self }, broadcast: { self: false } } });
+    const trusted = (key: unknown): key is string => typeof key === "string" && !!known.current[key.split(":")[0]];
     room.current = ch;
     const send = (s: Omit<Signal, "from">) => ch.send({ type: "broadcast", event: "signal", payload: { ...s, from: self } });
 
@@ -520,7 +527,7 @@ export default function Huddle({
     };
 
     const onSignal = ({ from, to, sdp, ice }: Signal) => {
-      if (to !== self || closed) return;
+      if (to !== self || closed || !trusted(from)) return;
       if (!conns.has(from)) {
         if (sdp?.type !== "offer") return;
         connect(from);
@@ -557,6 +564,7 @@ export default function Huddle({
         const others: Record<string, State> = {};
         const before = attended.size;
         for (const [key, [m]] of Object.entries(ch.presenceState<State & { since?: number; people?: string[] }>())) {
+          if (key !== self && !trusted(key)) continue;
           if (typeof m?.since === "number") start = Math.min(start, m.since);
           attended.add(key.split(":")[0]);
           if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);

@@ -19,57 +19,168 @@ const NUMBERED = /^(\s*)(\d+)[.)] (.*)$/;
 const normalize = (body: string) => body.replace(/\r\n?|[\u2028\u2029\u0085]/g, "\n");
 const linesOf = (body: string) => normalize(body).split("\n");
 
+const MAX_BODY = 100_000;
+// Realtime and REST format timestamps differently, so versions are compared as times
+const newer = (a: Row, b: Row) => (Date.parse(a.updated_at) || 0) > (Date.parse(b.updated_at) || 0);
+type SaveResult = { saved: Row } | "conflict" | "failed";
+
 // A shared markdown doc per channel. Lines like "- [ ] task" render as a checklist anyone can tick.
+// Every write is conditional on the version it was based on (updated_at), so it never silently replaces an edit
+// someone else saved in the meantime; a draft is only left once it is saved, and nothing is written when it didn't change.
 export default function Canvas({ channelId, onClose }: { channelId: string; onClose: () => void }) {
   const { me, profiles, channels } = useChat();
   const [row, setRow] = useState<Row | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<string | null>(null);
+  // The saved version the draft started from: what "changed" is measured against and what a save must still match
+  const [base, setBase] = useState<Row | null>(null);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  // After a conflict autosave stops; Done then saves over the newer version on purpose
+  const [conflict, setConflict] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const inFlight = useRef(false);
+  const live = useRef({ draft, base, conflict });
+  useEffect(() => {
+    live.current = { draft, base, conflict };
+  }, [draft, base, conflict]);
 
   useEffect(() => {
+    let active = true;
     supabase
       .from("canvases")
       .select("*")
       .eq("channel_id", channelId)
       .maybeSingle()
-      .then(({ data }) => setRow(data ?? { channel_id: channelId, body: "", updated_by: null, updated_at: "" }));
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) return setStatus("error");
+        setRow(data ?? { channel_id: channelId, body: "", updated_by: null, updated_at: "" });
+        setStatus("ready");
+      });
     const ch = supabase
       .channel(`canvas:${channelId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "canvases", filter: `channel_id=eq.${channelId}` }, ({ new: r }) => setRow(r as Row))
+      .on("postgres_changes", { event: "*", schema: "public", table: "canvases", filter: `channel_id=eq.${channelId}` }, ({ new: r }) => {
+        const next = r as Row;
+        if (!next?.channel_id) return;
+        setRow((cur) => (cur && newer(cur, next) ? cur : next));
+        // Someone else's save while this person is editing without changes: follow it
+        const { draft, base } = live.current;
+        if (draft !== null && base && draft === normalize(base.body) && newer(next, base)) {
+          setBase(next);
+          setDraft(normalize(next.body));
+        }
+      })
       .subscribe();
     return () => {
+      active = false;
       supabase.removeChannel(ch);
     };
-  }, [channelId]);
+  }, [channelId, attempt]);
 
-  const save = async (raw: string) => {
+  // Writes body over `from` (the version it was based on). A canvas that doesn't exist yet is inserted.
+  const write = async (raw: string, from: Row): Promise<SaveResult> => {
     const body = normalize(raw);
-    const { data, error } = await supabase
-      .from("canvases")
-      .upsert({ channel_id: channelId, body, updated_at: new Date().toISOString(), updated_by: me.id })
-      .select()
-      .single();
-    setError(error ? error.message : "");
-    if (data) setRow(data);
+    if (body.length > MAX_BODY) {
+      setError(`The canvas is too long to save (${body.length.toLocaleString()} of ${MAX_BODY.toLocaleString()} characters). Shorten it, then try again.`);
+      return "failed";
+    }
+    const values = { channel_id: channelId, body, updated_at: new Date().toISOString(), updated_by: me.id };
+    const { data, error } = from.updated_at
+      ? await supabase.from("canvases").update(values).eq("channel_id", channelId).eq("updated_at", from.updated_at).select().maybeSingle()
+      : await supabase.from("canvases").insert(values).select().maybeSingle();
+    if (data) {
+      setError("");
+      setRow(data as Row);
+      return { saved: data as Row };
+    }
+    // No row matched (someone saved first) or the insert collided with one created meanwhile
+    if (!error || error.code === "23505") {
+      const { data: latest } = await supabase.from("canvases").select("*").eq("channel_id", channelId).maybeSingle();
+      if (latest) setRow(latest as Row);
+      setError("Someone else changed this canvas while you were editing. Your text is kept here; click Done to save it over their version.");
+      return "conflict";
+    }
+    setError(`Couldn't save the canvas: ${error.message === "Failed to fetch" ? "check your connection" : error.message}. Your text is kept; click Done to try again.`);
+    return "failed";
+  };
+
+  // Saves the draft; on success the draft's base moves to the saved version
+  const saveDraft = async (body: string, force = false): Promise<boolean> => {
+    const from = force ? row : live.current.base;
+    if (!from) return false;
+    setSaving(true);
+    inFlight.current = true;
+    const r = await write(body, from).finally(() => (inFlight.current = false));
+    setSaving(false);
+    if (r === "conflict") setConflict(true);
+    if (typeof r === "string") return false;
+    setConflict(false);
+    setBase(r.saved);
+    live.current.base = r.saved;
+    return true;
   };
 
   const edit = (body: string) => {
     setDraft(body);
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => save(body), 800);
+    if (live.current.conflict) return;
+    const later = () => {
+      // One save at a time: the next one must be based on the version the last one produced
+      if (inFlight.current) return void (saveTimer.current = setTimeout(later, 300));
+      const { base, draft } = live.current;
+      if (base && draft !== null && !live.current.conflict && normalize(draft) !== normalize(base.body)) saveDraft(draft);
+    };
+    saveTimer.current = setTimeout(later, 800);
   };
 
-  const toggle = (i: number) => {
-    if (!row) return;
+  const startEditing = () => {
+    if (status !== "ready" || !row) return;
+    setBase(row);
+    setDraft(normalize(row.body));
+    setError("");
+    setConflict(false);
+  };
+
+  const finishEditing = async () => {
+    if (draft === null) return;
+    clearTimeout(saveTimer.current);
+    // Nothing changed: leave without writing, so nobody else's edit is replaced
+    if (base && normalize(draft) === normalize(base.body) && !conflict) {
+      setDraft(null);
+      setBase(null);
+      return;
+    }
+    if (await saveDraft(draft, conflict)) {
+      setDraft(null);
+      setBase(null);
+      setError("");
+    }
+  };
+
+  // Closing the panel with unsaved changes still saves them
+  useEffect(
+    () => () => {
+      clearTimeout(saveTimer.current);
+      const { draft, base, conflict } = live.current;
+      if (draft !== null && base && !conflict && normalize(draft) !== normalize(base.body)) void write(draft, base);
+    },
+    // write only reads stable values (channelId, me.id) and refs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const toggle = async (i: number) => {
+    if (!row || status !== "ready") return;
     const lines = linesOf(row.body);
     lines[i] = lines[i].replace(TASK, (_, ind, x, t) => `${ind}- [${x.trim() ? " " : "x"}] ${t}`);
-    save(lines.join("\n"));
+    if ((await write(lines.join("\n"), row)) === "conflict") setError("Someone else changed this canvas just now. Here is their version; tick the box again if it's still needed.");
   };
 
   const users = mentionUsers(profiles);
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
-  const lines = row ? linesOf(row.body) : [];
+  const lines = row && status === "ready" ? linesOf(row.body) : [];
   const tasks = lines.filter((l) => TASK.test(l));
   const done = tasks.filter((l) => /\[x\]/i.test(l)).length;
 
@@ -83,10 +194,11 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
           </span>
         )}
         <button
-          onClick={() => (draft === null ? setDraft(normalize(row?.body ?? "")) : (clearTimeout(saveTimer.current), save(draft), setDraft(null)))}
-          className="ml-auto rounded-lg px-2 py-1 text-sm text-tm-blue hover:bg-tm-surface"
+          onClick={() => (draft === null ? startEditing() : finishEditing())}
+          disabled={(draft === null && status !== "ready") || saving}
+          className="ml-auto rounded-lg px-2 py-1 text-sm text-tm-blue hover:bg-tm-surface disabled:opacity-40"
         >
-          {draft === null ? "Edit" : "Done"}
+          {draft === null ? "Edit" : saving ? "Saving…" : "Done"}
         </button>
         <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-tm-surface" title="Close">
           <Icon name="x" size={16} />
@@ -102,7 +214,16 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
         />
       ) : (
         <div className="tm-rich flex-1 space-y-1 overflow-y-auto p-4 text-[15px]">
-          {!row?.body.trim() && <p className="text-sm text-zinc-400">Empty canvas. Click Edit to add notes, links and checklists for this channel.</p>}
+          {status === "loading" && <p className="text-sm text-zinc-400">Loading canvas…</p>}
+          {status === "error" && (
+            <p className="text-sm text-red-600">
+              Couldn&apos;t load the canvas.{" "}
+              <button className="font-semibold text-tm-blue hover:underline" onClick={() => (setStatus("loading"), setAttempt((n) => n + 1))}>
+                Try again
+              </button>
+            </p>
+          )}
+          {status === "ready" && !row?.body.trim() && <p className="text-sm text-zinc-400">Empty canvas. Click Edit to add notes, links and checklists for this channel.</p>}
           {lines.map((l, i) => {
             const t = TASK.exec(l);
             if (t)

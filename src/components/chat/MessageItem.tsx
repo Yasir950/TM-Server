@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
 import { renderBody, timeOf, fileSize, toMrkdwn, callLength } from "@/lib/format";
-import BlockKit from "./BlockKit";
+import BlockKit, { normalizeBlocks } from "./BlockKit";
 import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
@@ -43,7 +43,16 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   const [up, setUp] = useState(false);
   const author = profiles[msg.user_id];
   const mine = msg.user_id === me.id && !msg.bot_name;
-  const callLog = msg.bot_name ? undefined : msg.blocks?.find((b) => b.type === "call");
+  const blocks = useMemo(() => normalizeBlocks(msg.blocks), [msg.blocks]);
+  // Attachments are client-written JSON too: only well-formed ones are shown
+  const attachments = useMemo(
+    () =>
+      (Array.isArray(msg.attachments) ? msg.attachments : [])
+        .filter((a): a is Attachment => !!a && typeof a === "object" && typeof a.path === "string" && typeof a.name === "string")
+        .map((a) => ({ ...a, type: typeof a.type === "string" ? a.type : "application/octet-stream", size: Number(a.size) || 0 })),
+    [msg.attachments],
+  );
+  const callLog = msg.bot_name ? undefined : blocks.find((b) => b.type === "call");
   const saved = savedIds?.has(msg.id);
 
   useLayoutEffect(() => {
@@ -188,19 +197,19 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
         ) : (
           <div className="tm-rich text-[15px] leading-relaxed break-words text-zinc-800">
             {/* With blocks, text is only the notification/search fallback (as in Slack) */}
-            {!msg.blocks?.length && <span dangerouslySetInnerHTML={{ __html: html }} />}
+            {!blocks.length && <span dangerouslySetInnerHTML={{ __html: html }} />}
             {msg.edited_at && <span className="ml-1 text-xs text-zinc-400">(edited)</span>}
           </div>
         )}
         {callLog ? (
           <CallCard duration={callLog.duration} people={callLog.people} />
         ) : (
-          msg.blocks && msg.blocks.length > 0 && !editing && <BlockKit blocks={msg.blocks} />
+          blocks.length > 0 && !editing && <BlockKit blocks={blocks} />
         )}
         {firstLink && !editing && <Unfurl url={firstLink} />}
-        {msg.attachments.length > 0 && (
+        {attachments.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-2">
-            {msg.attachments.map((a) => (
+            {attachments.map((a) => (
               <AttachmentView key={a.path} a={a} />
             ))}
           </div>
@@ -406,7 +415,8 @@ function Unfurl({ url }: { url: string }) {
 }
 
 function AttachmentView({ a }: { a: Attachment }) {
-  const url = useSignedUrl(a.path);
+  const media = /^(audio|video|image)\//.test(a.type);
+  const url = useSignedUrl(a.path, media ? undefined : a.name);
   const [open, setOpen] = useState(false);
   if (a.type.startsWith("audio/"))
     return url ? <AudioPlayer src={url} duration={a.duration} peaks={a.peaks} /> : <div className="h-[54px] w-80 max-w-full animate-pulse rounded-xl bg-tm-surface" />;

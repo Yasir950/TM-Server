@@ -11,7 +11,79 @@ const safeUrl = (u?: string) => (u && /^https?:\/\//i.test(u) ? u : undefined);
 const T = ({ t, className = "" }: { t?: Text; className?: string }) =>
   t ? <span className={className} dangerouslySetInnerHTML={{ __html: renderBody(t.text ?? "", new Map(), none) }} /> : null;
 
-// Renders the Block Kit subset in Block; unknown block types are skipped
+// Blocks arrive from webhooks and clients as arbitrary JSON. Everything is checked here, shape by shape, and
+// anything that doesn't fit is dropped, so one malformed message can't take down the conversation it is in.
+const str = (v: unknown, max = 3000): string | undefined => (typeof v === "string" ? v.slice(0, max) : typeof v === "number" ? String(v) : undefined);
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const arr = (v: unknown, max: number): unknown[] => (Array.isArray(v) ? v.slice(0, max) : []);
+function text(v: unknown): Text | undefined {
+  if (typeof v === "string") return { type: "mrkdwn", text: v.slice(0, 3000) };
+  const o = obj(v);
+  const t = o ? str(o.text) : undefined;
+  return o && t !== undefined ? { type: o.type === "plain_text" ? "plain_text" : "mrkdwn", text: t } : undefined;
+}
+function image(v: unknown) {
+  const o = obj(v);
+  const url = o && safeUrl(str(o.image_url, 2000));
+  return url ? { type: "image" as const, image_url: url, alt_text: str(o!.alt_text, 300) } : undefined;
+}
+
+export function normalizeBlocks(raw: unknown): Block[] {
+  const out: Block[] = [];
+  for (const item of arr(raw, 50)) {
+    const b = obj(item);
+    if (!b) continue;
+    switch (b.type) {
+      case "header": {
+        const t = text(b.text);
+        if (t) out.push({ type: "header", text: t });
+        break;
+      }
+      case "divider":
+        out.push({ type: "divider" });
+        break;
+      case "section": {
+        const t = text(b.text);
+        const fields = arr(b.fields, 10).map(text).filter((f): f is Text => !!f);
+        const accessory = image(b.accessory);
+        if (t || fields.length || accessory) out.push({ type: "section", text: t, fields: fields.length ? fields : undefined, accessory });
+        break;
+      }
+      case "context": {
+        const elements = arr(b.elements, 10)
+          .map((e) => (obj(e)?.type === "image" ? image(e) : text(e)))
+          .filter((e): e is NonNullable<typeof e> => !!e);
+        if (elements.length) out.push({ type: "context", elements });
+        break;
+      }
+      case "image": {
+        const img = image(b);
+        if (img) out.push({ ...img, title: text(b.title) });
+        break;
+      }
+      case "actions": {
+        const elements = arr(b.elements, 10).flatMap((e) => {
+          const o = obj(e);
+          const t = o && text(o.text);
+          if (!t) return [];
+          const style: "primary" | "danger" | undefined = o!.style === "primary" ? "primary" : o!.style === "danger" ? "danger" : undefined;
+          return [{ type: "button" as const, text: t, url: safeUrl(str(o!.url, 2000)), style }];
+        });
+        if (elements.length) out.push({ type: "actions", elements });
+        break;
+      }
+      case "call": {
+        const duration = typeof b.duration === "number" && Number.isFinite(b.duration) ? Math.max(0, b.duration) : 0;
+        const people = Array.isArray(b.people) ? b.people.filter((p): p is string => typeof p === "string").slice(0, 100) : undefined;
+        out.push({ type: "call", duration, people });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+// Renders the Block Kit subset in Block (already passed through normalizeBlocks); unknown block types are skipped
 export default function BlockKit({ blocks }: { blocks: Block[] }) {
   return (
     <div className="mt-1 max-w-xl space-y-2 border-l-4 border-tm-line pl-3 text-[15px]">

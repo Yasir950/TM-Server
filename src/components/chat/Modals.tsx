@@ -176,8 +176,12 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
   const { me, profiles, online, away, memberships, reload, setActive, updateMembership, channelTitle, showMember, superAdmin } = useChat();
   const [tab, setTab] = useState<Tab>("about");
   const [members, setMembers] = useState<string[]>([]);
-  const [topic, setTopic] = useState(channel.topic);
-  const [name, setName] = useState(channel.name ?? "");
+  // Only what this person is editing is held locally (null: show the live value). Each field saves on its own,
+  // so a stale copy of the other field can never be written back over someone else's change.
+  const [topicEdit, setTopic] = useState<string | null>(null);
+  const [nameEdit, setName] = useState<string | null>(null);
+  const topic = topicEdit ?? channel.topic;
+  const name = nameEdit ?? channel.name ?? "";
   const [adding, setAdding] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const mem = memberships[channel.id];
@@ -191,14 +195,22 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
       .then(({ data }) => setMembers((data ?? []).map((r) => r.user_id)));
   }, [channel.id]);
 
-  async function saveAbout() {
+  async function saveField(field: "name" | "topic") {
     setError("");
     const patch: Partial<Channel> = {};
-    if (topic !== channel.topic) patch.topic = topic;
-    if (!isDM && slug(name).replace(/\s+/g, "-") !== channel.name) patch.name = slug(name).trim().replace(/\s+/g, "-");
-    if (!Object.keys(patch).length) return;
+    if (field === "topic") {
+      if (topicEdit === null) return;
+      if (topicEdit !== channel.topic) patch.topic = topicEdit;
+    } else {
+      if (nameEdit === null || isDM) return;
+      const next = slug(nameEdit).trim().replace(/\s+/g, "-");
+      if (next && next !== channel.name) patch.name = next;
+    }
+    if (!Object.keys(patch).length) return field === "topic" ? setTopic(null) : setName(null);
     const { error } = await supabase.from("channels").update(patch).eq("id", channel.id);
-    if (error) setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (error) return setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (field === "topic") setTopic(null);
+    else setName(null);
   }
   async function addPeople() {
     if (adding?.length) {
@@ -257,13 +269,13 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
             {!isDM && (
               <label className="block text-sm font-medium">
                 Channel name
-                <input className={`${input} mt-1.5`} value={name} onChange={(e) => setName(e.target.value)} onBlur={saveAbout} />
+                <input className={`${input} mt-1.5`} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => saveField("name")} />
               </label>
             )}
             {!isDM && (
               <label className="block text-sm font-medium">
                 Topic
-                <input className={`${input} mt-1.5`} value={topic} onChange={(e) => setTopic(e.target.value)} onBlur={saveAbout} placeholder="Add a topic" />
+                <input className={`${input} mt-1.5`} value={topic} onChange={(e) => setTopic(e.target.value)} onBlur={() => saveField("topic")} placeholder="Add a topic" />
               </label>
             )}
             <div>

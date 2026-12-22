@@ -36,8 +36,8 @@ export default function Conversation({ channelId, parentId, focusId }: { channel
 
   // Typing indicators: the same broadcast room the web app uses
   useEffect(() => {
-    const ch = supabase.channel(`typing:${channelId}`);
-    ch.on("broadcast", { event: "typing" }, ({ payload }) => payload.user !== uid && setTyping((t) => ({ ...t, [payload.user]: Date.now() }))).subscribe();
+    const ch = supabase.channel(`typing:${channelId}`, { config: { private: true } });
+    ch.on("broadcast", { event: "typing" }, ({ payload }) => typeof payload?.user === "string" && payload.user !== uid && setTyping((t) => ({ ...t, [payload.user]: Date.now() }))).subscribe();
     typingChan.current = ch;
     const t = setInterval(() => setTyping((all) => Object.fromEntries(Object.entries(all).filter(([, at]) => Date.now() - at < 4000))), 1000);
     return () => {

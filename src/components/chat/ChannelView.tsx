@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, type Message, type Reaction } from "@/lib/supabase";
 import { dayLabel, plainText, plural } from "@/lib/format";
 import { useChat } from "./store";
@@ -81,9 +81,10 @@ export default function ChannelView({ channelId }: { channelId: string }) {
 
   // Typing indicator via broadcast
   useEffect(() => {
-    const ch = supabase.channel(`typing:${channelId}`);
+    // Private: only people who can read the conversation hear who is typing in it (can_use_topic in the database)
+    const ch = supabase.channel(`typing:${channelId}`, { config: { private: true } });
     ch.on("broadcast", { event: "typing" }, ({ payload }) => {
-      if (payload.user !== me.id) setTyping((t) => ({ ...t, [payload.user]: Date.now() }));
+      if (typeof payload?.user === "string" && payload.user !== me.id) setTyping((t) => ({ ...t, [payload.user]: Date.now() }));
     }).subscribe();
     typingChan.current = ch;
     const sweep = setInterval(() => setTyping((t) => Object.fromEntries(Object.entries(t).filter(([, at]) => Date.now() - at < 4000))), 1500);
@@ -251,12 +252,25 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
   const box = useRef<HTMLDivElement>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focused = useRef(false);
+  const [target, setTarget] = useState<string | null>(null);
 
-  // Scroll a permalinked message into view once it has loaded
+  // Scroll a permalinked message into view once it has loaded. One older than the first page is paged back to
+  // through the jump below, the same way the pinned bar does it.
+  // A new permalink into the conversation that is already open is followed too
+  useLayoutEffect(() => {
+    focused.current = false;
+  }, [focusId]);
   useEffect(() => {
     if (!focusId || focused.current || loading) return;
     const el = document.getElementById(`msg-${focusId}`);
-    if (!el) return;
+    if (!el || !box.current?.contains(el)) {
+      if (!inThread && hasMore) {
+        focused.current = true;
+        const t = setTimeout(() => setTarget(focusId), 0);
+        return () => clearTimeout(t);
+      }
+      return;
+    }
     focused.current = true;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     const show = setTimeout(() => setFlash(focusId), 0);
@@ -265,13 +279,12 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
       clearTimeout(show);
       clearTimeout(hide);
     };
-  }, [focusId, loading, messages]);
+  }, [focusId, loading, messages, hasMore, inThread]);
   const stick = useRef(true);
   const prevHeight = useRef(0);
   const loadingOlder = useRef(false);
 
   // Jump requests (e.g. from the pinned bar): page back until the message is loaded, then scroll to and flash it
-  const [target, setTarget] = useState<string | null>(null);
   useEffect(() => {
     if (inThread) return;
     const onJump = (e: Event) => setTarget((e as CustomEvent<string>).detail);
@@ -353,14 +366,16 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
                 <span className="relative rounded-full bg-tm-green px-2 py-px text-[10px] font-bold tracking-wide text-white uppercase">New</span>
               </div>
             )}
-            <MessageItem
-              msg={m}
-              grouped={!!grouped}
-              inThread={inThread}
-              highlight={flash === m.id}
-              reactions={reactions.filter((r) => r.message_id === m.id)}
-              onReact={(e) => onReact(m, e)}
-            />
+            <MessageBoundary id={m.id}>
+              <MessageItem
+                msg={m}
+                grouped={!!grouped}
+                inThread={inThread}
+                highlight={flash === m.id}
+                reactions={reactions.filter((r) => r.message_id === m.id)}
+                onReact={(e) => onReact(m, e)}
+              />
+            </MessageBoundary>
             {seen?.[m.id] && <SeenBy ids={seen[m.id]} names={seen[m.id].map((id) => displayName(profiles[id]))} />}
           </Fragment>
         );
@@ -392,6 +407,27 @@ function SeenBy({ ids, names }: { ids: string[]; names: string[] }) {
 }
 
 const JUMP_EVENT = "tm:jump-to-message";
+
+// One message that fails to render (bad data from a webhook or an old client) shows a placeholder instead of
+// taking the whole conversation, and with it the app, down
+class MessageBoundary extends Component<{ id: string; children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.warn("message render failed", this.props.id, error);
+  }
+  render() {
+    if (this.state.failed)
+      return (
+        <div id={`msg-${this.props.id}`} className="px-5 py-1 text-sm text-zinc-400 italic">
+          This message couldn&apos;t be displayed.
+        </div>
+      );
+    return this.props.children;
+  }
+}
 
 // Strip under the header listing every pinned message in the conversation, kept live via Realtime
 function PinnedBar({ channelId }: { channelId: string }) {

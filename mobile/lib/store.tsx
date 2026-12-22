@@ -173,7 +173,6 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
     // Back from the background: catch up on anything missed while the socket slept, and report presence
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active") reload();
-      presence.track({ away: s !== "active" });
     });
 
     const db = supabase
@@ -203,15 +202,6 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => reload())
       .subscribe();
 
-    const presence = supabase.channel("online", { config: { presence: { key: uid } } });
-    presence
-      .on("presence", { event: "sync" }, () => {
-        const state = presence.presenceState<{ away: boolean }>();
-        setOnline(new Set(Object.keys(state)));
-        setAway(new Set(Object.entries(state).filter(([, metas]) => metas.every((x) => x.away)).map(([k]) => k)));
-      })
-      .subscribe((s) => s === "SUBSCRIBED" && presence.track({ away: AppState.currentState !== "active" }));
-
     // Due reminders and meeting announcements are delivered by whichever client is open (as on the web)
     const fire = () => {
       supabase.rpc("fire_reminders").then();
@@ -224,9 +214,27 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       clearInterval(t);
       sub.remove();
       supabase.removeChannel(db);
-      supabase.removeChannel(presence);
     };
   }, [uid, reload, loadThreadUnread]);
+
+  // Presence among this company's people only (private topic online:<company>, see can_use_topic in the database)
+  const presenceCompany = company?.id ?? null;
+  useEffect(() => {
+    if (!presenceCompany) return;
+    const presence = supabase.channel(`online:${presenceCompany}`, { config: { private: true, presence: { key: uid } } });
+    presence
+      .on("presence", { event: "sync" }, () => {
+        const state = presence.presenceState<{ away: boolean }>();
+        setOnline(new Set(Object.keys(state)));
+        setAway(new Set(Object.entries(state).filter(([, metas]) => metas.every((x) => x.away)).map(([k]) => k)));
+      })
+      .subscribe((s) => s === "SUBSCRIBED" && presence.track({ away: AppState.currentState !== "active" }));
+    const sub = AppState.addEventListener("change", (s) => presence.track({ away: s !== "active" }));
+    return () => {
+      sub.remove();
+      supabase.removeChannel(presence);
+    };
+  }, [uid, presenceCompany]);
 
   const [allNotifications, setAllNotifications] = useState<AppNotification[]>([]);
   useEffect(() => {

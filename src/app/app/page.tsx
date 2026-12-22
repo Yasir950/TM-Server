@@ -36,7 +36,10 @@ function Home() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // Opened from a reset email: ask for a new password before entering the app
   const [recovering, setRecovering] = useState(openedFromRecoveryLink);
-  const [accessResult, setAccessResult] = useState<{ accessToken: string; error: string | null } | null>(null);
+  // Keyed by user, not access token: token refreshes and other session events don't re-run the check
+  const [accessResult, setAccessResult] = useState<{ userId: string; error: string | null; transient?: boolean } | null>(null);
+  // Failed checks (usually a network blip) retry on their own; this counts attempts and lets "Try again" force one
+  const [accessAttempt, setAccessAttempt] = useState(0);
 
   // Confirmation and reset emails (supabase/templates) link straight here with ?token_hash=…&type=…, so the email
   // carries only the app's own domain; the app verifies the token itself instead of bouncing through supabase.co
@@ -70,20 +73,23 @@ function Home() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const userId = session?.user.id ?? null;
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
 
     let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const fail = (message: string, transient: boolean) => {
+      if (!active) return;
+      setAccessResult((prev) => (prev?.userId === userId && !prev.error && transient ? prev : { userId, error: message, transient }));
+      if (!transient) return;
+      // Back off 1s, 2s, 4s … up to 30s; coming back online retries at once
+      retry = setTimeout(() => setAccessAttempt((n) => n + 1), Math.min(30_000, 1000 * 2 ** Math.min(accessAttempt, 5)));
+    };
     supabase.rpc("is_super_admin").then(({ data, error }) => {
       if (!active) return;
-      if (error) {
-        setAccessResult({ accessToken: session.access_token, error: `Could not verify your account permissions: ${error.message}` });
-        return;
-      }
-      if (typeof data !== "boolean") {
-        setAccessResult({ accessToken: session.access_token, error: "Could not verify your account permissions: the server returned an invalid role." });
-        return;
-      }
+      if (error) return fail(`Could not verify your account permissions: ${error.message}`, true);
+      if (typeof data !== "boolean") return fail("Could not verify your account permissions: the server returned an invalid role.", true);
 
       const isSuperAdmin = data;
       const section = getDomainSection(window.location.host);
@@ -103,23 +109,25 @@ function Home() {
         window.location.replace(target.toString());
         return;
       }
-      if (shouldMove && !destination) {
-        setAccessResult({ accessToken: session.access_token, error: "This account belongs on another Workchime domain, but that domain is not configured." });
-        return;
-      }
-      setAccessResult({ accessToken: session.access_token, error: null });
+      if (shouldMove && !destination) return fail("This account belongs on another Workchime domain, but that domain is not configured.", false);
+      setAccessResult({ userId, error: null });
     }, (error: unknown) => {
-      if (!active) return;
       const message = error instanceof Error ? error.message : "The permission check failed.";
-      setAccessResult({ accessToken: session.access_token, error: `Could not verify your account permissions: ${message}` });
+      fail(`Could not verify your account permissions: ${message}`, true);
     });
+    const onOnline = () => setAccessAttempt((n) => n + 1);
+    window.addEventListener("online", onOnline);
     return () => {
       active = false;
+      clearTimeout(retry);
+      window.removeEventListener("online", onOnline);
     };
-  }, [session]);
+    // accessAttempt is read only to size the backoff; a change re-runs the check, which is what a retry is
+  }, [userId, accessAttempt]);
 
-  const accessChecked = !session || accessResult?.accessToken === session.access_token;
+  const accessChecked = !session || accessResult?.userId === session.user.id;
   const accessError = session && accessChecked ? accessResult?.error : null;
+  const accessRetrying = !!accessResult?.transient;
   const toSite = session === null && !recovering && showPublicSite(params.size > 0);
   useEffect(() => {
     if (toSite) router.replace("/");
@@ -141,6 +149,14 @@ function Home() {
     return (
       <div className="tm-screen flex flex-col items-center justify-center-safe bg-tm-card px-4 text-center">
         <p className="max-w-md text-sm text-red-600" role="alert">{accessError}</p>
+        {accessRetrying && (
+          <>
+            <p className="mt-1 max-w-md text-xs text-zinc-500">Retrying automatically…</p>
+            <button className="mt-4 text-sm font-semibold text-tm-blue hover:underline" onClick={() => setAccessAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          </>
+        )}
         <button className="mt-4 text-sm font-semibold text-tm-blue hover:underline" onClick={() => supabase.auth.signOut()}>
           Sign out
         </button>

@@ -12,7 +12,7 @@ import { answerSystemCall, endSystemCall, onSystemAnswer, onSystemHangup, startO
 
 // Meet calls, compatible with the web and desktop apps (src/components/chat/Huddle.tsx and store.tsx):
 // mesh WebRTC over Supabase Realtime. Room huddle:<channel>, one presence entry per device, the lower key offers,
-// three fixed transceivers [mic, screen, camera] swapped with replaceTrack. Rings travel on the workspace "huddles" room.
+// three fixed transceivers [mic, screen, camera] swapped with replaceTrack. Rings travel on the company's private "huddles:<company>" room.
 
 type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean };
 type Signal = { from: string; to: string; sdp?: { type: string; sdp: string }; ice?: object };
@@ -81,7 +81,9 @@ const Ctx = createContext<CallState | null>(null);
 export const useCall = () => useContext(Ctx)!;
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle } = useChat();
+  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company } = useChat();
+  // Rings, call presence and call rooms are private topics scoped to the company (can_use_topic in the database)
+  const companyId = company?.id ?? null;
   const [huddle, setHuddle] = useState<string | null>(null);
   const [huddles, setHuddles] = useState<Record<string, string[]>>({});
   const [ring, setRing] = useState<Ring | null>(null);
@@ -91,7 +93,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const live = useRef({ huddle, huddles, ring, profiles });
   live.current = { huddle, huddles, ring, profiles };
 
-  const room = () => supabase.getChannels().find((c) => c.topic === "realtime:huddles");
+  const room = () => supabase.getChannels().find((c) => c.topic.startsWith("realtime:huddles:"));
 
   // Answered or hung up on the phone's own call screen (CallKit on iOS, the full-screen notification on Android)
   const joinRef = useRef<(id: string | null) => void>(() => {});
@@ -118,7 +120,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // Workspace room: who is in which call, and rings
   useEffect(() => {
-    const ch = supabase.channel("huddles", { config: { presence: { key: uid }, broadcast: { self: false } } });
+    if (!companyId) return;
+    const ch = supabase.channel(`huddles:${companyId}`, { config: { private: true, presence: { key: uid }, broadcast: { self: false } } });
     ch.on("presence", { event: "sync" }, () => {
       const state = ch.presenceState<{ channel: string | null; tab?: string }>();
       const next: Record<string, string[]> = {};
@@ -150,7 +153,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [uid]);
+  }, [uid, companyId]);
 
   useEffect(() => {
     if (huddle) room()?.track({ channel: huddle, tab: TAB, at: Date.now() });
@@ -317,7 +320,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     extra.current = { since, people: attended };
     const conns = peers.current;
     const sending = tracks.current;
-    const ch = supabase.channel(`huddle:${channelId}`, { config: { presence: { key: self }, broadcast: { self: false } } });
+    const ch = supabase.channel(`huddle:${channelId}`, { config: { private: true, presence: { key: self }, broadcast: { self: false } } });
     roomRef.current = ch;
     const send = (s: Omit<Signal, "from">) => ch.send({ type: "broadcast", event: "signal", payload: { ...s, from: self } });
     const run = (key: string, step: (pc: RTCPeerConnection) => Promise<void>) => {

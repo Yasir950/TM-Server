@@ -130,7 +130,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
         // Per-file limit comes from the company's plan; the bucket only knows the largest plan's
         if (plan?.max_file_bytes && size > plan.max_file_bytes)
           throw new Error(`${f.name} is ${fmtBytes(size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(plan.max_file_bytes)}.`);
-        const path = `${channelId}/${randomUUID()}/${f.name}`;
+        const path = `${channelId}/${randomUUID()}/${storageName(f.name)}`;
         const { error } = await supabase.storage.from("attachments").upload(path, data, { contentType: f.type });
         if (error && /row-level security|policy/i.test(error.message))
           throw new Error(`Your company has used all of its file storage${plan ? ` on the ${plan.name} plan` : ""}. An admin can free up space or upgrade.`);
@@ -253,3 +253,20 @@ const s = StyleSheet.create({
   also: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
   notice: { backgroundColor: "#f2f6ff", borderRadius: 8, padding: 10, marginBottom: 8 },
 });
+
+// Storage object keys only take a safe subset of ASCII, so names like "Résumé.pdf" or "報告.docx" were refused.
+// The key gets a sanitized name; the attachment keeps the real one for display and download (same as the web app).
+function storageName(name: string) {
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
+  const clean = (s: string) =>
+    s
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9._-]+/g, "_")
+      .replace(/_+/g, "_")
+      .replace(/^[_.]+|[_.]+$/g, "");
+  const safeExt = clean(ext).slice(0, 16);
+  const safeStem = clean(stem).slice(0, 100) || "file";
+  return safeExt ? `${safeStem}.${safeExt}` : safeStem;
+}

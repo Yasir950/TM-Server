@@ -51,8 +51,14 @@ async function declineRing(channel: string, from?: string) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) return;
   const uid = data.session.user.id;
-  if (from) await supabase.channel("huddles").send({ type: "broadcast", event: "decline", payload: { to: from, from: uid, channelId: channel } });
-  await supabase.channel("huddles").send({ type: "broadcast", event: "ring-handled", payload: { to: uid, channelId: channel } });
+  // The company's private rings room (huddles:<company id>)
+  const { data: me } = await supabase.from("profiles").select("current_company_id").eq("id", uid).maybeSingle();
+  if (me?.current_company_id) {
+    const room = supabase.channel(`huddles:${me.current_company_id}`, { config: { private: true } });
+    if (from) await room.send({ type: "broadcast", event: "decline", payload: { to: from, from: uid, channelId: channel } });
+    await room.send({ type: "broadcast", event: "ring-handled", payload: { to: uid, channelId: channel } });
+    supabase.removeChannel(room);
+  }
   await supabase.rpc("push_ring_handled", { p_channel: channel, p_answered: false });
 }
 

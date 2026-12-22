@@ -8,6 +8,7 @@ import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
 import { LoadingScreen, showAlert } from "../ui";
+import { emitResync, onResync } from "./useMessages";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows (started, replied to, or mentioned in)
@@ -113,8 +114,9 @@ type ChatState = {
 const Ctx = createContext<ChatState | null>(null);
 export const useChat = () => useContext(Ctx)!;
 
-// Workspace-wide room for huddle presence and rings, opened by ChatProvider
-const huddleChannel = () => supabase.getChannels().find((c) => c.topic === "realtime:huddles");
+// The company's room for huddle presence and rings (private topic huddles:<company id>, authorized by
+// can_use_topic() in the database), opened by ChatProvider
+const huddleChannel = () => supabase.getChannels().find((c) => c.topic.startsWith("realtime:huddles:"));
 // One tab or device's entry in huddles presence; tab and at are absent from older clients
 type HuddleMeta = { channel: string | null; tab?: string; at?: number };
 
@@ -226,6 +228,8 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [company, setCompany] = useState<Company | null>(null);
   const [plans, setPlans] = useState<Record<string, Plan>>({});
   const plan = company ? (plans[company.plan] ?? null) : null;
+  // Presence, rings and call rooms are scoped to this company
+  const realtimeCompany = company?.id ?? null;
   const [companies, setCompanies] = useState<Company[]>([]);
   const [members, setMembers] = useState<Record<string, Member>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
@@ -294,7 +298,10 @@ export function ChatProvider({ session, children }: { session: Session; children
   const historyIndex = useRef(0);
   useEffect(() => {
     if (historyIndex.current === navigation.index) return;
-    if (navigation.index > historyIndex.current) window.history.pushState({ tmNav: navigation.index }, "");
+    // One browser entry per step: several navigations in one render (a tab switch plus opening a conversation) move
+    // the index by more than one, and a single push left the browser short, so Back eventually walked out of the app
+    if (navigation.index > historyIndex.current)
+      for (let i = historyIndex.current + 1; i <= navigation.index; i++) window.history.pushState({ tmNav: i }, "");
     else window.history.replaceState({ tmNav: navigation.index }, "");
     historyIndex.current = navigation.index;
   }, [navigation]);
@@ -655,6 +662,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       });
     };
 
+    let dropped = false;
     const db = supabase
       .channel("global")
       // An edited or deleted message that is a sidebar preview: show the new text, or fall back to the message before it
@@ -713,10 +721,47 @@ export function ChatProvider({ session, children }: { session: Session; children
         }),
       )
       .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => reload())
-      .subscribe();
+      .subscribe((status) => {
+        // Back after a drop: counts, previews and open conversations missed whatever arrived meanwhile
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") dropped = true;
+        else if (status === "SUBSCRIBED" && dropped) {
+          dropped = false;
+          reload();
+          emitResync();
+        }
+      });
 
-    // Presence: hidden tabs report as away
-    const presence = supabase.channel("online", { config: { presence: { key: uid } } });
+    return () => {
+      supabase.removeChannel(db);
+    };
+  }, [uid, reload, setActive, loadThreadUnread, dismissToast]);
+
+  // Catch-up: anything that happened while Realtime was down (sleep, network change, server restart) is fetched
+  // again once it is back, instead of waiting for a reload. The status callback above only covers that channel;
+  // this covers the device going offline and a hidden tab whose socket the browser throttled.
+  useEffect(() => {
+    let wasHidden = 0;
+    const catchUp = () => {
+      reload();
+      emitResync();
+    };
+    const onOnline = () => catchUp();
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") wasHidden = Date.now();
+      else if (wasHidden && Date.now() - wasHidden > 60_000) catchUp();
+    };
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [reload]);
+
+  // Presence, among the people of this company only: hidden tabs report as away
+  useEffect(() => {
+    if (!realtimeCompany) return;
+    const presence = supabase.channel(`online:${realtimeCompany}`, { config: { private: true, presence: { key: uid } } });
     const track = () => presence.track({ away: document.visibilityState === "hidden" });
     presence
       .on("presence", { event: "sync" }, () => {
@@ -728,13 +773,11 @@ export function ChatProvider({ session, children }: { session: Session; children
         if (status === "SUBSCRIBED") track();
       });
     document.addEventListener("visibilitychange", track);
-
     return () => {
       document.removeEventListener("visibilitychange", track);
-      supabase.removeChannel(db);
       supabase.removeChannel(presence);
     };
-  }, [uid, reload, setActive, loadThreadUnread, dismissToast]);
+  }, [uid, realtimeCompany]);
 
   // Leaving from a message sent by another tab or device goes through the full setHuddle (ring cancel and all)
   const setHuddleRef = useRef<(channelId: string | null) => void>(() => {});
@@ -743,7 +786,8 @@ export function ChatProvider({ session, children }: { session: Session; children
   // Each of this user's tabs and devices is its own presence entry (tab, and when it joined), which is how
   // a call answered on one device stops ringing on the others, and one person never joins twice.
   useEffect(() => {
-    const ch = supabase.channel("huddles", { config: { presence: { key: uid }, broadcast: { self: false } } });
+    if (!realtimeCompany) return;
+    const ch = supabase.channel(`huddles:${realtimeCompany}`, { config: { private: true, presence: { key: uid }, broadcast: { self: false } } });
     ch.on("presence", { event: "sync" }, () => {
       const state = ch.presenceState<HuddleMeta>();
       const next: Record<string, string[]> = {};
@@ -826,7 +870,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [uid]);
+  }, [uid, realtimeCompany]);
 
   useEffect(() => {
     const ch = huddleChannel();
@@ -907,7 +951,9 @@ export function ChatProvider({ session, children }: { session: Session; children
       .on("postgres_changes", { event: "*", schema: "public", table: "meetings" }, () => reloadMeetings())
       .on("postgres_changes", { event: "*", schema: "public", table: "meeting_invitees" }, () => reloadMeetings())
       .subscribe();
+    const off = onResync(reloadMeetings);
     return () => {
+      off();
       supabase.removeChannel(ch);
     };
   }, [reloadMeetings]);
@@ -931,20 +977,25 @@ export function ChatProvider({ session, children }: { session: Session; children
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () => reloadProjects())
       .on("postgres_changes", { event: "*", schema: "public", table: "project_members" }, () => reloadProjects())
       .subscribe();
+    const off = onResync(reloadProjects);
     return () => {
+      off();
       supabase.removeChannel(ch);
     };
   }, [uid, reloadProjects]);
 
   // Saved notifications (task assignments): listed under Activity, and a toast or system notification as they arrive
   useEffect(() => {
-    supabase
-      .from("notifications")
-      .select("*")
-      .eq("user_id", uid)
-      .order("created_at", { ascending: false })
-      .limit(100)
-      .then(({ data }) => setAllNotifications((data as AppNotification[]) ?? []));
+    const loadNotifications = () =>
+      supabase
+        .from("notifications")
+        .select("*")
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(100)
+        .then(({ data, error }) => !error && setAllNotifications((data as AppNotification[]) ?? []));
+    loadNotifications();
+    const offResync = onResync(loadNotifications);
     const announce = (n: AppNotification) => {
       if (inDnd(live.current.profiles[uid])) return;
       const open = () => n.task_id && setTaskId(n.task_id);
@@ -973,6 +1024,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       )
       .subscribe();
     return () => {
+      offResync();
       supabase.removeChannel(ch);
     };
   }, [uid]);
