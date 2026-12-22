@@ -462,6 +462,10 @@ export default function Huddle({
     }
   });
   const box = useRef<HTMLDivElement>(null);
+  // Docked bottom-left, the box sat over the left end of the composer (attach, formatting, clips) and on a short
+  // window covered most of it. Where they'd overlap it now docks just above the composer, shorter if the window
+  // is short; null keeps the usual bottom-left place.
+  const [dock, setDock] = useState<{ bottom: number; height: number } | null>(null);
   const tracks = useRef<(MediaStreamTrack | null)[]>([null, null, null]);
   const state = useRef(mine);
   const peers = useRef(new Map<string, Peer>());
@@ -768,13 +772,18 @@ export default function Huddle({
 
   // Calling the conversation: ringback until someone picks up, for up to 30 seconds
   // Only before anyone has answered: someone leaving later doesn't start the ringback again
-  const calling = !!channels[channelId] && Object.keys(present).length === 0 && !unanswered && !declined && !resumed && !connectedAt;
-  // Everyone rung declined (each decline takes them off `ringing` and sets the "X declined" notice): stop at once
-  const rang = useRef(false);
-  useEffect(() => {
-    if (ringing.size) rang.current = true;
-    else if (rang.current && !connectedAt && huddleNotice?.endsWith(" declined")) setDeclined(true);
-  }, [ringing, huddleNotice, connectedAt]);
+  // and only while someone is actually being rung: a channel with nobody else in it (or a meeting already calling
+  // everyone) has no one to call, and showed "Calling…" with ringback for 30 seconds anyway
+  const calling = ringing.size > 0 && !!channels[channelId] && Object.keys(present).length === 0 && !unanswered && !declined && !resumed && !connectedAt;
+  // Everyone rung declined (each decline takes them off `ringing` and sets the "X declined" notice): stop at once.
+  // The rings ran out (30 seconds) with no answer: "No answer".
+  // (Worked out while rendering, React's pattern for state that follows other values, rather than in an effect.)
+  const [rang, setRang] = useState(false);
+  if (ringing.size && !rang) setRang(true);
+  if (rang && !ringing.size && !connectedAt && !declined && !unanswered) {
+    if (huddleNotice?.endsWith(" declined")) setDeclined(true);
+    else setUnanswered(true);
+  }
   useEffect(() => {
     if (!calling) return;
     ringback();
@@ -845,6 +854,44 @@ export default function Huddle({
       localStorage.removeItem("tm:huddle-pos");
     } catch {}
   };
+
+  // Keeps the docked box clear of the composer (see `dock`). The composer grows as you type and changes with the
+  // conversation, so this is checked twice a second while the box is docked, as well as on resize.
+  const docked = !pos && !popout && !launching && !expanded;
+  useEffect(() => {
+    if (!docked) return;
+    const fit = () => {
+      const el = box.current;
+      if (!el) return;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      const full = 20 * rem;
+      const least = 14 * rem;
+      const left = rem;
+      const right = left + el.offsetWidth;
+      // The lowest top edge among composers the box would cover horizontally
+      let top = Infinity;
+      document.querySelectorAll<HTMLElement>("[data-composer]").forEach((c) => {
+        const r = c.getBoundingClientRect();
+        if (r.width && r.height && r.left < right && r.right > left) top = Math.min(top, r.top);
+      });
+      let next: { bottom: number; height: number } | null = null;
+      if (top < window.innerHeight) {
+        const bottom = Math.max(rem, window.innerHeight - top + 8);
+        const height = Math.min(full, window.innerHeight - bottom - 8);
+        // Too short to fit above it at a usable size: as low as it can go at that size, over the composer's top
+        next = height >= least ? { bottom, height } : { bottom: Math.max(8, window.innerHeight - least - 8), height: least };
+      }
+      setDock((d) => (d?.bottom === next?.bottom && d?.height === next?.height ? d : next));
+    };
+    const t = setInterval(fit, 500);
+    const first = requestAnimationFrame(fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      clearInterval(t);
+      cancelAnimationFrame(first);
+      window.removeEventListener("resize", fit);
+    };
+  }, [docked]);
 
   // The window being opened, until its page has loaded; closed with the call if it ends first.
   // Checked a moment after unmount, since React's development double mount unmounts and remounts at once.
@@ -1293,7 +1340,9 @@ export default function Huddle({
               left: `max(8px, min(${pos.x}px, calc(100vw - 392px)))`,
               top: `max(8px, min(${pos.y}px, calc(100vh - 328px)))`,
             }
-          : undefined
+          : dock
+            ? { bottom: dock.bottom, height: dock.height }
+            : undefined
       }
     >
       {screen(true)}
@@ -1325,9 +1374,41 @@ export default function Huddle({
 // Shown in the other tabs while a call runs in one of them: the call has one connection per browser
 export function HuddleElsewhere() {
   const { huddle, huddleElsewhere, huddleName, takeHuddleHere, leaveHuddleElsewhere } = useChat();
-  if (huddle || !huddleElsewhere) return null;
+  const shown = !huddle && !!huddleElsewhere;
+  const bar = useRef<HTMLDivElement>(null);
+  // How far up it sits: bottom-left covered the composer's attach/format buttons, so like the docked call box it
+  // moves just above any composer it would overlap (checked twice a second, since the composer grows as you type)
+  const [bottom, setBottom] = useState<number | null>(null);
+  useEffect(() => {
+    if (!shown) return;
+    const fit = () => {
+      const el = bar.current;
+      if (!el) return;
+      const own = el.getBoundingClientRect();
+      let top = Infinity;
+      document.querySelectorAll<HTMLElement>("[data-composer]").forEach((c) => {
+        const r = c.getBoundingClientRect();
+        if (r.width && r.height && r.left < own.right && r.right > own.left) top = Math.min(top, r.top);
+      });
+      const next = top < window.innerHeight ? Math.max(16, Math.round(window.innerHeight - top + 8)) : null;
+      setBottom((b) => (b === next ? b : next));
+    };
+    const t = setInterval(fit, 500);
+    const first = requestAnimationFrame(fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      clearInterval(t);
+      cancelAnimationFrame(first);
+      window.removeEventListener("resize", fit);
+    };
+  }, [shown]);
+  if (!shown) return null;
   return (
-    <div className="tm-pop tm-float fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-tm-card py-2 pr-2 pl-3">
+    <div
+      ref={bar}
+      style={bottom === null ? undefined : { bottom }}
+      className="tm-pop tm-float fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-tm-card py-2 pr-2 pl-3"
+    >
       <Icon name="headphones" size={18} className="shrink-0 text-tm-green" />
       <span className="min-w-0 flex-1 truncate text-sm">
         <span className="font-semibold">{CALL}</span>

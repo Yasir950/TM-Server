@@ -21,7 +21,9 @@ const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec 
 export default function Composer({ channelId, parentId, onSent, onTyping }: Props) {
   const { me, profiles, channels, channelTitle, reload, plan } = useChat();
   const c = channels[channelId];
-  const draftKey = `tm:draft:${channelId}:${parentId ?? ""}`;
+  // Scoped to the person, as on the web: a shared device showed one person's draft to the next. Drafts saved under the
+  // old unscoped key are left unread.
+  const draftKey = `tm:draft:${me.id}:${channelId}:${parentId ?? ""}`;
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [files, setFiles] = useState<Pending[]>([]);

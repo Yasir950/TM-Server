@@ -56,7 +56,8 @@ export default function Canvas() {
   const toggle = (i: number) => {
     if (!row) return;
     const lines = linesOf(row.body);
-    lines[i] = lines[i].replace(TASK, (_, ind, x, t) => `${ind}- [${x.trim() ? " " : "x"}] ${t}`);
+    // Only the box flips: the line keeps its own bullet ("*" stays "*") and spacing, as on the web
+    lines[i] = lines[i].replace(/\[( |x)\]/i, (_, x: string) => `[${x.trim() ? " " : "x"}]`);
     save(lines.join("\n"));
   };
 

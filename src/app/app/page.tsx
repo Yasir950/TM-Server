@@ -9,6 +9,7 @@ import { LoadingScreen } from "@/components/ui";
 import { ChatProvider } from "@/components/chat/store";
 import Chat from "@/components/chat/Chat";
 import { getDomainSection, getDomainUrls, isAdminLocation } from "@/lib/domains";
+import { useApplyTheme } from "@/lib/theme";
 
 // The app's production URL is the app-domain root, rewritten internally to /app; locally it stays at /app.
 // Signed-out visitors who just typed /app on an unconfigured/local host get the public site.
@@ -33,6 +34,11 @@ export default function Page() {
 function Home() {
   const router = useRouter();
   const params = useSearchParams();
+  // Applied here, not in <Chat>: Chat unmounts while the app reloads (switching company, the access check after
+  // sign-in), and its cleanup used to drop the dark theme, so the full-screen loader flashed white each time.
+  // Leaving for the public site hides this page (Cache Components), which runs the cleanup and puts the site back
+  // in light mode.
+  useApplyTheme();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // Opened from a reset email: ask for a new password before entering the app
   const [recovering, setRecovering] = useState(openedFromRecoveryLink);

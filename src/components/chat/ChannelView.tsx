@@ -5,7 +5,7 @@ import { supabase, displayName, type Channel, type Message, type Reaction } from
 import { dayLabel, plainText, plural } from "@/lib/format";
 import { useChat } from "./store";
 import { useMessages, toggleReaction } from "./useMessages";
-import MessageItem from "./MessageItem";
+import MessageItem, { editLastMessage } from "./MessageItem";
 import Composer from "./Composer";
 import Canvas from "./Canvas";
 import { MobileBack } from "./Views";
@@ -15,6 +15,7 @@ import { ChannelIcon, Icon } from "../icons";
 import { CALL, call } from "@/lib/brand";
 import { InCallIcon } from "./InCall";
 import { SummarizeButton } from "./Summarize";
+import { TypingLine, useTyping } from "./typing";
 
 export default function ChannelView({ channelId }: { channelId: string }) {
   const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails, superAdmin, reload } = useChat();
@@ -44,12 +45,24 @@ export default function ChannelView({ channelId }: { channelId: string }) {
   // User id → when they last read this conversation
   const [reads, setReads] = useState<Record<string, string> | null>(null);
   const { messages, reactions, setReactions, upsert, hasMore, loading, loadOlder } = useMessages(channelId, null);
-  const [lastRead] = useState(memberships[channelId]?.last_read_at);
-  const [typing, setTyping] = useState<Record<string, number>>({});
+  const [lastRead, setLastRead] = useState<string | undefined>(memberships[channelId]?.last_read_at);
+  const [typing, sendTyping] = useTyping(channelId, null, me.id);
   const [canvas, setCanvas] = useState(false);
   const [scheduling, setScheduling] = useState(false);
-  const typingChan = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const lastTypingSent = useRef(0);
+  // "Mark unread" moves the read cursor back while the conversation is open: draw the "New" line from there now,
+  // not on the next visit (lastRead was only taken when the conversation opened). Reads only move it forward.
+  const cursor = memberships[channelId]?.last_read_at;
+  const [seenCursor, setSeenCursor] = useState(cursor);
+  if (cursor !== seenCursor) {
+    setSeenCursor(cursor);
+    if (cursor && seenCursor && cursor < seenCursor) setLastRead(cursor);
+  }
+
+  // Opening a DM this person closed puts it back in their sidebar
+  const hiddenAt = memberships[channelId]?.hidden_at;
+  useEffect(() => {
+    if (hiddenAt) updateMembership(channelId, { hidden_at: null });
+  }, [channelId, hiddenAt, updateMembership]);
 
   // Mark read while the conversation is visible
   useEffect(() => {
@@ -58,6 +71,20 @@ export default function ChannelView({ channelId }: { channelId: string }) {
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [channelId, messages.length, markRead]);
+
+  // Esc marks the conversation read, as in Slack: it is read already while open, so what it clears is the "New"
+  // line. Keys something else used (closing a menu or picker that stopped it, leaving the message list) and
+  // open dialogs are left alone.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      markRead(channelId);
+      setLastRead(undefined);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [channelId, markRead]);
 
   // Members and how far each has read: the header's faces (DMs already have theirs in the store) and the
   // seen avatars under messages. Reads move live as people open the conversation; joins and leaves refetch.
@@ -101,27 +128,6 @@ export default function ChannelView({ channelId }: { channelId: string }) {
     return out;
   }, [reads, messages, me.id, profiles]);
 
-  // Typing indicator via broadcast
-  useEffect(() => {
-    // Private: only people who can read the conversation hear who is typing in it (can_use_topic in the database)
-    const ch = supabase.channel(`typing:${channelId}`, { config: { private: true } });
-    ch.on("broadcast", { event: "typing" }, ({ payload }) => {
-      if (typeof payload?.user === "string" && payload.user !== me.id) setTyping((t) => ({ ...t, [payload.user]: Date.now() }));
-    }).subscribe();
-    typingChan.current = ch;
-    const sweep = setInterval(() => setTyping((t) => Object.fromEntries(Object.entries(t).filter(([, at]) => Date.now() - at < 4000))), 1500);
-    return () => {
-      clearInterval(sweep);
-      supabase.removeChannel(ch);
-    };
-  }, [channelId, me.id]);
-
-  const sendTyping = () => {
-    if (Date.now() - lastTypingSent.current < 2500) return;
-    lastTypingSent.current = Date.now();
-    typingChan.current?.send({ type: "broadcast", event: "typing", payload: { user: me.id } });
-  };
-
   if (!channel)
     return outside === null ? (
       <>
@@ -137,11 +143,6 @@ export default function ChannelView({ channelId }: { channelId: string }) {
     ) : null;
   const isDM = channel.kind === "dm";
   const title = channelTitle(channel);
-  // A message sent after someone's last keystroke ends their typing state
-  const lastMsg = messages[messages.length - 1];
-  const typers = Object.entries(typing)
-    .filter(([id, at]) => !(lastMsg?.user_id === id && new Date(lastMsg.created_at).getTime() > at - 1000))
-    .map(([id]) => displayName(profiles[id]));
   const others = isDM ? (dmMembers[channelId] ?? []).filter((id) => id !== me.id) : [];
   const dmPartner = others.length === 1 ? profiles[others[0]] : undefined;
   // Members shown in the header, others first so the faces are the people you're talking to
@@ -164,6 +165,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
       </a>
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-tm-line px-2 @lg:gap-2 @lg:px-5">
         <MobileBack />
+        {/* The topic gives way first (shrink-[1000] below): a long one squeezed the name down to a few characters */}
         <button onClick={() => showChannelDetails(channelId)} className="flex min-w-[5.5rem] shrink items-center gap-1.5 rounded-lg px-1 py-1 text-lg font-semibold transition hover:bg-tm-surface @lg:px-2">
           {!isDM && <ChannelIcon kind={channel.kind} size={17} className="shrink-0 text-zinc-400" />}
           <span className="truncate">{title}</span>
@@ -171,7 +173,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         </button>
         {memberships[channelId] && <button
           onClick={() => updateMembership(channelId, { starred: !memberships[channelId]?.starred })}
-          className={`hidden shrink-0 rounded-lg p-1 transition hover:bg-tm-surface @md:block ${memberships[channelId]?.starred ? "text-amber-400" : "text-zinc-300 hover:text-zinc-500"}`}
+          className={`tm-hit hidden shrink-0 rounded-lg p-1 transition hover:bg-tm-surface @md:block ${memberships[channelId]?.starred ? "text-amber-400" : "text-zinc-300 hover:text-zinc-500"}`}
           title={memberships[channelId]?.starred ? "Unstar" : "Star"}
         >
           <Icon name="star" size={16} filled={memberships[channelId]?.starred} />
@@ -182,7 +184,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
             <StatusBadge profile={dmPartner} withText />
           </span>
         )}
-        {channel.topic && <span className="hidden min-w-0 truncate text-sm text-zinc-400 @4xl:inline">{channel.topic}</span>}
+        {channel.topic && <span className="hidden min-w-0 shrink-[1000] truncate text-sm text-zinc-400 @4xl:inline">{channel.topic}</span>}
         <MeetButton channelId={channelId} onSchedule={channel.archived ? undefined : () => setScheduling(true)} />
         <SummarizeButton channelId={channelId} />
         {!isDM && (
@@ -198,15 +200,16 @@ export default function ChannelView({ channelId }: { channelId: string }) {
           </button>
         )}
         <button
-          onClick={() => showChannelDetails(channelId)}
+          onClick={() => showChannelDetails(channelId, "members")}
           className="flex shrink-0 items-center gap-1.5 rounded-xl border border-tm-line px-1.5 py-1 text-sm font-medium text-zinc-600 transition hover:bg-tm-surface @lg:px-2"
           title={`View all ${plural(people.length, "member")}`}
         >
           {/* A narrow pane (phones, or beside the details pane): a people icon instead of the faces, so the name keeps its room */}
           {people.length > 0 && (
             <span className="hidden -space-x-1.5 @lg:flex">
-              {people.slice(0, 5).map((id) => (
-                <span key={id} className="rounded-[30%] ring-2 ring-tm-ring">
+              {/* Three faces in a mid-width pane, five in a wide one, so they don't take the name's room */}
+              {people.slice(0, 5).map((id, i) => (
+                <span key={id} className={`rounded-[30%] ring-2 ring-tm-ring ${i >= 3 ? "@max-3xl:hidden" : ""}`}>
                   <Avatar profile={profiles[id]} size={20} />
                 </span>
               ))}
@@ -250,18 +253,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         {canvas && <Canvas channelId={channelId} onClose={() => setCanvas(false)} />}
       </div>
 
-      <div className="h-6 px-6 text-xs text-zinc-400">
-        {typers.length > 0 && (
-          <span className="tm-fade inline-flex items-center gap-1.5">
-            <span className="inline-flex gap-0.5 text-tm-blue">
-              <span className="tm-dot">●</span>
-              <span className="tm-dot" style={{ animationDelay: "0.15s" }}>●</span>
-              <span className="tm-dot" style={{ animationDelay: "0.3s" }}>●</span>
-            </span>
-            {typers.join(", ")} {typers.length > 1 ? "are" : "is"} typing
-          </span>
-        )}
-      </div>
+      <TypingLine typing={typing} messages={messages} profiles={profiles} />
       {channel.archived ? (
         <div className="m-5 mt-0 flex items-center justify-center gap-2 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
           <Icon name="archive" size={16} />
@@ -290,7 +282,13 @@ export default function ChannelView({ channelId }: { channelId: string }) {
           You&apos;re viewing this {isDM ? "conversation" : "channel"} as a super admin. You aren&apos;t a member, so you can read but not post.
         </div>
       ) : (
-        <Composer channelId={channelId} placeholder={`Message ${isDM ? title : "#" + title}`} onSent={upsert} onTyping={sendTyping} />
+        <Composer
+          channelId={channelId}
+          placeholder={`Message ${isDM ? title : "#" + title}`}
+          onSent={upsert}
+          onTyping={sendTyping}
+          onEditLast={() => editLastMessage(messages, me.id, false)}
+        />
       )}
     </>
   );
@@ -387,6 +385,11 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
   // Scrolled away from the latest messages, and how many arrived from others since
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(0);
+  // What the screen-reader live region last said: new messages from others, as they arrive
+  const [announce, setAnnounce] = useState("");
+  // "Jump to latest" scrolls smoothly. Until it lands, the scroll events on the way down don't count as scrolling
+  // away: an image or preview that grew the list meanwhile left it short of the bottom, and no longer following.
+  const following = useRef(false);
   const last = useRef<{ id?: string; at?: string }>({});
   // A permalink or pinned-message jump is in charge of the scroll position until it lands
   const holding = useRef(false);
@@ -413,6 +416,16 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
       const fresh = messages.filter((m) => m.created_at > prevAt! && !(m.user_id === me.id && !m.bot_name)).length;
       if (fresh) setUnseen((n) => n + fresh);
     }
+    if (appended) {
+      const fresh = messages.filter((m) => m.created_at > prevAt! && !(m.user_id === me.id && !m.bot_name) && !m.deleted_at);
+      const m = fresh[fresh.length - 1];
+      if (m) {
+        const who = m.bot_name ?? displayName(profiles[m.user_id]);
+        setAnnounce(fresh.length > 1 ? `${plural(fresh.length, "new message")}, the latest from ${who}` : `${who}: ${plainText(m.body) || "sent an attachment"}`);
+      }
+    }
+    // profiles only names the announcement; a profile change must not re-run the scroll keeper
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, me.id, focusId]);
 
   // Images, previews and players load after the message is on screen: stay at the bottom while they grow the list
@@ -432,13 +445,21 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     const el = box.current;
     if (!el) return;
     stick.current = true;
+    following.current = true;
     setUnseen(0);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }
+  // Wheel, touch or keys take the scroll back from "Jump to latest"
+  const stopFollowing = () => {
+    following.current = false;
+  };
 
   async function onScroll() {
     const el = box.current!;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (following.current && !atBottom) return;
+    following.current = false;
+    stick.current = atBottom;
     setAway(!stick.current);
     if (stick.current) setUnseen(0);
     if (el.scrollTop < 60 && hasMore && loadOlder && !loadingOlder.current) {
@@ -513,17 +534,28 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
 
   const newIdx = lastRead ? messages.findIndex((m) => m.created_at > lastRead && m.user_id !== me.id) : -1;
   return (
+    <>
+    {/* The feed is for moving through messages; new ones from others are read out here as they arrive (a live
+        feed would also read out every page of older messages as it loads). Out of the flow, beside the list. */}
+    <div role="status" className="sr-only">
+      {announce}
+    </div>
     <div
       ref={box}
       onScroll={onScroll}
+      onWheel={stopFollowing}
+      onTouchMove={stopFollowing}
       onFocus={onFocusIn}
-      onKeyDown={onKeyDown}
+      onKeyDown={(e) => {
+        stopFollowing();
+        onKeyDown(e);
+      }}
       onPointerDownCapture={() => {
         pointer.current = true;
         setTimeout(() => (pointer.current = false), 0);
       }}
       role="feed"
-      aria-label="Messages"
+      aria-label={inThread ? "Thread replies" : "Messages"}
       aria-busy={loading}
       className={`flex-1 overflow-y-auto pb-2 ${inThread ? "pt-4" : ""}`}
     >
@@ -582,6 +614,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
         </div>
       )}
     </div>
+    </>
   );
 }
 

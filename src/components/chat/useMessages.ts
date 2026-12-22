@@ -69,7 +69,7 @@ export function useMessages(channelId: string, parentId: string | null) {
       const page = ((data ?? []) as Message[]).sort(byTime);
       if (page.length) {
         const ids = page.map((m) => m.id);
-        const { data: rx } = await supabase.from("reactions").select("*").in("message_id", ids);
+        const { data: rx } = await supabase.from("reactions").select("*").in("message_id", ids).order("created_at");
         addReactions((rx ?? []) as Reaction[], new Set(ids));
       }
       return page;
@@ -212,12 +212,13 @@ export async function toggleReaction(
   reactions: Reaction[],
   setReactions: React.Dispatch<React.SetStateAction<Reaction[]>>,
 ) {
-  const r: Reaction = { message_id: msg.id, user_id: me, emoji, channel_id: msg.channel_id };
+  // Stamped now so a new emoji's pill takes its place at the end straight away (the database's own time replaces it)
+  const r: Reaction = { message_id: msg.id, user_id: me, emoji, channel_id: msg.channel_id, created_at: new Date().toISOString() };
   if (reactions.some((x) => same(x, r))) {
     setReactions((list) => list.filter((x) => !same(x, r)));
     await supabase.from("reactions").delete().match({ message_id: msg.id, user_id: me, emoji });
   } else {
     setReactions((list) => [...list.filter((x) => !same(x, r)), r]);
-    await supabase.from("reactions").insert(r);
+    await supabase.from("reactions").insert({ message_id: r.message_id, user_id: me, emoji, channel_id: r.channel_id });
   }
 }

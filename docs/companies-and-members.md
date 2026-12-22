@@ -17,31 +17,31 @@ A company is a workspace, the equivalent of a Slack workspace. It owns channels,
 
 ### Onboarding (no company yet)
 
-The `Onboarding` screen, also opened as "Add or join a company" from the company switcher, has these tabs:
+The `Onboarding` screen has these tabs. The company switcher also opens it as "Add or join a company", but only for super admins who are not active in a company themselves: for anyone else, creating or joining a second company always fails (one company per user), so the item is not offered. Errors clear when you switch tabs or edit a field, and the button shows "Creating…"/"Joining…" while the request runs.
 - **Create**: company name and handle. The handle is filled in from the name and must match `^[a-z0-9][a-z0-9-]{1,38}$`. Calls `create_company`, which makes the caller the owner.
 - **Join with invite**: paste a link or a bare token. Everything after `invite=` is used. Calls `accept_invite`.
-- **Find** (super admins only): look up a company by handle with `find_company` and send a `request_join`.
+- **Find** (super admins only): look up a company by handle with `find_company` and send a `request_join`. The search has its own field, separate from the Create tab's handle.
 
 ### Invites
 
-- **Email invites** ("Invite people"): enter addresses separated by commas or new lines, or import a CSV, then pick a role. `invite_members` creates one single-use invite per address (`max_uses = 1`, expires in 30 days), or, when the address already has a pending invite, reuses it (same link, new role and inviter; returned with `existing = true`). The client (web and mobile) then calls `POST /api/invites/email` to send them; an invite is emailed at most once every 10 minutes, and a failed send clears `emailed_at` again (`release_invite_emails`). The modal shows a copyable link per address and whether it was emailed.
-- **Pending invitations** in the Members view (`pending_invites`) list unused email invites with "Resend email" and "Copy link". Admins also get "Revoke". A member who can invite sees only the invites they sent.
-- **Invite links** (admins, Company view > "Invitations and invite links"): role member or guest, expiry of 1, 7 or 30 days, optional max uses. These are made by `create_invite_link`.
+- **Email invites** ("Invite people", shown to admins, and to members only when `members_can_invite` is on): enter addresses separated by commas or new lines (`Name <address>` is accepted), or "Import CSV" (only the file's cells containing `@` are added), then pick a role. Anything that isn't an email address stops the send and is listed so it can be fixed. `invite_members` skips addresses that already belong to an active member of the company (no invite is made; the dialog lists them as "Already in the company"), and otherwise creates one single-use invite per address (`max_uses = 1`, expires in 30 days), or, when the address already has a pending invite, reuses it (same link, new role and inviter; returned with `existing = true`). The client (web and mobile) then calls `POST /api/invites/email` to send them; an invite is emailed at most once every 10 minutes, and a failed send clears `emailed_at` again (`release_invite_emails`). The modal shows a copyable link per address and whether it was emailed.
+- **Pending invitations** in the Members view (`pending_invites`) list unused email invites with "Resend email" and "Copy link". Admins also get "Revoke". A member who can invite sees only the invites they sent. Invites for addresses that have since joined the company another way are left out. The list refetches when the member list changes and when the window regains focus.
+- **Invite links** (admins, Company view > "Invitations and invite links"): role member or guest, expiry of 1, 7 or 30 days, optional max uses. These are made by `create_invite_link`. The list hides used-up invites and, like the join requests, refetches when the member list changes and when the window regains focus. "Revoke" asks for confirmation.
 - **Opening a link**: `?invite=<token>` is saved to `localStorage["tm-invite"]` before sign-in (see [Authentication](authentication.md)). After sign-in, `InviteFromUrl` shows the company name, logo and role from `invite_info`, with "Join <company>" or "Not now".
 - An email invite only works for the address it was sent to. `accept_invite` fails with a clear message when the person is already a member, already belongs to another company, or the invite is revoked, expired or used up.
 
 ### Company view (web: `CompanyView`)
 
-- **Company details**: shows the owner and other details.
+- **Company details**: shows the owner and other details. The website is linked as typed when it has an `http(s)` scheme, with `https://` added when it has none, and shown as plain text otherwise.
 - **Edit company profile** (admins): name, handle (owner only), email, phone, industry, size, website, address, description (max 500 characters) and logo upload.
 - **Join requests** (admins): approve or decline (`review_join`).
-- **Join settings** (admins): "allow join requests" and "members can invite". Approved email domains: the owner adds or removes them, and anyone who signs up with a matching domain joins automatically.
-- **Danger zone**: non-owners can "Leave" (`leave_company`). The owner can "Delete company" after typing the handle to confirm (`delete_company`). This removes every channel, message and file.
+- **Join settings** (admins): "allow join requests" and "members can invite". Approved email domains: the owner adds or removes them (removing asks for confirmation), and anyone who signs up with a matching domain joins automatically.
+- **Danger zone**: non-owners can "Leave" (`leave_company`). The owner can "Delete company" after typing the handle to confirm (`delete_company`); the red "Delete company" button in that dialog stays disabled until the handle matches. This removes every channel, message and file.
 
 ### Members directory (`MembersView`) and member card
 
 - Filter by role, department and status (active/deactivated). Presence dots show who is online.
-- The member card (`MemberCard`) shows contact and about details. Actions: message (opens a DM), change role, deactivate/reactivate, remove, transfer ownership (owner only).
+- The member card (`MemberCard`) shows contact and about details. Actions: message (opens a DM), change role, deactivate/reactivate, remove, transfer ownership (owner only). Deactivate, remove and transfer ownership ask for confirmation.
 - Edit profile (`ProfileModal`): full name, username, designation, phone and phone visibility. Changing the email sends a confirmation through `supabase.auth.updateUser({ email })`.
 
 ## How it works
@@ -67,7 +67,7 @@ The `Onboarding` screen, also opened as "Add or join a company" from the company
 
 **RLS** (phase4): members read their company; admins update it; co-members read `company_members`; members update their own row and admins update any row (the guard trigger limits which columns); admins read `company_invites`; the requester and admins read `join_requests`, and the requester can delete (withdraw) their own; members read `company_domains`, and only the owner can insert or delete them. In storage, avatars live at `<user id>/...` and logos at `company/<company id>/...`. `profiles` are readable only when the reader shares a company with the profile (`shares_company`).
 
-**RPCs**: `create_company`, `switch_company`, `invite_members`, `create_invite_link`, `revoke_invite`, `invite_info`, `accept_invite` (last changed in [one_company_per_user](../supabase/migrations/20261112010000_one_company_per_user.sql)), `find_company`, `request_join` (one_company_per_user), `review_join`, `pending_join_requests`, `set_member_role`, `set_member_status`, `transfer_ownership` (the old owner becomes admin), `leave_company`, `delete_company`, `company_directory` (masks email/phone by viewer role; `invited_by` and `last_sign_in_at` are shown to admins only), `remove_member` and `platform_delete_user` ([remove_users](../supabase/migrations/20261104040000_remove_users.sql)), `claim_invite_emails` and `pending_invites` (invite_emails).
+**RPCs**: `create_company`, `switch_company`, `invite_members`, `create_invite_link`, `revoke_invite`, `invite_info`, `accept_invite` (last changed in [one_company_per_user](../supabase/migrations/20261112010000_one_company_per_user.sql)), `find_company`, `request_join` (one_company_per_user), `review_join`, `pending_join_requests`, `set_member_role`, `set_member_status`, `transfer_ownership` (the old owner becomes admin), `leave_company`, `delete_company`, `company_directory` (masks email/phone by viewer role; `invited_by` and `last_sign_in_at` are shown to admins only), `remove_member` and `platform_delete_user` ([remove_users](../supabase/migrations/20261104040000_remove_users.sql)), `claim_invite_emails` (invite_emails), `invite_members` and `pending_invites` (last changed in [p3_onboarding](../supabase/migrations/20261224000000_p3_onboarding.sql), which skips and hides addresses of active members through the internal helper `is_member_email`).
 
 **Helpers**: `current_company()`, `company_role(cid)`, `is_company_admin(cid)`, `is_admin()` (admin of the current company), `shares_company(uid)`, `is_member(cid)`, `can_read(cid)`.
 
@@ -95,7 +95,7 @@ The join link in invite emails is `NEXT_PUBLIC_APP_URL/?invite=<token>`. Without
 ## Platform differences
 
 - **Web/desktop**: the full feature set in `Company.tsx`. Invite modal with CSV import, and the email is sent automatically.
-- **Mobile**: [company.tsx](../mobile/app/company.tsx) ports `MembersView` and `CompanyView`. Its tabs are "Members", plus "Settings" for admins or "Leave" for others. [invite.tsx](../mobile/app/invite.tsx) creates invites with `invite_members` and offers "Share link" through the system share sheet. It does **not** call `/api/invites/email`, so invites created on mobile are not emailed. [WorkspaceForm.tsx](../mobile/components/WorkspaceForm.tsx), opened from [workspace.tsx](../mobile/app/workspace.tsx), ports `Onboarding`. Mobile shows "Invite" only when `members_can_invite` is on (or to admins). Web shows the button to every member and relies on the RPC to refuse.
+- **Mobile**: [company.tsx](../mobile/app/company.tsx) ports `MembersView` and `CompanyView`. Its tabs are "Members", plus "Settings" for admins or "Leave" for others. [invite.tsx](../mobile/app/invite.tsx) creates invites with `invite_members` and offers "Share link" through the system share sheet. It does **not** call `/api/invites/email`, so invites created on mobile are not emailed. [WorkspaceForm.tsx](../mobile/components/WorkspaceForm.tsx), opened from [workspace.tsx](../mobile/app/workspace.tsx), ports `Onboarding`. Web and mobile show "Invite" only when `members_can_invite` is on (or to admins). Mobile does not list "Already in the company" addresses: `invite_members` skips them and returns no row.
 
 ## Code map
 
@@ -103,7 +103,7 @@ The join link in invite emails is `NEXT_PUBLIC_APP_URL/?invite=<token>`. Without
 - [api/invites/email/route.ts](../src/app/api/invites/email/route.ts): sends invitation emails
 - [api/scim/v2/Users/](../src/app/api/scim/v2/Users/scim.ts): SCIM helpers and routes
 - [mobile/app/company.tsx](../mobile/app/company.tsx), [invite.tsx](../mobile/app/invite.tsx), [workspace.tsx](../mobile/app/workspace.tsx), [WorkspaceForm.tsx](../mobile/components/WorkspaceForm.tsx)
-- Migrations: [phase4_companies](../supabase/migrations/20261102050000_phase4_companies.sql), [remove_users](../supabase/migrations/20261104040000_remove_users.sql), [one_company_per_user](../supabase/migrations/20261112010000_one_company_per_user.sql), [invite_emails](../supabase/migrations/20261221000000_invite_emails.sql)
+- Migrations: [phase4_companies](../supabase/migrations/20261102050000_phase4_companies.sql), [remove_users](../supabase/migrations/20261104040000_remove_users.sql), [one_company_per_user](../supabase/migrations/20261112010000_one_company_per_user.sql), [invite_emails](../supabase/migrations/20261221000000_invite_emails.sql), [invite_dedupe](../supabase/migrations/20261221010000_invite_dedupe.sql), [p3_onboarding](../supabase/migrations/20261224000000_p3_onboarding.sql)
 
 ## Limitations and notes
 

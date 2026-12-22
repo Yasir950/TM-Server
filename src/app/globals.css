@@ -112,12 +112,14 @@
   --color-zinc-800: #e2e8f0;
   --color-zinc-900: #f1f5f9;
   --color-zinc-950: #f8fafc;
-  /* Status tints: dark wells with light text */
+  /* Status tints: dark wells with light text. red-600/700 are text colors here (errors on the card and in red-50
+     wells): red-700 was darker than red-600 and read at 3.4:1 on red-50. Solid red fills under white text get their
+     own deep shade below. */
   --color-red-50: #3b1219;
   --color-red-100: #4c1720;
   --color-red-500: #f87171;
-  --color-red-600: #ef4444;
-  --color-red-700: #dc2626;
+  --color-red-600: #f26b6b;
+  --color-red-700: #fca5a5;
   --color-amber-50: #33260f;
   --color-amber-100: #45320f;
   --color-amber-600: #fbbf24;
@@ -131,7 +133,22 @@
   --color-violet-50: #241c45;
   --color-violet-600: #c4b5fd;
   --color-violet-700: #c4b5fd;
+  /* rose-50 is a well under rose-600 text (Super admin): only the text was remapped, light pink text on light pink */
+  --color-rose-50: #3a1420;
   --color-rose-600: #fb7185;
+}
+
+/* Solid fills under white text (unread badges, Delete, Leave, Save, Join, "Live"). The dark remaps lighten red and
+   tm-green so they read as text on dark surfaces, which left white text on those fills at 2.8 to 3.8:1. Fills keep a
+   deep shade instead (white on them is 4.8:1 or better); light mode is unchanged. */
+[data-theme="dark"] .text-white:is(.bg-red-500, .bg-red-600):not(:disabled) {
+  background-color: #dc2626;
+}
+[data-theme="dark"] .text-white.bg-tm-green:not(:disabled) {
+  background-color: #15803d;
+}
+[data-theme="dark"] :is(.hover\:bg-red-600, .hover\:bg-red-700):hover:not(:disabled) {
+  background-color: #b91c1c;
 }
 
 /* The navy sidebar (both modes): white names, #C7CBF0 secondary text, white overlays for hover and active rows */
@@ -171,6 +188,14 @@ html,
 body {
   overscroll-behavior: none;
   overflow-x: clip;
+}
+/* The same for every scrolling area inside a page (sidebar, message list, panels, dialogs): on iPhones, holding a
+   list past its top or bottom stretched it and opened an empty gap under the top bar or above the tab bar. Only the
+   vertical axis, so sideways scrollers (the task board, tables) keep their feel. Harmless on elements that don't scroll. */
+*,
+::before,
+::after {
+  overscroll-behavior-y: none;
 }
 
 @layer base {
@@ -246,6 +271,21 @@ html:has(.tm-screen) body {
   .tm-editor .ProseMirror,
   [contenteditable="true"] {
     font-size: 16px;
+  }
+}
+
+/* Touch screens: small icon buttons (.tm-hit) keep their look but get a tap area of at least 44px, centered on them,
+   from an invisible ::after. Most were 24 to 32px, easy to miss with a thumb. Neighbours closer than that share the
+   overlap (the later one wins it), and desktop, with a mouse, is unchanged. Already-positioned buttons keep their own
+   positioning: unlayered, position: relative would override Tailwind's absolute. */
+@media (pointer: coarse) {
+  .tm-hit:not(.absolute, .fixed, .sticky) {
+    position: relative;
+  }
+  .tm-hit::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
   }
 }
 
@@ -350,6 +390,16 @@ html:has(.tm-screen) body {
   color: var(--tm-ink);
 }
 [data-theme="dark"] .tm-float { box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.55); }
+/* Toasts float over the message area, which in dark mode has the card's own fill, so only the hairline told them
+   apart: a lighter fill, a stronger outline and a deeper shadow lift them off it. --tm-surface moves up with the
+   fill so the dismiss button's hover still shows. */
+[data-theme="dark"] .tm-toast {
+  --tm-card: #1a2745;
+  --tm-surface: #26375c;
+  background: var(--tm-card);
+  outline-color: var(--tm-line-strong);
+  box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.75), 0 2px 8px -2px rgb(0 0 0 / 0.5);
+}
 /* Loading screen: the app icon breathes and the name pulses */
 @keyframes tm-loader-breathe {
   0%, 100% { transform: scale(1); }

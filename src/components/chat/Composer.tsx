@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, type Editor } from "@tiptap/react";
-import { supabase, displayName, fmtBytes, type Attachment, type Message, type Profile } from "@/lib/supabase";
+import { supabase, displayName, fmtBytes, isAdmin, type Attachment, type Message, type Profile } from "@/lib/supabase";
 import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
 import { resolveMentions } from "@/lib/mentions";
 import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
-import { COMMANDS, runCommand } from "./commands";
+import { CHANNEL_ONLY, COMMANDS, runCommand } from "./commands";
+import { draftKey as draftKeyFor, readDraft, writeDraft } from "./drafts";
 import { FormatBar, useRichEditor } from "./RichEditor";
 import { AudioPlayer, VideoRecorder, VoiceRecorder, clipMeta } from "./Clips";
 
@@ -19,6 +20,8 @@ type Props = {
   onSent?: (m: Message) => void;
   onTyping?: () => void;
   alsoSendLabel?: string;
+  // Up in an empty box: opens your newest message in this conversation for editing; false when there is none
+  onEditLast?: () => boolean;
 };
 
 const FORMAT_KEY = "tm:formatbar";
@@ -53,14 +56,15 @@ const REWRITES: [RewriteMode, string, string][] = [
 // @here is still understood when typed; the picker offers the one name for it
 const GROUP_MENTIONS = [{ username: "channel", hint: "Notify everyone in this channel" }];
 
-export default function Composer({ channelId, parentId, placeholder, onSent, onTyping, alsoSendLabel }: Props) {
+export default function Composer({ channelId, parentId, placeholder, onSent, onTyping, alsoSendLabel, onEditLast }: Props) {
   const [alsoSend, setAlsoSend] = useState(false);
   const [emoji, setEmoji] = useState(false);
+  const emojiBtn = useRef<HTMLButtonElement>(null);
   const { me, profiles, channels, reload, setView, plan } = useChat();
   const [notice, setNotice] = useState("");
-  const draftKey = `tm:draft:${channelId}:${parentId ?? ""}`;
+  const draftKey = draftKeyFor(me.id, channelId, parentId);
   // Composer is remounted per conversation (parents are keyed), so the draft loads once
-  const [text, setText] = useState(() => localStorage.getItem(draftKey) ?? "");
+  const [text, setText] = useState(() => readDraft(draftKey));
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -73,8 +77,21 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
   const [aiMenu, setAiMenu] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [undo, setUndo] = useState<string | null>(null);
+  // Rewrite uses the ai_summaries plan flag (see /api/ai/rewrite); unknown until the plan has loaded
+  const aiLocked = plan?.ai_summaries === false;
 
-  const addFiles = (more: File[]) => setFiles((f) => [...f, ...more]);
+  // Files that can't be sent are refused as they're added, not after the rest of the message is written: a dropped
+  // folder arrives as an empty, typeless "file", and anything over the plan's size limit would fail at Send
+  const addFiles = (more: File[]) => {
+    const empty = more.filter((f) => !f.size && !f.type);
+    const tooBig = plan?.max_file_bytes ? more.filter((f) => f.size > plan.max_file_bytes!) : [];
+    const ok = more.filter((f) => !empty.includes(f) && !tooBig.includes(f));
+    if (tooBig.length && plan?.max_file_bytes)
+      setError(`${tooBig.map((f) => `${f.name} (${fmtBytes(f.size)})`).join(", ")} ${tooBig.length === 1 ? "is" : "are"} too large. Files on the ${plan.name} plan can be up to ${fmtBytes(plan.max_file_bytes)}.`);
+    else if (empty.length) setError(`${empty.map((f) => f.name).join(", ")} can't be attached. Folders and empty files can't be sent.`);
+    else if (ok.length) setError("");
+    if (ok.length) setFiles((f) => [...f, ...ok]);
+  };
 
   const editor = useRichEditor({
     initial: text,
@@ -92,10 +109,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
     onFiles: addFiles,
   });
 
-  useEffect(() => {
-    if (text) localStorage.setItem(draftKey, text);
-    else localStorage.removeItem(draftKey);
-  }, [text, draftKey]);
+  useEffect(() => writeDraft(draftKey, text), [text, draftKey]);
 
   // Whole-channel mentions first (not in DMs), then people
   const suggestions: { username: string; profile?: Profile; hint: string }[] = mention
@@ -106,7 +120,11 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
           .map((p) => ({ username: p.username, profile: p, hint: `@${p.username}` })),
       ].slice(0, 6)
     : [];
-  const commands = /^\/\w*$/.test(text) ? COMMANDS.filter(([c]) => c.startsWith(text.toLowerCase())) : [];
+  // Channel-only commands aren't offered in DMs, where they would only fail. Esc hides the list until the text changes.
+  const [commandsHiddenFor, setCommandsHiddenFor] = useState<string | null>(null);
+  const isDm = channels[channelId]?.kind === "dm";
+  const commands =
+    /^\/\w*$/.test(text) && text !== commandsHiddenFor ? COMMANDS.filter(([c]) => c.startsWith(text.toLowerCase()) && !(isDm && CHANNEL_ONLY.has(c))) : [];
 
   function trackMention(ed: Editor) {
     const { $from, empty } = ed.state.selection;
@@ -239,9 +257,14 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         setSel((s) => (s + (e.key === "ArrowDown" ? 1 : commands.length - 1)) % commands.length);
         return true;
       }
-      if (e.key === "Tab" || (e.key === "Enter" && commands[sel % commands.length][0] !== text)) {
+      // Enter on a complete name ("/leave", in any case) runs it; on a partial one it fills the name in first
+      if (e.key === "Tab" || (e.key === "Enter" && commands[sel % commands.length][0] !== text.toLowerCase())) {
         e.preventDefault();
         setPlain(commands[sel % commands.length][0] + " ");
+        return true;
+      }
+      if (e.key === "Escape") {
+        setCommandsHiddenFor(text);
         return true;
       }
     }
@@ -260,6 +283,11 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         setMention(null);
         return true;
       }
+    }
+    // Up in an empty box edits your last message, as in Slack (the caret has nowhere to go up to anyway)
+    if (e.key === "ArrowUp" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && editor?.isEmpty && !files.length && onEditLast?.()) {
+      e.preventDefault();
+      return true;
     }
     // Enter sends; inside a code block it's a new line and Ctrl/Cmd+Enter sends
     if (e.key === "Enter" && !e.shiftKey && (e.metaKey || e.ctrlKey || !editor?.isActive("codeBlock"))) {
@@ -284,6 +312,8 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
 
   return (
     <div
+      // The minimized call box keeps clear of it (Huddle.tsx)
+      data-composer
       className="relative px-5 pb-5"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -292,14 +322,17 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       }}
     >
       {commands.length > 0 && (
-        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1">
+        <ul role="listbox" aria-label="Commands" className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1">
           {commands.map(([c, hint], i) => (
-            <li key={c}>
+            <li key={c} role="option" aria-selected={i === sel % commands.length}>
               <button
+                tabIndex={-1}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   setPlain(c + " ");
                 }}
+                onMouseEnter={() => setSel(i)}
+                title={`${c} ${hint}`}
                 className={`flex w-full items-baseline gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel % commands.length ? "bg-tm-blue text-tm-on-blue" : ""}`}
               >
                 <span className="font-mono font-semibold">{c}</span>
@@ -310,25 +343,29 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         </ul>
       )}
       {suggestions.length > 0 && (
-        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-72 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1">
+        // Roomier than the command list: a face, a full name and a handle each need their space, and a long name
+        // truncates instead of pushing the handle out
+        <ul role="listbox" aria-label="People to mention" className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-80 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1.5">
           {suggestions.map((s, i) => (
-            <li key={s.username}>
+            <li key={s.username} role="option" aria-selected={i === sel}>
               <button
+                tabIndex={-1}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   pickMention(s.username);
                 }}
-                className={`flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel ? "bg-tm-blue text-tm-on-blue" : ""}`}
+                onMouseEnter={() => setSel(i)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition ${i === sel ? "bg-tm-blue text-tm-on-blue" : ""}`}
               >
                 {s.profile ? (
-                  <Avatar profile={s.profile} size={20} />
+                  <Avatar profile={s.profile} size={24} />
                 ) : (
-                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${i === sel ? "bg-white/20" : "bg-tm-blue-light text-tm-blue"}`}>
-                    <Icon name="bell" size={12} />
+                  <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${i === sel ? "bg-white/20" : "bg-tm-blue-light text-tm-blue"}`}>
+                    <Icon name="bell" size={13} />
                   </span>
                 )}
-                <span className="font-semibold">{s.profile ? displayName(s.profile) : `@${s.username}`}</span>
-                <span className={`truncate ${i === sel ? "text-white/80" : "text-zinc-500"}`}>{s.hint}</span>
+                <span className="min-w-0 truncate font-semibold">{s.profile ? displayName(s.profile) : `@${s.username}`}</span>
+                <span className={`ml-auto max-w-[45%] shrink-0 truncate pl-2 text-xs ${i === sel ? "text-white/80" : "text-zinc-500"}`}>{s.hint}</span>
               </button>
             </li>
           ))}
@@ -338,8 +375,9 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         {formatting && editor && recording !== "voice" && <FormatBar editor={editor} />}
         {files.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-2">
-            {files.map((f, i) => (
-              <FileChip key={i} file={f} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />
+            {/* Keyed by the File itself: index keys moved one chip's preview onto the next when an earlier one was removed */}
+            {files.map((f) => (
+              <FileChip key={fileKey(f)} file={f} onRemove={() => setFiles((all) => all.filter((x) => x !== f))} />
             ))}
           </div>
         )}
@@ -359,16 +397,16 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         <div className="relative flex items-center gap-0.5 px-2 pb-2">
           <BarBtn icon="plus" title="Attach files" onClick={() => fileInput.current?.click()} />
           <BarBtn icon="type" title={formatting ? "Hide formatting" : "Show formatting"} active={formatting} onClick={toggleFormatting} />
-          <BarBtn icon="smile" title="Emoji" onClick={() => setEmoji(!emoji)} />
+          <BarBtn ref={emojiBtn} icon="smile" title="Emoji" active={emoji} onClick={() => setEmoji(!emoji)} />
           <BarBtn icon="at" title="Mention someone" onClick={insertMention} />
           <button
             type="button"
-            title="Rewrite with AI"
+            title={aiLocked ? "Rewrite with AI (Pro plan)" : "Rewrite with AI"}
             aria-label="Rewrite with AI"
             disabled={aiBusy || !!recording}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setAiMenu(!aiMenu)}
-            className={`flex h-7 items-center gap-1 rounded-full text-xs font-semibold transition disabled:opacity-60 ${aiBusy ? "px-2" : "w-7 justify-center"} ${aiMenu || aiBusy ? "bg-tm-blue-light text-tm-blue-dark" : "text-zinc-400 hover:bg-tm-surface hover:text-zinc-700"}`}
+            className={`tm-hit flex h-7 items-center gap-1 rounded-full text-xs font-semibold transition disabled:opacity-60 ${aiBusy ? "px-2" : "w-7 justify-center"} ${aiMenu || aiBusy ? "bg-tm-blue-light text-tm-blue-dark" : "text-zinc-400 hover:bg-tm-surface hover:text-zinc-700"}`}
           >
             <Icon name="zap" size={16} className={aiBusy ? "animate-pulse" : ""} />
             {aiBusy && "Rewriting…"}
@@ -378,7 +416,26 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
               <div className="fixed inset-0 z-10" onMouseDown={() => setAiMenu(false)} />
               <ul className="tm-pop tm-float absolute bottom-10 left-0 z-20 w-60 overflow-hidden rounded-xl bg-tm-card p-1">
                 <li className="px-3 pt-1.5 pb-1 text-[11px] font-semibold tracking-wide text-zinc-400 uppercase">Rewrite your message</li>
-                {REWRITES.map(([mode, label, hint]) => (
+                {/* On a plan without AI the API only refuses, so say what it needs instead of offering options that fail */}
+                {aiLocked && (
+                  <li className="px-3 py-1.5 text-sm text-zinc-600">
+                    AI writing help is part of the Pro plan.{" "}
+                    {isAdmin(me) ? (
+                      <button
+                        className="font-medium text-tm-blue hover:underline"
+                        onClick={() => {
+                          setAiMenu(false);
+                          setView("admin");
+                        }}
+                      >
+                        Upgrade in Admin
+                      </button>
+                    ) : (
+                      "Ask an owner or admin to upgrade."
+                    )}
+                  </li>
+                )}
+                {!aiLocked && REWRITES.map(([mode, label, hint]) => (
                   <li key={mode}>
                     <button
                       onMouseDown={(e) => e.preventDefault()}
@@ -391,13 +448,14 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
                     </button>
                   </li>
                 ))}
-                {!text.trim() && <li className="px-3 py-1.5 text-xs text-zinc-400">Type a message first.</li>}
+                {!aiLocked && !text.trim() && <li className="px-3 py-1.5 text-xs text-zinc-400">Type a message first.</li>}
               </ul>
             </>
           )}
           {emoji && (
             <EmojiPopover
               className="bottom-10 left-0"
+              toggle={emojiBtn}
               onClose={() => setEmoji(false)}
               onPick={(e) => {
                 editor?.chain().focus().insertContent(e).run();
@@ -430,6 +488,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
             disabled={sending || recording === "voice" || (!text.trim() && !files.length)}
             className="flex h-8 items-center gap-1.5 rounded-xl bg-tm-green px-3 text-sm font-semibold text-white transition hover:brightness-105 active:scale-95 disabled:bg-tm-surface disabled:text-zinc-300"
             title="Send (Enter)"
+            aria-label="Send"
           >
             {sending ? "…" : <Icon name="send" size={15} />}
           </button>
@@ -466,21 +525,29 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
   );
 }
 
-function BarBtn({ icon, title, onClick, active, disabled }: { icon: IconName; title: string; onClick: () => void; active?: boolean; disabled?: boolean }) {
+function BarBtn({ ref, icon, title, onClick, active, disabled }: { ref?: React.Ref<HTMLButtonElement>; icon: IconName; title: string; onClick: () => void; active?: boolean; disabled?: boolean }) {
   return (
     <button
+      ref={ref}
       type="button"
+      aria-pressed={active}
       title={title}
       aria-label={title}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`flex h-7 w-7 items-center justify-center rounded-full transition disabled:opacity-40 ${active ? "bg-tm-blue-light text-tm-blue-dark" : "text-zinc-400 hover:bg-tm-surface hover:text-zinc-700"}`}
+      className={`tm-hit flex h-7 w-7 items-center justify-center rounded-full transition disabled:opacity-40 ${active ? "bg-tm-blue-light text-tm-blue-dark" : "text-zinc-400 hover:bg-tm-surface hover:text-zinc-700"}`}
     >
       <Icon name={icon} size={16} />
     </button>
   );
 }
+
+const fileKeys = new WeakMap<File, string>();
+const fileKey = (f: File) => {
+  if (!fileKeys.has(f)) fileKeys.set(f, crypto.randomUUID());
+  return fileKeys.get(f)!;
+};
 
 // Pending attachment, with a playable preview for recorded clips
 function FileChip({ file, onRemove }: { file: File; onRemove: () => void }) {
@@ -494,7 +561,7 @@ function FileChip({ file, onRemove }: { file: File; onRemove: () => void }) {
     [url],
   );
   const remove = (
-    <button onClick={onRemove} title="Remove" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-tm-card hover:text-zinc-700">
+    <button onClick={onRemove} title="Remove" aria-label={`Remove ${file.name}`} className="tm-hit flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-tm-card hover:text-zinc-700">
       <Icon name="x" size={14} />
     </button>
   );
@@ -516,7 +583,7 @@ function FileChip({ file, onRemove }: { file: File; onRemove: () => void }) {
       ) : (
         <Icon name="paperclip" size={16} className="mx-1 text-zinc-400" />
       )}
-      <span className="max-w-48 truncate">{meta ? "Video clip" : file.name}</span>
+      <span className="max-w-48 truncate" title={meta ? undefined : file.name}>{meta ? "Video clip" : file.name}</span>
       <span className="text-zinc-400">{meta ? clock(meta.duration) : fileSize(file.size)}</span>
       {remove}
     </span>

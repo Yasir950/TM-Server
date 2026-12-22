@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { supabase, displayName, activeStatus, type Profile } from "@/lib/supabase";
+import { supabase, displayName, activeStatus, inDnd, type Profile } from "@/lib/supabase";
 import { APP_NAME, RAIL } from "@/lib/brand";
-import type { MentionUsers } from "@/lib/format";
+import { timeOrDay, type MentionUsers } from "@/lib/format";
 import { Icon } from "./icons";
 
 // Avatar backgrounds: the brand blues plus a few darker companions, all readable under white initials
@@ -16,9 +16,30 @@ export const avatarColor = (profile?: Profile) => palette[(profile?.id.charCodeA
 export const mentionUsers = (profiles: Record<string, Profile>, meId?: string): MentionUsers =>
   new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), { name: displayName(p), avatar: p.avatar_url, color: avatarColor(p), self: p.id === meId }]));
 
+// A custom status and Do Not Disturb are checked against the clock as they render, so nothing redrew them when
+// they ran out: the emoji or the moon stayed up until something else changed. This re-renders at the earlier of the
+// two expiry times (and again at the later one).
+export function useExpiry(profile?: Profile) {
+  const [tick, setTick] = useState(0);
+  const status = profile?.status_expires_at;
+  const dnd = profile?.dnd_until;
+  useEffect(() => {
+    const waits = [status, dnd].map((t) => (t ? Date.parse(t) - Date.now() : NaN)).filter((ms) => ms > 0);
+    if (!waits.length) return;
+    // setTimeout overflows past ~24.8 days; a longer wait just checks again then
+    const t = setTimeout(() => setTick((n) => n + 1), Math.min(Math.min(...waits) + 50, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [status, dnd, tick]);
+}
+
+// Shown to others too, like Slack's "z" on the presence dot, so they know a message won't reach this person right away
+export const dndTitle = (p?: Profile) => (p?.dnd_until ? `Notifications paused until ${timeOrDay(p.dnd_until)}` : "Notifications paused");
+
 export function Avatar({ profile, size = 36, online, away }: { profile?: Profile; size?: number; online?: boolean; away?: boolean }) {
   const name = displayName(profile);
   const color = avatarColor(profile);
+  useExpiry(online === undefined ? undefined : profile);
+  const dnd = online !== undefined && inDnd(profile);
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       {profile?.avatar_url ? (
@@ -34,23 +55,40 @@ export function Avatar({ profile, size = 36, online, away }: { profile?: Profile
       )}
       {online !== undefined && (
         <span
-          className={`absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-tm-ring transition-colors ${
+          title={dnd ? dndTitle(profile) : undefined}
+          className={`absolute -right-0.5 -bottom-0.5 flex h-3 w-3 items-center justify-center rounded-full border-2 border-tm-ring transition-colors ${
             online && !away ? "bg-tm-green" : online ? "bg-amber-400" : "bg-zinc-300"
           }`}
-        />
+        >
+          {dnd && (
+            <>
+              <span aria-hidden className="text-[7px] leading-none font-bold text-white">z</span>
+              <span className="sr-only">{dndTitle(profile)}</span>
+            </>
+          )}
+        </span>
       )}
     </div>
   );
 }
 
 // A person's custom status: the emoji (text on hover), or emoji + text when there's room
+// With room for text (the DM header, member lists), Do Not Disturb shows too, as a moon
 export function StatusBadge({ profile, withText }: { profile?: Profile; withText?: boolean }) {
+  useExpiry(profile);
   const s = activeStatus(profile);
-  if (!s) return null;
+  const dnd = withText && inDnd(profile) && (
+    <span title={dndTitle(profile)} className="inline-flex shrink-0 text-zinc-400">
+      <Icon name="moon" size={14} />
+      <span className="sr-only">{dndTitle(profile)}</span>
+    </span>
+  );
+  if (!s) return dnd || null;
   return (
     <span title={s.text} className="inline-flex min-w-0 shrink items-center gap-1">
       {s.emoji ? <span className="shrink-0">{s.emoji}</span> : <Icon name="messages" size={14} className="text-zinc-400" />}
       {withText && s.text && <span className="truncate text-sm font-normal text-zinc-500">{s.text}</span>}
+      {dnd}
     </span>
   );
 }
@@ -106,7 +144,7 @@ export function SidePanel({ title, onClose, children, wide }: { title: React.Rea
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-3 md:px-5">
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-lg font-semibold">{title}</h2>
-        <button onClick={onClose} className="rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
+        <button onClick={onClose} className="tm-hit rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
           ✕
         </button>
       </header>
@@ -118,11 +156,18 @@ export function SidePanel({ title, onClose, children, wide }: { title: React.Rea
 // Tab and Shift+Tab stay inside the dialog; focus moves into it on open and back to what opened it on close
 const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
 // `opener` is read before the dialog renders: by the time effects run, an autoFocus field inside it already has focus
+// React focuses an autoFocus field itself and never writes the autofocus attribute, so `[autofocus]` finds nothing.
+// The field it focused is remembered instead: when the effect runs again (React's development double run, after the
+// cleanup handed focus back to the opener) focus goes back to that field, not to the dialog box.
 export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, opener: Element | null) {
+  const initial = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const box = ref.current;
     const doc = box?.ownerDocument ?? document;
-    if (box && !box.contains(doc.activeElement)) (box.querySelector<HTMLElement>("[autofocus]") ?? box).focus();
+    // Not `instanceof HTMLElement`: a dialog in the call window belongs to that window's document and classes
+    const focused = doc.activeElement as HTMLElement | null;
+    if (box && focused && focused !== box && box.contains(focused)) initial.current ??= focused;
+    else if (box) (initial.current && box.contains(initial.current) ? initial.current : (box.querySelector<HTMLElement>("[autofocus]") ?? box)).focus();
     const trap = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || !box) return;
       const items = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.offsetParent !== null);
@@ -205,7 +250,7 @@ function ModalBox({ title, onClose, children, wide, opener }: { title: React.Rea
       >
         <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <h2 id={titleId} className="min-w-0 text-lg font-semibold break-words">{title}</h2>
-          <button onClick={onClose} className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
+          <button onClick={onClose} className="tm-hit shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
             ✕
           </button>
         </div>
@@ -216,7 +261,10 @@ function ModalBox({ title, onClose, children, wide, opener }: { title: React.Rea
 }
 
 // window.prompt() as a dialog of the app's own: the desktop app (Electron) has no prompt(). Resolves with the text or null.
-export function askText(title: string, message: string, placeholder = ""): Promise<string | null> {
+// `expect` makes it a type-to-confirm dialog for destructive actions: the (red, when `danger`) confirm button stays
+// disabled until the text matches, so a typo no longer closes the dialog with nothing happening and no word why.
+type AskTextOptions = { confirmLabel?: string; danger?: boolean; expect?: string };
+export function askText(title: string, message: string, placeholder = "", options: AskTextOptions = {}): Promise<string | null> {
   return new Promise((resolve) => {
     const host = document.body.appendChild(document.createElement("div"));
     import("react-dom/client").then(({ createRoot }) => {
@@ -226,7 +274,7 @@ export function askText(title: string, message: string, placeholder = ""): Promi
         host.remove();
         resolve(v);
       };
-      root.render(<AskText title={title} message={message} placeholder={placeholder} done={done} />);
+      root.render(<AskText title={title} message={message} placeholder={placeholder} done={done} {...options} />);
     });
   });
 }
@@ -246,14 +294,15 @@ export function askConfirm(message: string, { title = "Are you sure?", confirmLa
       };
       root.render(
         <Modal title={title} onClose={() => done(false)}>
-          <p className="text-sm text-zinc-600">{message}</p>
+          {/* Names in the message (a project, a file) can be one long word that would run out of the dialog */}
+          <p className="text-sm text-zinc-600 [overflow-wrap:anywhere]">{message}</p>
           <div className="mt-5 flex justify-end gap-2">
             {cancel && (
               <button type="button" className={btnGhost} onClick={() => done(false)}>
                 Cancel
               </button>
             )}
-            <button type="button" autoFocus className={danger ? `${btn} bg-red-600 hover:bg-red-700` : btn} onClick={() => done(true)}>
+            <button type="button" autoFocus className={danger ? btnDanger : btn} onClick={() => done(true)}>
               {confirmLabel}
             </button>
           </div>
@@ -268,24 +317,25 @@ export function showAlert(message: string, title = "Something went wrong"): Prom
   return askConfirm(message, { title, confirmLabel: "OK", cancel: false }).then(() => undefined);
 }
 
-function AskText({ title, message, placeholder, done }: { title: string; message: string; placeholder: string; done: (v: string | null) => void }) {
+function AskText({ title, message, placeholder, done, confirmLabel = "OK", danger, expect }: AskTextOptions & { title: string; message: string; placeholder: string; done: (v: string | null) => void }) {
   const [v, setV] = useState("");
+  const ok = expect === undefined ? !!v.trim() : v.trim() === expect;
   return (
     <Modal title={title} onClose={() => done(null)}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          done(v);
+          if (ok) done(expect === undefined ? v : v.trim());
         }}
       >
-        <p className="text-sm text-zinc-600">{message}</p>
+        <p className="text-sm text-zinc-600 [overflow-wrap:anywhere]">{message}</p>
         <input autoFocus className={`${input} mt-3`} value={v} onChange={(e) => setV(e.target.value)} placeholder={placeholder} />
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={() => done(null)}>
             Cancel
           </button>
-          <button className={btn} disabled={!v.trim()}>
-            OK
+          <button className={danger ? btnDanger : btn} disabled={!ok}>
+            {confirmLabel}
           </button>
         </div>
       </form>
@@ -295,6 +345,10 @@ function AskText({ title, message, placeholder, done }: { title: string; message
 
 export const btn =
   "rounded-xl bg-tm-blue px-4 py-2 text-sm font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100";
+// A separate constant, not btn plus bg-red-600: both background classes would be on the element and Tailwind's own
+// order (not the order in className) picks the winner, which left every "danger" confirm button blue
+export const btnDanger =
+  "rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100";
 export const btnGhost = "rounded-xl border border-tm-line bg-tm-card px-4 py-2 text-sm font-medium transition hover:bg-tm-surface active:scale-[0.98]";
 // inputBase has no width, for fields that set their own (w-24, w-auto, …): w-full would otherwise win over them
 export const inputBase =
@@ -421,10 +475,12 @@ export function AppSkeleton() {
 
 const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
-export function EmojiPopover({ onPick, onClose, className = "" }: { onPick: (emoji: string) => void; onClose: () => void; className?: string }) {
+// `toggle`: the button that opens the picker. A press on it is left to its own click, which closes the picker;
+// counted as a click outside, the picker closed on mousedown and the click opened it again.
+export function EmojiPopover({ onPick, onClose, className = "", toggle }: { onPick: (emoji: string) => void; onClose: () => void; className?: string; toggle?: React.RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && !toggle?.current?.contains(e.target as Node) && onClose();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("mousedown", close);
     window.addEventListener("keydown", esc);
@@ -432,7 +488,7 @@ export function EmojiPopover({ onPick, onClose, className = "" }: { onPick: (emo
       window.removeEventListener("mousedown", close);
       window.removeEventListener("keydown", esc);
     };
-  }, [onClose]);
+  }, [onClose, toggle]);
   return (
     // Phones: pinned to the bottom of the screen like a sheet, since a 380px picker beside a message gets cut off
     <div

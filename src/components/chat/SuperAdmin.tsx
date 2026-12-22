@@ -136,7 +136,8 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
       <header className="flex h-14 shrink-0 items-center gap-3 px-3 md:px-5">
         <Mark size={28} className="rounded-[25%] shadow-lg shadow-black/20" />
         <span className="text-[17px] font-semibold tracking-tight text-white">{APP_NAME}</span>
-        <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-amber-950 uppercase shadow-sm">
+        {/* Dark text on the amber badges is slate-950: amber-950 is remapped to near-white in dark mode, the amber fill isn't */}
+        <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-slate-950 uppercase shadow-sm">
           <Icon name="shield" size={12} />
           Super admin
         </span>
@@ -308,7 +309,7 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
               </div>
             </div>
             {upgrades > 0 && (
-              <span className="flex items-center gap-2 rounded-full bg-amber-400/90 px-3 py-1.5 text-xs font-semibold text-amber-950 shadow">
+              <span className="flex items-center gap-2 rounded-full bg-amber-400/90 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow">
                 <Icon name="chevronsUp" size={14} />
                 {upgrades} upgrade {upgrades === 1 ? "request" : "requests"} waiting
               </span>
@@ -475,7 +476,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
   };
 
   const remove = async (c: CompanyRow) => {
-    if ((await askText("Delete company", `This permanently deletes ${c.name} with every channel, message and file in it. Type the handle "${c.handle}" to confirm.`, c.handle)) !== c.handle) return;
+    if ((await askText("Delete company", `This permanently deletes ${c.name} with every channel, message and file in it. Type the handle "${c.handle}" to confirm.`, c.handle, { confirmLabel: "Delete company", danger: true, expect: c.handle })) !== c.handle) return;
     const { error } = await supabase.rpc("platform_delete_company", { p_company: c.id });
     notify(error ? error.message : `${c.name} deleted`);
     if (error) return;
@@ -827,7 +828,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
 
   const deleteUser = async (u: UserRow) => {
     const name = u.full_name || `@${u.username}`;
-    if ((await askText("Delete account", `This permanently deletes ${name}'s account, including their messages and files. Type their email "${u.email}" to confirm.`, u.email)) !== u.email) return;
+    if ((await askText("Delete account", `This permanently deletes ${name}'s account, including their messages and files. Type their email "${u.email}" to confirm.`, u.email, { confirmLabel: "Delete account", danger: true, expect: u.email })) !== u.email) return;
     const { error } = await supabase.rpc("platform_delete_user", { p_user: u.id });
     notify(error ? error.message : `${name} deleted`);
     if (!error) await Promise.all([load(), reload()]);
@@ -856,7 +857,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
                 <span className="truncate font-semibold text-zinc-900">{u.full_name || u.username}</span>
                 <span className="truncate text-sm text-zinc-400">@{u.username}</span>
                 {u.super_admin && (
-                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-amber-300 to-amber-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">
                     <Icon name="shield" size={10} />
                     Super admin
                   </span>

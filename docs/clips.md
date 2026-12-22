@@ -25,11 +25,15 @@ few extra fields on the message's attachment entry.
 3. Record, stop, then **Retake** or attach ("Ready to attach"). Clips can be up to 5 minutes long; on a small-limit plan the hint
    adds "and <size> on the <plan> plan". A clip stopped by the size limit says "Stopped at <size>, the largest file the <plan>
    plan allows. Ready to attach".
+4. **Discard** throws the recording away at once. Esc, a click outside the dialog or its close button ask first ("Discard clip")
+   while recording or while a finished clip hasn't been attached; the recording carries on while the question is open.
 
 ### Playback
 
 - Audio attachments render as `AudioPlayer`: play/pause, a waveform (recorded peaks, or a placeholder for uploaded audio),
-  seeking (slider with `aria-valuemax`), elapsed/total time, and a playback speed button cycling 1x, 1.5x, 2x.
+  seeking (a `slider` with `aria-valuemax`/`aria-valuenow` and an "0:12 of 0:40" `aria-valuetext`; click it, or focus it and use
+  the arrow keys for 5 seconds, Page Up/Down for a tenth of the clip, Home/End for the start/end), elapsed/total time, and a
+  playback speed button cycling 1x, 1.5x, 2x.
 - Video attachments render as an inline `<video controls>` (max height 320 px). `fixDuration` seeks to the end once so
   Chrome's duration-less WebM files become seekable with a known length.
 

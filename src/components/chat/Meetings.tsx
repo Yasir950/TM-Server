@@ -131,7 +131,8 @@ export function ScheduleMeeting({ channelId, onClose }: { channelId?: string; on
 
   return (
     <Modal title="Schedule a meeting" onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
+      {/* Any change to the form clears the last error: it may be fixed now, and Schedule checks again anyway */}
+      <form onSubmit={submit} onChange={() => setError("")} className="space-y-4">
         <input autoFocus required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Meeting title" className={input} />
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_auto_auto]">
           <input type="date" required value={date} min={dateValue(new Date())} onChange={(e) => setDate(e.target.value)} className={`${input} col-span-2 sm:col-span-1`} />
@@ -159,7 +160,7 @@ export function ScheduleMeeting({ channelId, onClose }: { channelId?: string; on
           <div className="flex items-center text-sm font-medium">
             <span className="flex-1">Invite</span>
             {everyone.length > 0 && chosen.length < everyone.length && (
-              <button type="button" onClick={() => setInvitees(everyone)} className="text-xs font-medium text-tm-blue hover:underline">
+              <button type="button" onClick={() => (setInvitees(everyone), setError(""))} className="text-xs font-medium text-tm-blue hover:underline">
                 Invite everyone here
               </button>
             )}
@@ -170,7 +171,7 @@ export function ScheduleMeeting({ channelId, onClose }: { channelId?: string; on
                 <span key={id} className="flex items-center gap-1.5 rounded-full border border-tm-line bg-tm-surface py-0.5 pr-1 pl-0.5 text-sm">
                   <Avatar profile={profiles[id]} size={20} />
                   {displayName(profiles[id])}
-                  <button type="button" onClick={() => setInvitees(invitees.filter((x) => x !== id))} className="rounded-full p-0.5 text-zinc-400 hover:text-zinc-700" aria-label={`Remove ${displayName(profiles[id])}`}>
+                  <button type="button" onClick={() => (setInvitees(invitees.filter((x) => x !== id)), setError(""))} className="rounded-full p-0.5 text-zinc-400 hover:text-zinc-700" aria-label={`Remove ${displayName(profiles[id])}`}>
                     <Icon name="x" size={12} />
                   </button>
                 </span>
@@ -187,6 +188,7 @@ export function ScheduleMeeting({ channelId, onClose }: { channelId?: string; on
                   onClick={() => {
                     setInvitees([...invitees, p.id]);
                     setQ("");
+                    setError("");
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-sm transition hover:bg-tm-surface"
                 >
@@ -222,7 +224,9 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
   const mine = m.meeting_invitees.find((i) => i.user_id === me.id);
   const organizer = m.created_by === me.id;
   const where = m.channels?.kind === "dm" ? "Direct call" : `#${m.channels?.name ?? "channel"}`;
-  const going = m.meeting_invitees.filter((i) => i.response !== "declined");
+  // Only people who said they're going (the organizer always has); no reply yet isn't "going"
+  const going = m.meeting_invitees.filter((i) => i.response === "accepted");
+  const replied = (i: Meeting["meeting_invitees"][number]) => (i.response === "accepted" ? "going" : i.response === "declined" ? "declined" : "no reply yet");
 
   const respond = async (response: "accepted" | "declined") => {
     const { error } = await supabase.rpc("respond_meeting", { p_id: m.id, p_response: response });
@@ -240,7 +244,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
   return (
     <div className={`tm-fade-up flex gap-4 rounded-2xl border bg-tm-card p-4 ${live ? "border-tm-green/50" : "border-tm-line"} ${over || m.cancelled_at ? "opacity-60" : ""}`}>
       <div className="flex h-16 w-14 shrink-0 flex-col overflow-hidden rounded-xl border border-tm-line bg-tm-card text-center">
-        <span className="flex h-5 w-full items-center justify-center bg-tm-blue text-[10px] font-bold tracking-wide text-white uppercase">
+        <span className="flex h-5 w-full items-center justify-center bg-tm-blue text-[10px] font-bold tracking-wide text-tm-on-blue uppercase">
           {start.toLocaleDateString([], { month: "short" })}
         </span>
         <span className="flex flex-1 items-center justify-center text-xl leading-none font-bold text-zinc-800">{start.getDate()}</span>
@@ -256,7 +260,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
         </div>
         <div className="mt-0.5 text-xs text-zinc-400">Organized by {organizer ? "you" : displayName(profiles[m.created_by])}</div>
         {m.description && <p className="mt-1.5 line-clamp-3 text-sm whitespace-pre-wrap text-zinc-700">{m.description}</p>}
-        <div className="mt-2 flex items-center gap-1" title={going.map((i) => displayName(profiles[i.user_id])).join(", ")}>
+        <div className="mt-2 flex items-center gap-1" title={m.meeting_invitees.map((i) => `${displayName(profiles[i.user_id])} (${replied(i)})`).join(", ")}>
           {m.meeting_invitees.slice(0, 8).map((i) => (
             <span key={i.user_id} className={`relative ${i.response === "declined" ? "opacity-35 grayscale" : ""}`}>
               <Avatar profile={profiles[i.user_id]} size={22} />
@@ -281,6 +285,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
             {(["accepted", "declined"] as const).map((r) => (
               <button
                 key={r}
+                aria-pressed={mine.response === r}
                 onClick={() => respond(r)}
                 className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                   mine.response === r ? (r === "accepted" ? "border-tm-green bg-tm-green text-white" : "border-zinc-700 bg-zinc-700 text-white") : "border-tm-line text-zinc-600 hover:bg-tm-surface"

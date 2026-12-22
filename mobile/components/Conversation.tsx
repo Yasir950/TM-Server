@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet
 import { Text } from "@/components/Text";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { router } from "expo-router";
-import { supabase, displayName, meetingEnd, meetingLive, type Reaction } from "@/lib/supabase";
+import { displayName, meetingEnd, meetingLive, type Reaction } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { useMessages } from "@/lib/useMessages";
 import { useNow } from "@/lib/useNow";
@@ -13,13 +13,13 @@ import Composer from "./Composer";
 import { C } from "./ui";
 import { Icon } from "./Icon";
 import { isExpoGo } from "@/lib/runtime";
+import { joinTyping, sendTyping } from "@/lib/typing";
 
 // A channel's messages (parentId null) or one thread, with a composer. focusId scrolls to that message.
 export default function Conversation({ channelId, parentId, focusId }: { channelId: string; parentId: string | null; focusId?: string }) {
   const { uid, me, profiles, memberships, setOpen, markRead, markThreadRead } = useChat();
   const { messages, reactions, upsert, loading, loadOlder, toggleReaction } = useMessages(channelId, parentId);
   const [typing, setTyping] = useState<Record<string, number>>({});
-  const typingChan = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const lastTyped = useRef(0);
   const list = useRef<FlatList>(null);
   const headerHeight = useHeaderHeight();
@@ -34,23 +34,27 @@ export default function Conversation({ channelId, parentId, focusId }: { channel
     return () => setOpen(null);
   }, [channelId, parentId, setOpen, markRead, markThreadRead, messages.length]);
 
-  // Typing indicators: the same broadcast room the web app uses
+  // Typing indicators: the same broadcast room the web app uses, scoped to this thread or to the channel itself
+  // (a thread's keystrokes used to show as typing in the channel, and the channel's in every thread)
   useEffect(() => {
-    const ch = supabase.channel(`typing:${channelId}`, { config: { private: true } });
-    ch.on("broadcast", { event: "typing" }, ({ payload }) => typeof payload?.user === "string" && payload.user !== uid && setTyping((t) => ({ ...t, [payload.user]: Date.now() }))).subscribe();
-    typingChan.current = ch;
+    const leave = joinTyping(channelId, (p) => {
+      if (typeof p.user !== "string" || p.user === uid) return;
+      if ((typeof p.thread === "string" ? p.thread : null) !== parentId) return;
+      const user = p.user;
+      setTyping((t) => ({ ...t, [user]: Date.now() }));
+    });
     const t = setInterval(() => setTyping((all) => Object.fromEntries(Object.entries(all).filter(([, at]) => Date.now() - at < 4000))), 1000);
     return () => {
       clearInterval(t);
-      supabase.removeChannel(ch);
+      leave();
     };
-  }, [channelId, uid]);
+  }, [channelId, parentId, uid]);
 
   const onTyping = useCallback(() => {
     if (Date.now() - lastTyped.current < 2000) return;
     lastTyped.current = Date.now();
-    typingChan.current?.send({ type: "broadcast", event: "typing", payload: { user: me.id } });
-  }, [me.id]);
+    sendTyping(channelId, me.id, parentId);
+  }, [channelId, parentId, me.id]);
 
   // A message from someone ends their typing state
   const newest = messages[0];

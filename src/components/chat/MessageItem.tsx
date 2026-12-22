@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase, displayName, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
-import { renderBody, timeOf, fileSize, toMrkdwn, callLength } from "@/lib/format";
+import { renderBody, timeOf, timeOrDay, fullDate, fileSize, toMrkdwn, callLength } from "@/lib/format";
 import BlockKit, { normalizeBlocks } from "./BlockKit";
 import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
@@ -19,6 +19,20 @@ export const QUICK_EMOJI = ["👍", "✅", "😂", "❤️"];
 
 // Bots the app itself posts as (see the meetings and reminders migrations); they wear the app mark
 const BUILT_IN_BOTS = new Set(["Meetings", "Reminders"]);
+
+// Up in an empty message box: the newest message of your own in that pane (the channel, or the open thread) opens
+// for editing. Call logs can't be edited, so they're skipped. False when there is nothing to edit.
+const EDIT_EVENT = "tm:edit-message";
+const isCallLog = (m: Message) => !m.bot_name && normalizeBlocks(m.blocks).some((b) => b.type === "call");
+export function editLastMessage(messages: Message[], meId: string, inThread: boolean) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.user_id !== meId || m.bot_name || m.deleted_at || isCallLog(m)) continue;
+    window.dispatchEvent(new CustomEvent(EDIT_EVENT, { detail: { id: m.id, inThread } }));
+    return true;
+  }
+  return false;
+}
 
 type Props = {
   msg: Message;
@@ -39,6 +53,11 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  // The "Add reaction" button: pressing it again closes the picker (see EmojiPopover)
+  const pickerBtn = useRef<HTMLButtonElement>(null);
+  // Editing was opened with Up from the message box, so closing it goes back there
+  const editFromKeys = useRef(false);
   // The whole hover toolbar: a tap inside it (a quick reaction, Reply) must not close a menu a long-press opened
   const toolbarRef = useRef<HTMLDivElement>(null);
   const longPress = useRef<number | null>(null);
@@ -111,22 +130,30 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   }, [msg.body, profiles, channels, me.id]);
 
   const byEmoji = useMemo(() => {
-    const m = new Map<string, string[]>();
+    const m = new Map<string, { users: string[]; first: string }>();
     // Each person counts once per emoji, whatever the reaction list holds
-    for (const r of reactions) if (!m.get(r.emoji)?.includes(r.user_id)) m.set(r.emoji, [...(m.get(r.emoji) ?? []), r.user_id]);
-    return [...m.entries()];
+    for (const r of reactions) {
+      const g = m.get(r.emoji) ?? { users: [], first: r.created_at ?? "" };
+      if (!g.users.includes(r.user_id)) g.users.push(r.user_id);
+      if (r.created_at && (!g.first || r.created_at < g.first)) g.first = r.created_at;
+      m.set(r.emoji, g);
+    }
+    // In the order the emojis were first used. The list's own order moved a pill to the end whenever someone
+    // toggled their reaction on it, so the pills jumped around under the pointer.
+    return [...m.entries()].sort(([, a], [, b]) => (a.first || "~").localeCompare(b.first || "~")).map(([emoji, g]) => [emoji, g.users] as const);
   }, [reactions]);
 
   const firstLink = useMemo(() => msg.body.match(/https?:\/\/[^\s<>]+/)?.[0], [msg.body]);
 
-  async function remove() {
+  async function remove(prompt = "Delete this message? This can't be undone.") {
     setMenu(false);
-    if (!(await askConfirm("Delete this message? This can't be undone.", { title: "Delete message", confirmLabel: "Delete", danger: true }))) return;
+    if (!(await askConfirm(prompt, { title: "Delete message", confirmLabel: "Delete", danger: true }))) return false;
     // The files go too, removed while the row still lists them (the messages_delete_files trigger is the fallback)
     const paths = (Array.isArray(msg.attachments) ? msg.attachments : []).map((f) => f.path).filter(Boolean);
     if (paths.length) await supabase.storage.from("attachments").remove(paths);
     const { error } = await supabase.from("messages").update({ deleted_at: new Date().toISOString(), body: "", attachments: [] }).eq("id", msg.id);
     if (error) showAlert(`Couldn't delete this message: ${error.message}`);
+    return !error;
   }
 
   // The query builder is lazy: it only sends the request once awaited
@@ -138,11 +165,43 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   function copyLink() {
     const target = msg.parent_id && !msg.also_in_channel ? msg.parent_id : msg.id;
-    navigator.clipboard.writeText(appHref(`/?c=${msg.channel_id}&m=${target}`));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
     setMenu(false);
+    // "Link copied" only once it was (the clipboard can be refused, e.g. on a page that isn't focused)
+    navigator.clipboard.writeText(appHref(`/?c=${msg.channel_id}&m=${target}`)).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      },
+      () => showAlert("Couldn't copy the link. Your browser blocked access to the clipboard."),
+    );
   }
+
+  // Up from the message box (editLastMessage): open this message for editing and bring it into view
+  useEffect(() => {
+    if (!mine || msg.deleted_at) return;
+    const onEdit = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; inThread: boolean }>).detail;
+      if (d.id !== msg.id || d.inThread !== !!inThread) return;
+      editFromKeys.current = true;
+      setMenu(false);
+      setPicker(false);
+      setEditing(true);
+      requestAnimationFrame(() => rowRef.current?.scrollIntoView({ block: "nearest" }));
+    };
+    window.addEventListener(EDIT_EVENT, onEdit);
+    return () => window.removeEventListener(EDIT_EVENT, onEdit);
+  }, [mine, msg.id, msg.deleted_at, inThread]);
+
+  const closeEdit = () => {
+    // Back to the message box of this pane (the edit box is inside the row, so it isn't picked)
+    if (editFromKeys.current) {
+      const row = rowRef.current;
+      const box = Array.from(row?.closest("main, aside")?.querySelectorAll<HTMLElement>('.tm-editor [contenteditable="true"]') ?? []).find((x) => !row?.contains(x));
+      box?.focus();
+    }
+    editFromKeys.current = false;
+    setEditing(false);
+  };
 
   const openThread = () => setThread({ id: msg.parent_id ?? msg.id, channelId: msg.channel_id });
 
@@ -179,6 +238,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
         id={`msg-${msg.id}`}
         data-msg={msg.id}
         role="article"
+        aria-label={`Deleted message, ${fullDate(msg.created_at)}`}
         tabIndex={tabStop ? 0 : -1}
         className="flex gap-3 px-4 py-1 text-sm outline-none md:px-6 text-zinc-400 italic focus-visible:bg-tm-surface/80 focus-visible:shadow-[inset_0_0_0_2px_var(--tm-blue)]"
       >
@@ -190,10 +250,11 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   return (
     <div
+      ref={rowRef}
       id={`msg-${msg.id}`}
       data-msg={msg.id}
       role="article"
-      aria-label={`${msg.bot_name ?? displayName(author)}, ${timeOf(msg.created_at)}`}
+      aria-label={`${msg.bot_name ?? displayName(author)}, ${fullDate(msg.created_at)}${msg.edited_at ? ", edited" : ""}`}
       tabIndex={tabStop ? 0 : -1}
       className={`group relative flex gap-3 px-4 outline-none transition-colors md:px-6 duration-300 hover:bg-tm-surface/80 focus-visible:bg-tm-surface/80 focus-visible:shadow-[inset_0_0_0_2px_var(--tm-blue)] ${grouped ? "py-0.5" : "pt-2.5 pb-1"} ${
         mentionsMe(msg, me.id) && !mine ? "bg-tm-me/60 shadow-[inset_3px_0_0_var(--tm-mention-me-fg)]" : ""
@@ -213,7 +274,10 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     >
       <div className="w-9 shrink-0">
         {grouped ? (
-          <span className="invisible block pt-1 text-right text-[10px] text-zinc-400 group-hover:visible">{timeOf(msg.created_at)}</span>
+          // nowrap, reaching a little into the gap: "10:45 AM" is wider than the avatar column and broke onto two lines
+          <time dateTime={msg.created_at} title={fullDate(msg.created_at)} className="invisible -ml-2 block pt-1 text-right text-[10px] whitespace-nowrap text-zinc-400 group-hover:visible group-focus-visible:visible">
+            {timeOf(msg.created_at)}
+          </time>
         ) : msg.bot_name && BUILT_IN_BOTS.has(msg.bot_name) ? (
           <Mark size={36} className="rounded-[30%] shadow-sm" />
         ) : msg.bot_name ? (
@@ -245,16 +309,23 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
             {msg.bot_name && <span className="rounded bg-tm-blue-light px-1 text-[10px] font-bold text-tm-blue">APP</span>}
             {!msg.bot_name && <InCallIcon userId={msg.user_id} />}
             <StatusBadge profile={msg.bot_name ? undefined : author} />
-            <span className="text-xs text-zinc-400">{timeOf(msg.created_at)}</span>
+            <time dateTime={msg.created_at} title={fullDate(msg.created_at)} className="text-xs whitespace-nowrap text-zinc-400">
+              {timeOf(msg.created_at)}
+            </time>
           </div>
         )}
         {editing ? (
-          <EditBox msg={msg} onClose={() => setEditing(false)} />
+          <EditBox msg={msg} hasFiles={attachments.length > 0} onClose={closeEdit} onDelete={() => remove("This message is empty now. Delete it instead? This can't be undone.")} />
         ) : (
-          <div className="tm-rich text-[15px] leading-relaxed break-words text-zinc-800">
+          // dir="auto": a message in Arabic or Hebrew reads right to left, with its punctuation at the end where it belongs
+          <div dir="auto" className="tm-rich text-[15px] leading-relaxed break-words text-zinc-800">
             {/* With blocks, text is only the notification/search fallback (as in Slack) */}
             {!blocks.length && <span dangerouslySetInnerHTML={{ __html: html }} />}
-            {msg.edited_at && <span className="ml-1 text-xs text-zinc-400">(edited)</span>}
+            {msg.edited_at && (
+              <span className="ml-1 text-xs text-zinc-400" title={`Edited ${fullDate(msg.edited_at)}`}>
+                (edited)
+              </span>
+            )}
           </div>
         )}
         {callLog ? (
@@ -277,6 +348,8 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                 key={emoji}
                 onClick={() => onReact(emoji)}
                 title={users.map((u) => displayName(profiles[u])).join(", ")}
+                aria-pressed={users.includes(me.id)}
+                aria-label={`${emoji} ${users.length}: ${users.map((u) => (u === me.id ? "you" : displayName(profiles[u]))).join(", ")}`}
                 className={`tm-pop flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition active:scale-95 ${
                   users.includes(me.id) ? "border-tm-blue/40 bg-tm-blue-light text-tm-blue-dark" : "border-tm-line bg-tm-card hover:border-zinc-300"
                 }`}
@@ -296,7 +369,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
               {e}
             </ToolBtn>
           ))}
-          <ToolBtn onClick={() => { setPicker(!picker); setMenu(false); }} title="Add reaction">
+          <ToolBtn ref={pickerBtn} onClick={() => { setPicker(!picker); setMenu(false); }} title="Add reaction">
             <Icon name="smile" size={16} />
           </ToolBtn>
           {!inThread && !msg.parent_id && (
@@ -326,7 +399,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
               </div>,
             )}
           </div>
-          {picker && float(<EmojiPopover className="top-0 left-0" onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); setMenu(false); }} />)}
+          {picker && float(<EmojiPopover className="top-0 left-0" toggle={pickerBtn} onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); setMenu(false); }} />)}
         </div>
       )}
       {/* Touch screens have no hover: a visible way to the same actions (holding the message works too) */}
@@ -336,7 +409,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           onClick={() => { setPicker(false); setMenu(!menu); }}
           aria-label="Message actions"
           title="Message actions"
-          className="absolute top-1 right-2 hidden h-7 w-7 items-center justify-center rounded-lg text-zinc-400 active:bg-tm-surface pointer-coarse:flex md:right-4"
+          className="tm-hit absolute top-1 right-2 hidden h-7 w-7 items-center justify-center rounded-lg text-zinc-400 active:bg-tm-surface pointer-coarse:flex md:right-4"
         >
           <Icon name="more" size={16} />
         </button>
@@ -346,10 +419,13 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   );
 }
 
-function EditBox({ msg, onClose }: { msg: Message; onClose: () => void }) {
+function EditBox({ msg, hasFiles, onClose, onDelete }: { msg: Message; hasFiles: boolean; onClose: () => void; onDelete: () => Promise<boolean> }) {
+  const [empty, setEmpty] = useState(!msg.body.trim());
   const editor = useRichEditor({
     initial: msg.body,
+    label: "Edit message",
     autoFocus: true,
+    onChange: (md) => setEmpty(!md),
     onKeyDown: (e) => {
       if (e.key === "Escape") {
         onClose();
@@ -364,23 +440,33 @@ function EditBox({ msg, onClose }: { msg: Message; onClose: () => void }) {
     },
   });
 
+  // Saving it emptied used to do nothing at all. A message with files keeps them and loses its text; one with
+  // nothing left offers to delete it (cancelling goes back to editing).
   async function save() {
     if (!editor) return;
     const body = toMrkdwn(editor.getJSON());
+    if (!body && !hasFiles) {
+      if (await onDelete()) onClose();
+      else if (!editor.isDestroyed) editor.commands.focus();
+      return;
+    }
     onClose();
-    if (body && body !== msg.body) await supabase.from("messages").update({ body, edited_at: new Date().toISOString() }).eq("id", msg.id);
+    if (body === msg.body) return;
+    const { error } = await supabase.from("messages").update({ body, edited_at: new Date().toISOString() }).eq("id", msg.id);
+    if (error) showAlert(`Couldn't save your edit: ${error.message}`);
   }
 
   return (
     <div className="mt-1 rounded-xl border border-tm-blue/40 bg-tm-card ring-4 ring-tm-blue/10">
       {editor && <FormatBar editor={editor} />}
       <EditorContent editor={editor} className="tm-rich tm-editor" />
-      <div className="flex justify-end gap-2 px-2 pb-2 text-sm">
+      <div className="flex items-center justify-end gap-2 px-2 pb-2 text-sm">
+        {empty && !hasFiles && <span className="mr-auto px-1 text-xs text-zinc-500">Saving an empty message deletes it.</span>}
         <button className="rounded-lg px-3 py-1 transition hover:bg-tm-surface" onClick={onClose}>
           Cancel
         </button>
-        <button className="rounded-lg bg-tm-green px-3 py-1 font-semibold text-white" onClick={save}>
-          Save
+        <button className={`rounded-lg px-3 py-1 font-semibold text-white ${empty && !hasFiles ? "bg-red-600" : "bg-tm-green"}`} onClick={save}>
+          {empty && !hasFiles ? "Delete" : "Save"}
         </button>
       </div>
     </div>
@@ -422,9 +508,9 @@ function CallCard({ duration, people }: { duration: number; people?: string[] })
   );
 }
 
-const ToolBtn = (p:{ onClick: () => void; title: string; children: React.ReactNode }) => (
-  <button onClick={p.onClick} title={p.title} className="flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 text-sm transition hover:bg-tm-surface">
-    {p.children}
+const ToolBtn = ({ ref, onClick, title, children }: { ref?: React.Ref<HTMLButtonElement>; onClick: () => void; title: string; children: React.ReactNode }) => (
+  <button ref={ref} onClick={onClick} title={title} aria-label={title} className="flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 text-sm transition hover:bg-tm-surface">
+    {children}
   </button>
 );
 
@@ -449,7 +535,12 @@ function ReplyLink({ msg, onOpen }: { msg: Message; onOpen: () => void }) {
           {msg.reply_count} {msg.reply_count === 1 ? "reply" : "replies"}
         </span>
         {!!fresh && <span className="tm-pop rounded-full bg-tm-green px-1.5 py-px text-[11px] font-bold text-white">{fresh} new</span>}
-        {msg.last_reply_at && <span className="truncate text-xs text-zinc-400">· Last reply {timeOf(msg.last_reply_at)}</span>}
+        {/* With the day when it wasn't today: a bare "3:04 PM" from last week read as this afternoon */}
+        {msg.last_reply_at && (
+          <span className="truncate text-xs text-zinc-400" title={fullDate(msg.last_reply_at)}>
+            · Last reply {timeOrDay(msg.last_reply_at)}
+          </span>
+        )}
       </button>
     </div>
   );
@@ -504,14 +595,17 @@ function AttachmentView({ a }: { a: Attachment }) {
   if (a.type.startsWith("image/"))
     return (
       <>
-        <button onClick={() => url && setOpen(true)} className="max-w-full overflow-hidden rounded-xl">
+        <button onClick={() => url && setOpen(true)} aria-label={`Open image ${a.name}`} title={a.name} className="max-w-full overflow-hidden rounded-xl">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {url ? <img src={url} alt={a.name} onError={resign} className="max-h-72 max-w-[min(24rem,100%)] rounded-xl border border-tm-line object-contain transition hover:brightness-95" /> : <div className="h-40 w-60 animate-pulse rounded-xl bg-tm-surface" />}
         </button>
         {open && url && <ImageViewer url={url} path={a.path} name={a.name} onError={resign} onClose={() => setOpen(false)} />}
       </>
     );
-  // A plain click signs a fresh link, so a card left open past the hour still downloads
+  // A plain click signs a fresh link, so a card left open past the hour still downloads. The badge is the extension, or a
+  // clip when there is none ("README" showed as "READ").
+  const dot = a.name.lastIndexOf(".");
+  const ext = dot > 0 && dot < a.name.length - 1 ? a.name.slice(dot + 1, dot + 5) : "";
   return (
     <a
       href={url ?? undefined}
@@ -523,14 +617,16 @@ function AttachmentView({ a }: { a: Attachment }) {
         e.preventDefault();
         downloadAttachment(a.path, a.name);
       }}
-      className="flex w-72 items-center gap-3 rounded-xl border border-tm-line bg-tm-card p-2.5 transition hover:bg-tm-surface">
-      <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-tm-blue to-tm-blue-dark text-[10px] font-bold text-white uppercase">
-        {a.name.split(".").pop()?.slice(0, 4)}
+      title={`Download ${a.name}`}
+      className="flex w-72 max-w-full items-center gap-3 rounded-xl border border-tm-line bg-tm-card p-2.5 transition hover:bg-tm-surface">
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-tm-blue to-tm-blue-dark text-[10px] font-bold text-white uppercase">
+        {ext || <Icon name="paperclip" size={16} />}
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold">{a.name}</span>
         <span className="text-xs text-zinc-400">{fileSize(a.size)}</span>
       </span>
+      <Icon name="download" size={16} className="shrink-0 text-zinc-400" />
     </a>
   );
 }
@@ -558,14 +654,14 @@ function ImageViewer({ url, path, name, onError, onClose }: { url: string; path:
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
   return (
-    <div className="tm-fade fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={name} className="tm-fade fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm" onClick={onClose}>
       <div className="flex items-center justify-between px-5 py-3 text-sm text-white/80" onClick={(e) => e.stopPropagation()}>
         <span className="truncate">{name}</span>
         <div className="flex gap-2">
           <button onClick={() => downloadAttachment(path, name)} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
             Download
           </button>
-          <button onClick={onClose} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
+          <button onClick={onClose} aria-label="Close" autoFocus className="rounded-lg px-3 py-1 transition hover:bg-white/10">
             ✕
           </button>
         </div>

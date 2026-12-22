@@ -6,13 +6,16 @@ A canvas is a shared markdown document attached to a channel: one per channel, a
 - **Open:** on the web, use the **Canvas** button in the channel header (hidden in DMs), which opens a panel between the header and the composer: beside the messages in a wide pane (`@3xl` container, 26rem), or as an overlay over the messages in a narrow one. It no longer covers the channel header or composer. On mobile, use **Canvas** on the channel details screen (`/details/[id]`, hidden in DMs), which opens `/canvas/[id]`.
 - **Read mode** renders the document line by line:
   - `#`, `##`, `###` headings
-  - `- [ ] item` / `- [x] item` checklist items with a checkbox. Ticking an item rewrites that line and saves; the box shows the new state at once while the save is pending.
+  - `- [ ] item` / `- [x] item` (or `* [ ]`) checklist items with a checkbox. Ticking an item changes only the box in that line (a `*` item stays `*`, on web and mobile) and saves; the box shows the new state at once while the save is pending.
+  - fenced code blocks: everything from a ` ``` ` line (a language tag after it is ignored) to the closing ` ``` `, or the end, is one code block, and nothing inside it is read as a checklist, heading or list. ` ```code``` ` on a single line is inline formatting as in messages.
   - `- ` / `* ` / `• ` bullets and `1. ` / `1) ` numbered items, indented by their leading spaces (web only)
   - all other lines use the normal message formatting (bold, links, @mentions, #channels; see [Messaging](messaging.md#formatting-syntax))
-- The header shows checklist progress, for example "3/5 done".
+- Long URLs and unbroken words wrap inside the panel instead of overflowing it.
+- The header shows checklist progress, for example "3/5 done" (items inside code blocks don't count).
+- **Keyboard:** opening the panel moves focus into it, and closing it returns focus to where it was (usually the Canvas button). **Esc** while editing works like **Done**; **Esc** while reading closes the panel.
 - **Edit / Done** toggles a plain monospace text editor. While you edit, the text is saved automatically 800 ms after the last keystroke, and **Done** saves immediately (nothing is written if the text didn't change). Closing the panel with unsaved changes still saves them.
 - If someone else saved first, the editor keeps your text and says "Someone else changed this canvas while you were editing… click Done to save it over their version"; autosave pauses until then.
-- The footer shows "Last edited by <name> · <time>", a hint about the syntax, or the save error.
+- While editing, the footer shows where the text stands: "Unsaved changes" (typed, autosave pending), "Saving…" or "All changes saved". Otherwise it shows "Last edited by <name> · <time>" (with the day once it isn't today, e.g. "Yesterday at 3:04 PM", and the full date on hover), a hint about the syntax, or the save error.
 - Changes from other people appear live.
 
 ## How it works

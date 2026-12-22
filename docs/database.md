@@ -48,7 +48,7 @@ Migration prefixes refer to the table above.
 | Plans | `plans` | Limits and feature flags per plan | 20261104010000 | [Plans and billing](plans-and-billing.md) |
 | | `contact_requests` | Contact form and upgrade requests | 20261104010000 | [Public website](public-website.md) |
 | Messaging | `channels` | Public/private channels and DMs (`kind`) | 20261102000000 | [Channels and DMs](channels-and-dms.md) |
-| | `channel_members` | Membership, read cursor, notification level | 20261102000000 | |
+| | `channel_members` | Membership, read cursor, notification level, closed-DM time (`hidden_at`, 20261224010000) | 20261102000000 | |
 | | `messages` | Messages, thread replies (`parent_id`), files, `blocks`, `bot_name` | 20261102000000 | [Messaging](messaging.md) |
 | | `reactions` | Emoji reactions | 20261102000000 | |
 | | `saved_items` | Saved messages | 20261102010000 | |
@@ -119,7 +119,7 @@ Typical patterns: channel-scoped tables use `can_read` / `is_member`; company-sc
 | `company_plan`, `company_usage`, `storage_used`, `can_upload`, `request_upgrade`, `set_company_plan` | Plans and usage |
 | `admin_stats` | Admin dashboard figures |
 | `platform_stats`, `platform_companies`, `platform_users`, `platform_company_channels`, `platform_delete_company`, `platform_delete_user`, `set_super_admin` | Super admin |
-| `create_project`, `remove_project_member`, `can_access_project`, `can_manage_project` | Projects |
+| `create_project`, `remove_project_member`, `can_access_project`, `can_manage_project`, `project_key_taken` and `project_archived` (20261224050000) | Projects |
 | `save_push_subscription`, `delete_push_subscription`, `save_device_token`, `delete_device_token` | Device registration |
 | `push_to`, `push_message`, `push_ring`, `push_cancel_ring`, `push_ring_handled`, `email_to` | Outbound push/email via pg_net (not client-callable where revoked) |
 | `my_tracking`, `record_screenshot`, `tracking_overview`, `tracking_daily`, `tracking_expired`, `tracking_forget` | Activity tracker |
@@ -131,14 +131,14 @@ Typical patterns: channel-scoped tables use `can_read` / `is_member`; company-sc
 | `auth.users` | `on_auth_user_created` (`handle_new_user`) | 20261102000000 |
 | `profiles` | `profiles_first_owner`, `profiles_guard_role`, `profiles_audit` | 20261102020000, 20261102040000 |
 | `messages` | `messages_reply_count`, `messages_dlp` (`apply_dlp`), `messages_workflows`, `messages_events`, `messages_audit`, `messages_push` (`push_message`) | 20261102000000, 20261102040000, 20261103000000 |
-| `channels`, `channel_members` | `*_audit`, `*_events`, `channel_members_workflows` | 20261102040000 |
+| `channels`, `channel_members` | `*_audit`, `*_events`, `channel_members_workflows`, `channels_normalize_name` (`normalize_channel_name`) | 20261102040000, 20261224010000 |
 | `companies` | `companies_plan_guard`, `companies_audit` | 20261104010000 |
 | `company_members` | `company_members_guard`, `company_members_plan` (`enforce_member_limit`), `company_members_single_company` (`enforce_single_company`) | 20261102050000, 20261104010000, 20261112010000 |
 | `company_invites` | `company_invites_plan` (`enforce_guest_invites`) | 20261104010000 |
 | `channel_webhooks`, `workflows` | `*_plan` (`enforce_integration_limit`), `*_audit` | 20261104010000, 20261102040000 |
 | `dlp_rules` | `dlp_rules_validate`, `dlp_audit` | 20261102040000 |
 | `event_subscriptions`, `workspace_settings` | `events_audit`, `settings_audit` | 20261102040000 |
-| `projects`, `tasks`, `task_comments` | `projects_guard`, `tasks_before`, `tasks_after`, `task_comments_before_update`, `task_comments_after` | 20261104020000 (`tasks_after` redefined in 20261104030000) |
+| `projects`, `tasks`, `task_comments` | `projects_guard`, `tasks_before`, `tasks_after`, `task_comments_before_update`, `task_comments_after`, `tasks_archived_guard` / `task_comments_archived_guard` (`archived_project_guard`) | 20261104020000 (`tasks_after` redefined in 20261104030000; archived guards added in 20261224050000) |
 | `notifications` | `notifications_guard` | 20261104030000 |
 | `contact_requests`, `reviews` | `contact_requests_throttle`, `reviews_throttle` | 20261104010000, 20261214000000 |
 

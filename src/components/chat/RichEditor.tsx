@@ -67,6 +67,8 @@ const SlackKeys = Extension.create({
 type Options = {
   initial: string;
   placeholder?: string;
+  // What a screen reader calls the box (the placeholder when not given)
+  label?: string;
   autoFocus?: boolean;
   onChange?: (md: string, editor: Editor) => void;
   onCaret?: (editor: Editor) => void;
@@ -81,7 +83,7 @@ export function useRichEditor(opts: Options) {
     cb.current = opts;
   });
   const [content] = useState(() => toEditorHtml(opts.initial));
-  return useEditor(
+  const editor = useEditor(
     {
       immediatelyRender: false,
       autofocus: opts.autoFocus ? "end" : false,
@@ -104,6 +106,14 @@ export function useRichEditor(opts: Options) {
         Placeholder.configure({ placeholder: opts.placeholder ?? "" }),
       ],
       editorProps: {
+        // Tiptap makes the box a textbox but gives it no name, so screen readers announced a bare "edit text".
+        // dir="auto": Arabic, Hebrew or Persian runs right to left, and its punctuation lands at the right end.
+        // Read each time the editor updates, so a new placeholder (another channel's name) relabels it too.
+        attributes: () => ({
+          "aria-multiline": "true",
+          "aria-label": cb.current.label ?? cb.current.placeholder ?? "Message",
+          dir: "auto",
+        }),
         handleKeyDown: (_view, e) => cb.current.onKeyDown?.(e) ?? false,
         handlePaste: (_view, e) => {
           const files = Array.from(e.clipboardData?.files ?? []);
@@ -122,6 +132,16 @@ export function useRichEditor(opts: Options) {
     },
     [],
   );
+  // The editor is created once, so its placeholder kept the channel's name from when the conversation was opened.
+  // The placeholder plugin reads its options each time it draws, and an empty transaction makes it draw again.
+  const placeholder = opts.placeholder ?? "";
+  useEffect(() => {
+    const ext = editor?.extensionManager.extensions.find((e) => e.name === Placeholder.name);
+    if (!editor || editor.isDestroyed || !ext || ext.options.placeholder === placeholder) return;
+    ext.options.placeholder = placeholder;
+    editor.view.dispatch(editor.state.tr);
+  }, [editor, placeholder]);
+  return editor;
 }
 
 // Toolbar ---------------------------------------------------------------------------------------
@@ -179,7 +199,7 @@ export function FormatBar({ editor }: { editor: Editor }) {
               aria-pressed={!!active?.[name]}
               onMouseDown={(e) => e.preventDefault()}
               onClick={onClick}
-              className={`flex h-7 w-7 items-center justify-center rounded-md transition ${active?.[name] ? "bg-tm-blue-light text-tm-blue-dark" : "hover:bg-tm-surface hover:text-zinc-700"}`}
+              className={`tm-hit flex h-7 w-7 items-center justify-center rounded-md transition ${active?.[name] ? "bg-tm-blue-light text-tm-blue-dark" : "hover:bg-tm-surface hover:text-zinc-700"}`}
             >
               <Icon name={icon} size={15} />
             </button>
@@ -191,10 +211,32 @@ export function FormatBar({ editor }: { editor: Editor }) {
   );
 }
 
+// What was typed in the link form as an http(s) address, or null when it isn't one. Anything used to pass: "hello"
+// became a link to https://hello. A bare domain ("example.com/page") gets https:// in front; it needs a dot and a
+// real-looking top-level domain, or to be localhost or an IP address. Other schemes (javascript:, mailto:) never pass.
+function webAddress(input: string) {
+  const raw = input.trim();
+  if (!raw || /\s/.test(raw)) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^[^:/]+:\d/.test(raw) ? raw : `https://${raw.replace(/^\/+/, "")}`;
+  let u: URL;
+  try {
+    u = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return null;
+  // Typed with http(s):// it is taken as meant (an intranet name like http://wiki works)
+  if (withScheme === raw) return /^https?:\/\//i.test(raw) ? raw : null;
+  const host = u.hostname;
+  const ok = host === "localhost" || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || /^([a-z0-9-]+\.)+([a-z]{2,63}|xn--[a-z0-9-]+)$/i.test(host);
+  return ok ? withScheme : null;
+}
+
 function LinkForm({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const [range] = useState(() => ({ from: editor.state.selection.from, to: editor.state.selection.to }));
   const [text, setText] = useState(() => editor.state.doc.textBetween(range.from, range.to, " "));
   const [url, setUrl] = useState(() => (editor.getAttributes("link").href as string | undefined) ?? "");
+  const [invalid, setInvalid] = useState(false);
   const ref = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -205,9 +247,8 @@ function LinkForm({ editor, onClose }: { editor: Editor; onClose: () => void }) 
 
   function save(e: React.FormEvent) {
     e.preventDefault();
-    let href = url.trim();
-    if (!href) return;
-    if (!/^https?:\/\//i.test(href)) href = `https://${href}`;
+    const href = webAddress(url);
+    if (!href) return setInvalid(true);
     editor
       .chain()
       .focus()
@@ -237,8 +278,24 @@ function LinkForm({ editor, onClose }: { editor: Editor; onClose: () => void }) 
       </label>
       <label className="block text-xs font-semibold text-zinc-600">
         Link
-        <input className={`${field} mt-1`} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" autoFocus />
+        <input
+          className={`${field} mt-1 ${invalid ? "border-red-400" : ""}`}
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setInvalid(false);
+          }}
+          placeholder="https://"
+          aria-invalid={invalid}
+          aria-describedby={invalid ? "tm-link-error" : undefined}
+          autoFocus
+        />
       </label>
+      {invalid && (
+        <p id="tm-link-error" className="text-xs text-red-600">
+          Enter a web address, like example.com or https://example.com/page.
+        </p>
+      )}
       <div className="flex justify-end gap-2 pt-1 text-sm">
         {editor.isActive("link") && (
           <button

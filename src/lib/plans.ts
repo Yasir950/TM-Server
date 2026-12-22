@@ -61,7 +61,7 @@ export const tiers: Tier[] = [
       "Unlimited webhooks and workflows",
       "Employee tracker: screenshots, active and idle time",
       "Daily activity reports by email",
-      "AI summaries, guests, DLP, Events API, audit log and retention",
+      "AI summaries and writing help, guests, DLP, Events API, audit log and retention",
     ],
   },
   {
@@ -124,7 +124,7 @@ export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
     [
       ["Incoming webhooks", "2", "Unlimited", "Unlimited"],
       ["Workflows", "2", "Unlimited", "Unlimited"],
-      ["AI summaries", false, true, true],
+      ["AI summaries and writing help", false, true, true],
       ["Events API", false, true, true],
     ],
   ],

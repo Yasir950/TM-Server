@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase, displayName, friendlyError, type Profile } from "@/lib/supabase";
-import { Avatar, Skeleton, btn, btnGhost, inputBase } from "../ui";
+import { Avatar, Skeleton, askConfirm, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
@@ -52,7 +52,7 @@ export default function AdminView() {
 
   const setRole = async (p: Profile, role: string) => {
     const { error } = await supabase.rpc("set_member_role", { p_user: p.id, p_role: role });
-    setNotice(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : "a member"}`);
+    setNotice(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : role === "guest" ? "a guest" : "a member"}`);
   };
 
   const saveRetention = async () => {
@@ -64,6 +64,11 @@ export default function AdminView() {
   };
 
   const runRetention = async () => {
+    // apply_retention uses the saved period, not what is typed in the field
+    const days = company?.retention_days;
+    if (!days || String(days) !== retention.trim()) return setNotice("Save the retention period first, then run it");
+    // Deletes messages for good, so it is confirmed like every other destructive action
+    if (!(await askConfirm(`Delete every message older than ${plural(days, "day")} now? Pinned messages are kept. This can't be undone.`, { confirmLabel: "Delete messages", danger: true }))) return;
     const { data, error } = await supabase.rpc("apply_retention");
     setNotice(error ? friendlyError(error) : `${plural(Number(data) || 0, "message")} deleted`);
   };
@@ -136,6 +141,8 @@ export default function AdminView() {
                   <select className="rounded-lg border border-tm-line bg-tm-card px-2 py-1 text-xs" value={p.role} onChange={(e) => setRole(p, e.target.value)}>
                     <option value="member">Member</option>
                     <option value="admin">Admin</option>
+                    {/* Without it a guest's row showed "Member", and the only way to change it was to make them one */}
+                    <option value="guest">Guest</option>
                   </select>
                 )}
               </li>

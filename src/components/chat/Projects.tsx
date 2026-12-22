@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   supabase,
   displayName,
@@ -13,7 +13,7 @@ import {
   type TaskStatus,
   type TaskType,
 } from "@/lib/supabase";
-import { dayLabel, timeOf } from "@/lib/format";
+import { calendarDate, dayLabel, fullDate, timeOf } from "@/lib/format";
 import { Avatar, askConfirm, askText, CardSkeleton, showAlert, Modal, Tabs, btn, btnGhost, input } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
@@ -59,7 +59,8 @@ const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
-const dueLabel = (d: string) => new Date(`${d}T00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+// "Mar 5", or "Mar 5, 2027" outside this year: board cards, the list and History all read due dates the same way
+const dueLabel = (d: string) => calendarDate(d);
 const overdue = (t: Task) => !!t.due_date && t.status !== "done" && t.due_date < today();
 const when = (iso: string) => (dayLabel(iso) === "Today" ? timeOf(iso) : `${dayLabel(iso)} ${timeOf(iso)}`);
 
@@ -156,6 +157,18 @@ function PeoplePicker({ value, onChange, exclude = [] }: { value: string[]; onCh
 
 // Projects ------------------------------------------------------------------
 
+const KEY_RULE = /^[A-Z][A-Z0-9]{1,9}$/;
+
+// create_project's errors are lowercase database text ("a project with key WEB already exists"); say them in the
+// app's own words, and what to do about them
+const projectError = (msg: string, key: string) => {
+  if (/already exists/i.test(msg)) return `${key} is already used by another project. Pick a different key.`;
+  if (/key must be/i.test(msg)) return "The key must be 2-10 letters or digits and start with a letter.";
+  if (/guests cannot/i.test(msg)) return "Guests can't create projects. Ask a member of your workspace to create it.";
+  if (/name/i.test(msg) && /check/i.test(msg)) return "Give the project a name (up to 80 characters).";
+  return `Couldn't create the project. ${msg.charAt(0).toUpperCase()}${msg.slice(1)}${/[.!?]$/.test(msg) ? "" : "."}`;
+};
+
 export function CreateProject({ onClose }: { onClose: () => void }) {
   const { reloadProjects, openProject } = useChat();
   const [name, setName] = useState("");
@@ -164,8 +177,38 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
   const [description, setDescription] = useState("");
   const [people, setPeople] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  // The error belongs to what was submitted: changing the name or key clears it, so a fixed field doesn't stay red
   const [error, setError] = useState("");
   const shownKey = keyEdited ? key : suggestKey(name);
+  const keyValid = KEY_RULE.test(shownKey);
+  // Whether the shown key is already used in this workspace, checked as it's typed (project_key_taken returns only
+  // a yes/no for that exact key, nothing about the project that has it)
+  const [taken, setTaken] = useState<{ key: string; taken: boolean } | null>(null);
+  const keyTaken = taken?.key === shownKey && taken.taken;
+  useEffect(() => {
+    if (!keyValid) return;
+    let alive = true;
+    const t = setTimeout(
+      () =>
+        supabase.rpc("project_key_taken", { p_key: shownKey }).then(({ data, error }) => {
+          if (alive && !error) setTaken({ key: shownKey, taken: !!data });
+        }),
+      300,
+    );
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [shownKey, keyValid]);
+  const keyProblem = !shownKey
+    ? ""
+    : !keyValid
+      ? shownKey.length < 2
+        ? "The key needs at least 2 characters."
+        : "The key must start with a letter."
+      : keyTaken
+        ? `${shownKey} is already used by another project. Pick a different key.`
+        : "";
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -173,7 +216,7 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
     setError("");
     const { data, error } = await supabase.rpc("create_project", { p_name: name.trim(), p_key: shownKey, p_description: description.trim(), p_members: people });
     if (error) {
-      setError(error.message);
+      setError(projectError(error.message, shownKey));
       return setBusy(false);
     }
     await reloadProjects();
@@ -187,7 +230,18 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
         <div className="grid grid-cols-[1fr_7rem] gap-2">
           <label className="block text-sm font-medium">
             Name
-            <input autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Website relaunch" className={`${input} mt-1.5`} />
+            <input
+              autoFocus
+              required
+              maxLength={80}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError("");
+              }}
+              placeholder="Website relaunch"
+              className={`${input} mt-1.5`}
+            />
           </label>
           <label className="block text-sm font-medium">
             Key
@@ -198,13 +252,19 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
               onChange={(e) => {
                 setKeyEdited(true);
                 setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+                setError("");
               }}
+              aria-invalid={!!keyProblem}
               placeholder="WEB"
               className={`${input} mt-1.5 font-mono uppercase`}
             />
           </label>
         </div>
-        <p className="-mt-2 text-xs text-zinc-500">Tasks are numbered with the key, like {shownKey || "WEB"}-1. It can&apos;t be changed later.</p>
+        {keyProblem ? (
+          <p className="-mt-2 text-xs text-red-600">{keyProblem}</p>
+        ) : (
+          <p className="-mt-2 text-xs text-zinc-500">Tasks are numbered with the key, like {shownKey || "WEB"}-1. It can&apos;t be changed later.</p>
+        )}
         <textarea value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} placeholder="What is this project about? (optional)" rows={3} className={`${input} resize-none`} />
         <div>
           <div className="mb-1.5 text-sm font-medium">People</div>
@@ -216,7 +276,7 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
           <button type="button" className={btnGhost} onClick={onClose}>
             Cancel
           </button>
-          <button className={btn} disabled={busy || !name.trim() || shownKey.length < 2}>
+          <button className={btn} disabled={busy || !name.trim() || !keyValid || keyTaken}>
             {busy ? "Creating…" : "Create project"}
           </button>
         </div>
@@ -225,12 +285,27 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
   );
 }
 
+// Projects this person left or deleted themselves in this session: losing them needs no explaining
+const leftOnPurpose = new Set<string>();
+
 export function ProjectsView() {
-  const { projectId } = useChat();
-  return projectId ? <ProjectBoard key={projectId} projectId={projectId} /> : <ProjectList />;
+  const { company, projectId, projects } = useChat();
+  // The open board, remembered so that when it disappears from under the person (someone removed them from the
+  // project, or deleted it) the list they land on says why, instead of the board just closing
+  const [open, setOpen] = useState<Pick<Project, "id" | "name" | "company_id"> | null>(null);
+  const [lost, setLost] = useState("");
+  const current = projectId ? projects.find((p) => p.id === projectId) : undefined;
+  if (current && (open?.id !== current.id || open.name !== current.name)) setOpen({ id: current.id, name: current.name, company_id: current.company_id });
+  if (!projectId && open) {
+    setOpen(null);
+    // Only while still in that company: switching workspaces closes the board too
+    if (!projects.some((p) => p.id === open.id) && company?.id === open.company_id && !leftOnPurpose.has(open.id)) setLost(open.name);
+  }
+  if (projectId && lost) setLost("");
+  return projectId ? <ProjectBoard key={projectId} projectId={projectId} /> : <ProjectList notice={lost} onDismiss={() => setLost("")} />;
 }
 
-function ProjectList() {
+function ProjectList({ notice, onDismiss }: { notice: string; onDismiss: () => void }) {
   const { me, profiles, projects, openProject } = useChat();
   const [creating, setCreating] = useState(false);
   // null until the first load, so the cards don't claim "0 open · 0 done" meanwhile
@@ -331,6 +406,14 @@ function ProjectList() {
         )
       }
     >
+      {notice && (
+        <div role="status" className="mb-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">You no longer have access to {notice}. You were removed from the project, or it was deleted.</span>
+          <button onClick={onDismiss} className="shrink-0 rounded p-0.5 text-amber-700 hover:bg-amber-100" aria-label="Dismiss">
+            <Icon name="x" size={14} />
+          </button>
+        </div>
+      )}
       {projects.length === 0 && <EmptyState icon="folder" text="No projects yet. Create one, add your team and start assigning tasks." />}
       <div className="grid gap-2 lg:grid-cols-2">{active.map(card)}</div>
       {archived.length > 0 && <div className="pt-4 text-xs font-semibold tracking-wide text-zinc-400 uppercase">Archived</div>}
@@ -341,13 +424,22 @@ function ProjectList() {
 }
 
 // Keeps a list of tasks in sync with the database: inserts and updates matching `filter`, deletes by id
+// The tasks are kept with the query they came from: when the query changes (My tasks switching from "Assigned to me"
+// to "Reported by me") the old list is not shown as the new one while it loads, which read as the wrong tasks for a
+// second or two. Until the new query answers, the list is null (loading).
 function useLiveTasks(load: () => PromiseLike<{ data: unknown }>, filter: string | undefined, deps: unknown[]) {
-  const [tasks, setTasks] = useState<Task[] | null>(null);
+  const query = deps.map(String).join("|");
+  const [state, setState] = useState<{ query: string; tasks: Task[] | null }>({ query, tasks: null });
+  const tasks = state.query === query ? state.tasks : null;
+  const setTasks = useCallback(
+    (fn: (ts: Task[] | null) => Task[] | null) => setState((s) => (s.query === query ? { query, tasks: fn(s.tasks) } : s)),
+    [query],
+  );
   useEffect(() => {
     let alive = true;
     const fetch = () =>
       load().then(({ data }) => {
-        if (alive) setTasks((data as Task[]) ?? []);
+        if (alive) setState({ query, tasks: (data as Task[]) ?? [] });
       });
     fetch();
     const ch = supabase
@@ -355,7 +447,7 @@ function useLiveTasks(load: () => PromiseLike<{ data: unknown }>, filter: string
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "tasks", filter }, () => fetch())
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter }, () => fetch())
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "tasks" }, ({ old }) =>
-        setTasks((ts) => ts?.filter((t) => t.id !== (old as Task).id) ?? ts),
+        setState((s) => (s.query === query ? { query, tasks: s.tasks?.filter((t) => t.id !== (old as Task).id) ?? s.tasks } : s)),
       )
       .subscribe();
     return () => {
@@ -370,7 +462,9 @@ function useLiveTasks(load: () => PromiseLike<{ data: unknown }>, filter: string
 
 type Mode = "board" | "list";
 // A task, with its project when shown outside that project's board
-type TaskRow = Task & { projects?: Pick<Project, "key" | "name"> | null };
+type TaskRow = Task & { projects?: Pick<Project, "key" | "name" | "archived"> | null };
+// An archived project's tasks are read-only (the database refuses changes too: archived_project_guard)
+const locked = (t: TaskRow, project?: Project) => !!(project?.archived ?? t.projects?.archived);
 
 // Board or list, remembered per view in this browser
 function useMode(storageKey: string, fallback: Mode) {
@@ -441,6 +535,34 @@ function ProjectBoard({ projectId }: { projectId: string }) {
   const add = (t: Task) => setTasks((ts) => (ts?.some((x) => x.id === t.id) ? ts : [...(ts ?? []), t]));
 
   const toggle = (id: string) => setPeople(people.includes(id) ? people.filter((x) => x !== id) : [...people, id]);
+  const clearFilters = () => {
+    setQ("");
+    setPeople([]);
+    setType("");
+  };
+  const canAdd = (inProject || canManage) && !project.archived;
+  // An empty project and a filter that hides every task need different ways forward
+  const empty =
+    tasks?.length === 0 ? (
+      <div className="flex flex-col items-center gap-3 py-20 text-center text-sm text-zinc-400">
+        <Icon name="checkSquare" size={36} className="text-zinc-300" />
+        {project.archived ? "This archived project has no tasks." : "No tasks in this project yet."}
+        {canAdd && (
+          <button onClick={() => setCreating("todo")} className={`${btn} flex items-center gap-1.5`}>
+            <Icon name="plus" size={16} />
+            Create a task
+          </button>
+        )}
+      </div>
+    ) : (
+      <div className="flex flex-col items-center gap-3 py-20 text-center text-sm text-zinc-400">
+        <Icon name="search" size={36} className="text-zinc-300" />
+        No tasks match these filters.
+        <button onClick={clearFilters} className={btnGhost}>
+          Clear filters
+        </button>
+      </div>
+    );
 
   return (
     <>
@@ -454,13 +576,12 @@ function ProjectBoard({ projectId }: { projectId: string }) {
         <span className="min-w-0 truncate text-lg font-semibold">{project.name}</span>
         {project.archived && <span className="shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-500">Archived</span>}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          <span className="hidden sm:flex">
-            <ModeToggle mode={mode} onChange={setMode} />
-          </span>
+          {/* On phones too (icons only there): list mode is the easier read on a narrow screen */}
+          <ModeToggle mode={mode} onChange={setMode} />
           <button onClick={() => setSettings(true)} title="Project settings and people" className="rounded-lg p-2 text-zinc-500 transition hover:bg-tm-surface hover:text-tm-blue">
             <Icon name={canManage ? "settings" : "users"} size={18} />
           </button>
-          {(inProject || canManage) && !project.archived && (
+          {canAdd && (
             <button onClick={() => setCreating("todo")} className={`${btn} flex items-center gap-1.5`}>
               <Icon name="plus" size={16} />
               <span className="hidden sm:inline">Create</span>
@@ -508,27 +629,25 @@ function ProjectBoard({ projectId }: { projectId: string }) {
           ))}
         </select>
         {filtering && (
-          <button
-            onClick={() => {
-              setQ("");
-              setPeople([]);
-              setType("");
-            }}
-            className="text-sm text-zinc-400 transition hover:text-zinc-700"
-          >
+          <button onClick={clearFilters} className="text-sm text-zinc-400 transition hover:text-zinc-700">
             Clear filters
           </button>
         )}
       </div>
 
+      {project.archived && (
+        <p className="shrink-0 border-b border-tm-line bg-tm-surface px-3 py-2 text-sm text-zinc-500 md:px-6">
+          This project is archived, so its tasks are read-only.{canManage && " Restore it in Project settings to make changes."}
+        </p>
+      )}
       {!tasks ? (
         <div className="p-3 md:p-6">
           <CardSkeleton />
         </div>
       ) : mode === "board" ? (
-        <Board project={project} tasks={shown} all={tasks} canAdd={(inProject || canManage) && !project.archived} onMove={update} onAdded={add} />
+        <Board project={project} tasks={shown} all={tasks} canAdd={canAdd} onMove={update} onAdded={add} />
       ) : (
-        <TaskTable project={project} tasks={shown} onUpdate={update} onOpen={openTask} />
+        <TaskTable project={project} tasks={shown} onUpdate={update} onOpen={openTask} empty={empty} />
       )}
 
       {creating && <CreateTask projectId={projectId} status={creating} onClose={() => setCreating(null)} onCreated={add} />}
@@ -601,7 +720,9 @@ function Board({
               e.preventDefault();
               drop();
             }}
-            className={`flex w-[min(17rem,calc(100vw-3rem))] shrink-0 snap-start flex-col rounded-2xl transition md:w-72 ${target ? "bg-tm-blue-light/70" : "bg-tm-surface"}`}
+            // From md up the four columns share the width (between 14rem and 20rem each) instead of a fixed 18rem, which
+            // was wider than the content area beside the sidebar on a 1536px window and always clipped "Done"
+            className={`flex w-[min(17rem,calc(100vw-3rem))] shrink-0 snap-start flex-col rounded-2xl transition md:w-auto md:max-w-80 md:min-w-56 md:flex-1 ${target ? "bg-tm-blue-light/70" : "bg-tm-surface"}`}
           >
             <div className="flex items-center gap-2 px-3 pt-3 pb-2">
               <span className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">{label}</span>
@@ -642,7 +763,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
   const key = project?.key ?? task.projects?.key ?? "";
   return (
     <button
-      draggable
+      draggable={!locked(task, project)}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", task.id);
@@ -669,7 +790,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
           {key}-{task.number}
         </span>
         {task.due_date && (
-          <span className={`flex items-center gap-0.5 rounded px-1 text-[11px] ${late ? "bg-red-50 font-semibold text-red-600" : "text-zinc-500"}`} title={late ? "Overdue" : "Due date"}>
+          <span className={`flex shrink-0 items-center gap-0.5 rounded px-1 text-[11px] whitespace-nowrap ${late ? "bg-red-50 font-semibold text-red-600" : "text-zinc-500"}`} title={`${late ? "Overdue" : "Due"}: ${calendarDate(task.due_date, true)}`}>
             <Icon name="calendar" size={11} />
             {dueLabel(task.due_date)}
           </span>
@@ -696,16 +817,20 @@ function QuickAdd({ project, status, after, onAdded }: { project: Project; statu
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
 
   async function submit() {
     if (!title.trim()) return setOpen(false);
+    if (busy) return;
     setBusy(true);
     const position = Math.max(Date.now() / 1000, ...after.map((t) => t.position + 1));
     const { data, error } = await supabase.from("tasks").insert({ project_id: project.id, title: title.trim(), status, position }).select().single();
     setBusy(false);
-    if (error) return showAlert(error.message);
+    if (error) return showAlert(taskError(error.message));
     onAdded(data as Task);
     setTitle("");
+    // Ready for the next title, as in Jira; the alert above takes focus away only when something went wrong
+    field.current?.focus();
   }
 
   if (!open)
@@ -718,10 +843,12 @@ function QuickAdd({ project, status, after, onAdded }: { project: Project; statu
   return (
     <div className="m-2 mt-0">
       <textarea
+        ref={field}
         autoFocus
         rows={2}
         value={title}
-        disabled={busy}
+        // readOnly, not disabled, while saving: a disabled field drops focus, so the next title typed went nowhere
+        readOnly={busy}
         maxLength={300}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => {
@@ -747,12 +874,15 @@ function TaskTable({
   tasks,
   onUpdate,
   onOpen,
+  empty,
   className = "min-h-0 flex-1 overflow-auto p-3 md:p-4",
 }: {
   project?: Project;
   tasks: TaskRow[];
   onUpdate: (id: string, patch: Partial<Task>) => void;
   onOpen: (id: string) => void;
+  // What to show with no rows (a project board says whether it's empty or filtered)
+  empty?: React.ReactNode;
   className?: string;
 }) {
   const { profiles } = useChat();
@@ -789,7 +919,7 @@ function TaskTable({
     </th>
   );
 
-  if (!tasks.length) return <EmptyState icon="checkSquare" text="No tasks match." />;
+  if (!tasks.length) return empty ?? <EmptyState icon="checkSquare" text="No tasks match." />;
   return (
     <div className={className}>
       <table className="w-full min-w-[46rem] text-sm">
@@ -813,14 +943,22 @@ function TaskTable({
                   <span className={`text-xs font-medium whitespace-nowrap text-zinc-500 ${t.status === "done" ? "line-through" : ""}`}>{keyOf(t)}</span>
                 </span>
               </td>
-              <td className="px-2 py-2">
+              {/* A long unbroken word may wrap anywhere: otherwise it sets the column's minimum width and pushes Due
+                  and Updated off the side */}
+              <td className="px-2 py-2 [overflow-wrap:anywhere]">
                 <button onClick={() => onOpen(t.id)} className="line-clamp-1 text-left font-medium text-zinc-900 hover:text-tm-blue hover:underline">
                   {t.title}
                 </button>
-                {!project && t.projects && <span className="text-xs text-zinc-400">{t.projects.name}</span>}
+                {!project && t.projects && <span className="line-clamp-1 text-xs text-zinc-400">{t.projects.name}</span>}
               </td>
               <td className="px-2 py-2">
-                <select value={t.status} onChange={(e) => onUpdate(t.id, { status: e.target.value as TaskStatus })} className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold tracking-wide uppercase outline-none ${statusStyle[t.status]}`}>
+                <select
+                  value={t.status}
+                  disabled={locked(t, project)}
+                  title={locked(t, project) ? "This project is archived" : undefined}
+                  onChange={(e) => onUpdate(t.id, { status: e.target.value as TaskStatus })}
+                  className={`rounded-md px-1.5 py-0.5 text-[11px] font-bold tracking-wide uppercase outline-none disabled:opacity-70 ${statusStyle[t.status]}`}
+                >
                   {STATUSES.map(([s, l]) => (
                     <option key={s} value={s}>
                       {l}
@@ -844,7 +982,9 @@ function TaskTable({
                   <span className="text-zinc-400">Unassigned</span>
                 )}
               </td>
-              <td className={`px-2 py-2 whitespace-nowrap ${overdue(t) ? "font-semibold text-red-600" : "text-zinc-600"}`}>{t.due_date ? dueLabel(t.due_date) : ""}</td>
+              <td className={`px-2 py-2 whitespace-nowrap ${overdue(t) ? "font-semibold text-red-600" : "text-zinc-600"}`} title={t.due_date ? calendarDate(t.due_date, true) : undefined}>
+                {t.due_date ? dueLabel(t.due_date) : ""}
+              </td>
               <td className="px-2 py-2 whitespace-nowrap text-zinc-500">{dayLabel(t.updated_at)}</td>
             </tr>
           ))}
@@ -864,7 +1004,10 @@ function useWritableProjects() {
 
 // The database refuses assignees outside the project (tasks_before): say what to do instead of the raw error
 const ASSIGN_HINT = "Only people in this project can be assigned. Add them in Project settings (People) first.";
-const taskError = (msg: string) => (/can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : msg);
+// An archived project refuses task changes (archived_project_guard, 20261224050000_p3_projects.sql)
+const ARCHIVED_HINT = "This project is archived, so its tasks can't be changed. A project admin can restore it in Project settings.";
+const taskError = (msg: string) =>
+  /can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : /project is archived/i.test(msg) ? ARCHIVED_HINT : msg;
 
 export function CreateTask({ projectId, status = "todo", onClose, onCreated }: { projectId?: string; status?: TaskStatus; onClose: () => void; onCreated?: (t: Task) => void }) {
   const { me, profiles, projects, openTask } = useChat();
@@ -1070,7 +1213,9 @@ export function TaskDialog() {
 
   const key = `${project.key}-${task.number}`;
   const members = project.project_members;
-  const canDelete = canManage || task.reporter_id === me.id;
+  // An archived project's tasks are read-only here as on its board; the database refuses changes as well
+  const readOnly = project.archived;
+  const canDelete = (canManage || task.reporter_id === me.id) && !readOnly;
 
   const save = async (patch: Partial<Task>) => {
     const before = Object.fromEntries(Object.keys(patch).map((k) => [k, task[k as keyof Task]])) as Partial<Task>;
@@ -1109,26 +1254,30 @@ export function TaskDialog() {
       wide="xl"
       onClose={close}
       title={
-        <span className="flex items-center gap-2 text-sm font-medium text-zinc-500">
+        // One line at any width: a long project name is cut short (full name on hover) and the key never breaks
+        <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-zinc-500">
           <button
             onClick={() => {
               openProject(project.id);
               close();
             }}
-            className="hover:text-tm-blue hover:underline"
+            title={project.name}
+            className="min-w-0 truncate hover:text-tm-blue hover:underline"
           >
             {project.name}
           </button>
-          <span className="text-zinc-300">/</span>
+          <span className="shrink-0 text-zinc-300">/</span>
           <TypeIcon type={task.type} />
-          {key}
+          <span className="shrink-0 whitespace-nowrap">{key}</span>
+          {readOnly && <span className="shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-xs text-zinc-500">Archived</span>}
         </span>
       }
     >
       <div className="grid gap-6 md:grid-cols-[1fr_15rem]">
         <div className="min-w-0 space-y-4">
-          <EditableTitle value={task.title} onSave={(title) => save({ title })} />
-          <EditableDescription value={task.description} onSave={saveDescription} />
+          {readOnly && <p className="rounded-xl bg-tm-surface px-3 py-2 text-sm text-zinc-500">This project is archived, so this task is read-only.</p>}
+          <EditableTitle value={task.title} readOnly={readOnly} onSave={(title) => save({ title })} />
+          <EditableDescription value={task.description} readOnly={readOnly} onSave={saveDescription} />
           <div>
             <Tabs
               tabs={[
@@ -1138,88 +1287,98 @@ export function TaskDialog() {
               value={tab}
               onChange={setTab}
             />
-            {tab === "comments" ? <Comments taskId={task.id} comments={comments} canModerate={canManage} /> : <History activity={activity} />}
+            {tab === "comments" ? <Comments taskId={task.id} comments={comments} canModerate={canManage} readOnly={readOnly} /> : <History activity={activity} />}
           </div>
         </div>
 
         <aside className="space-y-3 md:border-l md:border-tm-line md:pl-5">
-          <select value={task.status} onChange={(e) => save({ status: e.target.value as TaskStatus })} className={`w-full rounded-xl px-3 py-2 text-sm font-bold tracking-wide uppercase outline-none ${statusStyle[task.status]}`}>
-            {STATUSES.map(([s, l]) => (
-              <option key={s} value={s}>
-                {l}
-              </option>
-            ))}
-          </select>
-          <Field label="Assignee">
-            <div className="flex items-center gap-2">
-              <Avatar profile={task.assignee_id ? profiles[task.assignee_id] : undefined} size={24} />
-              <select value={task.assignee_id ?? ""} onChange={(e) => save({ assignee_id: e.target.value || null })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
-                <option value="">Unassigned</option>
-                {members.map((m) => (
-                  <option key={m.user_id} value={m.user_id}>
-                    {displayName(profiles[m.user_id])}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <p className="mt-0.5 text-xs text-zinc-500">Project members only.</p>
-            {task.assignee_id !== me.id && members.some((m) => m.user_id === me.id) && (
-              <button onClick={() => save({ assignee_id: me.id })} className="mt-0.5 text-xs text-tm-blue hover:underline">
-                Assign to me
-              </button>
-            )}
-          </Field>
-          <Field label="Reporter">
-            <span className="flex items-center gap-2 text-sm">
-              <Avatar profile={task.reporter_id ? profiles[task.reporter_id] : undefined} size={24} />
-              {task.reporter_id ? displayName(profiles[task.reporter_id]) : "Unknown"}
-            </span>
-          </Field>
-          <Field label="Priority">
-            <div className="flex items-center gap-2">
-              <PriorityIcon priority={task.priority} />
-              <select value={task.priority} onChange={(e) => save({ priority: e.target.value as TaskPriority })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
-                {PRIORITIES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </Field>
-          <Field label="Type">
-            <div className="flex items-center gap-2">
-              <TypeIcon type={task.type} />
-              <select value={task.type} onChange={(e) => save({ type: e.target.value as TaskType })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
-                {TYPES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </Field>
-          <Field label="Due date">
-            <DueDateInput value={task.due_date} overdue={overdue(task)} onSave={(due_date) => save({ due_date })} />
-          </Field>
-          <Field label="Story points">
-            <input
-              type="number"
-              min={0}
-              step={0.5}
-              defaultValue={task.estimate ?? ""}
-              key={task.estimate ?? "none"}
-              onBlur={(e) => {
-                const v = e.target.value === "" ? null : Number(e.target.value);
-                if (v !== task.estimate) save({ estimate: v });
-              }}
-              placeholder="None"
-              className="w-full rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface"
-            />
-          </Field>
-          <Field label="Labels">
-            <Labels value={task.labels} onChange={(labels) => save({ labels })} />
-          </Field>
+          {/* A disabled fieldset disables every field inside it at once; min-w-0 undoes its min-content minimum width */}
+          <fieldset disabled={readOnly} className="min-w-0 space-y-3">
+            <select value={task.status} onChange={(e) => save({ status: e.target.value as TaskStatus })} className={`w-full rounded-xl px-3 py-2 text-sm font-bold tracking-wide uppercase outline-none ${statusStyle[task.status]}`}>
+              {STATUSES.map(([s, l]) => (
+                <option key={s} value={s}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <Field label="Assignee">
+              <div className="flex items-center gap-2">
+                {/* Avatar() of nobody is a colored "U", which read as a person called U */}
+                {task.assignee_id ? (
+                  <Avatar profile={profiles[task.assignee_id]} size={24} />
+                ) : (
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[30%] border border-dashed border-zinc-300 text-zinc-300">
+                    <Icon name="users" size={12} />
+                  </span>
+                )}
+                <select value={task.assignee_id ?? ""} onChange={(e) => save({ assignee_id: e.target.value || null })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
+                  <option value="">Unassigned</option>
+                  {members.map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {displayName(profiles[m.user_id])}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-500">Project members only.</p>
+              {!readOnly && task.assignee_id !== me.id && members.some((m) => m.user_id === me.id) && (
+                <button onClick={() => save({ assignee_id: me.id })} className="mt-0.5 text-xs text-tm-blue hover:underline">
+                  Assign to me
+                </button>
+              )}
+            </Field>
+            <Field label="Reporter">
+              <span className="flex items-center gap-2 text-sm">
+                <Avatar profile={task.reporter_id ? profiles[task.reporter_id] : undefined} size={24} />
+                {task.reporter_id ? displayName(profiles[task.reporter_id]) : "Unknown"}
+              </span>
+            </Field>
+            <Field label="Priority">
+              <div className="flex items-center gap-2">
+                <PriorityIcon priority={task.priority} />
+                <select value={task.priority} onChange={(e) => save({ priority: e.target.value as TaskPriority })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
+                  {PRIORITIES.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </Field>
+            <Field label="Type">
+              <div className="flex items-center gap-2">
+                <TypeIcon type={task.type} />
+                <select value={task.type} onChange={(e) => save({ type: e.target.value as TaskType })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
+                  {TYPES.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </Field>
+            <Field label="Due date">
+              <DueDateInput value={task.due_date} overdue={overdue(task)} onSave={(due_date) => save({ due_date })} />
+            </Field>
+            <Field label="Story points">
+              <input
+                type="number"
+                min={0}
+                step={0.5}
+                defaultValue={task.estimate ?? ""}
+                key={task.estimate ?? "none"}
+                onBlur={(e) => {
+                  const v = e.target.value === "" ? null : Number(e.target.value);
+                  if (v !== task.estimate) save({ estimate: v });
+                }}
+                placeholder="None"
+                className="w-full rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface"
+              />
+            </Field>
+            <Field label="Labels">
+              <Labels value={task.labels} onChange={(labels) => save({ labels })} />
+            </Field>
+          </fieldset>
           <div className="space-y-0.5 border-t border-tm-line pt-3 text-xs text-zinc-400">
             <div>Created {when(task.created_at)}</div>
             <div>Updated {when(task.updated_at)}</div>
@@ -1250,7 +1409,7 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
   </div>
 );
 
-function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+function EditableTitle({ value, readOnly, onSave }: { value: string; readOnly?: boolean; onSave: (v: string) => void }) {
   const [draft, setDraft] = useState(value);
   const [prev, setPrev] = useState(value);
   const [focused, setFocused] = useState(false);
@@ -1267,6 +1426,7 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) =
   return (
     <textarea
       value={draft}
+      readOnly={readOnly}
       rows={1}
       maxLength={300}
       onChange={(e) => setDraft(e.target.value.replace(/\n/g, ""))}
@@ -1285,12 +1445,20 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) =
           setDraft(value);
         }
       }}
-      className="field-sizing-content w-full resize-none rounded-lg px-1.5 py-1 -mx-1.5 text-xl font-semibold text-zinc-900 outline-none hover:bg-tm-surface focus:bg-tm-surface focus:ring-2 focus:ring-tm-blue/20"
+      className={`field-sizing-content w-full resize-none rounded-lg px-1.5 py-1 -mx-1.5 text-xl font-semibold text-zinc-900 outline-none ${readOnly ? "" : "hover:bg-tm-surface focus:bg-tm-surface focus:ring-2 focus:ring-tm-blue/20"}`}
     />
   );
 }
 
-function EditableDescription({ value, onSave }: { value: string; onSave: (v: string, base: string, force: boolean) => Promise<"saved" | "conflict" | "failed"> }) {
+function EditableDescription({
+  value,
+  readOnly,
+  onSave,
+}: {
+  value: string;
+  readOnly?: boolean;
+  onSave: (v: string, base: string, force: boolean) => Promise<"saved" | "conflict" | "failed">;
+}) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   // The description the draft started from. If the saved one moves on (someone else saved), Save warns first.
@@ -1344,6 +1512,8 @@ function EditableDescription({ value, onSave }: { value: string; onSave: (v: str
             </button>
           </div>
         </>
+      ) : readOnly ? (
+        <p className="min-h-[3rem] px-1.5 py-1 -mx-1.5 text-sm whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere]">{value || <span className="text-zinc-400">No description.</span>}</p>
       ) : (
         <button
           onClick={() => {
@@ -1443,7 +1613,7 @@ function Labels({ value, onChange }: { value: string[]; onChange: (v: string[]) 
   );
 }
 
-function Comments({ taskId, comments, canModerate }: { taskId: string; comments: TaskComment[]; canModerate: boolean }) {
+function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string; comments: TaskComment[]; canModerate: boolean; readOnly?: boolean }) {
   const { me, profiles } = useChat();
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1471,30 +1641,32 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
 
   return (
     <div className="space-y-4">
-      <div className="flex gap-2.5">
-        <Avatar profile={me} size={30} />
-        <div className="min-w-0 flex-1">
-          <textarea
-            value={body}
-            rows={2}
-            maxLength={10000}
-            onChange={(e) => setBody(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) post();
-            }}
-            placeholder="Add a comment…"
-            className={`${input} resize-y`}
-          />
-          {body.trim() && (
-            <div className="mt-1.5 flex items-center gap-2">
-              <button onClick={post} disabled={busy} className={`${btn} !py-1.5`}>
-                Comment
-              </button>
-              <span className="text-xs text-zinc-400">Ctrl + Enter</span>
-            </div>
-          )}
+      {!readOnly && (
+        <div className="flex gap-2.5">
+          <Avatar profile={me} size={30} />
+          <div className="min-w-0 flex-1">
+            <textarea
+              value={body}
+              rows={2}
+              maxLength={10000}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) post();
+              }}
+              placeholder="Add a comment…"
+              className={`${input} resize-y`}
+            />
+            {body.trim() && (
+              <div className="mt-1.5 flex items-center gap-2">
+                <button onClick={post} disabled={busy} className={`${btn} !py-1.5`}>
+                  Comment
+                </button>
+                <span className="text-xs text-zinc-400">Ctrl + Enter</span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {[...comments].reverse().map((c) => (
         <div key={c.id} className="group flex gap-2.5">
           <Avatar profile={profiles[c.user_id]} size={30} />
@@ -1506,12 +1678,12 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
                 {c.edited_at && " (edited)"}
               </span>
               <span className="ml-auto flex gap-2 text-xs text-zinc-400 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
-                {c.user_id === me.id && (
+                {c.user_id === me.id && !readOnly && (
                   <button onClick={() => setEditing({ id: c.id, body: c.body })} className="hover:text-tm-blue">
                     Edit
                   </button>
                 )}
-                {(c.user_id === me.id || canModerate) && (
+                {(c.user_id === me.id || canModerate) && !readOnly && (
                   <button onClick={() => remove(c.id)} className="hover:text-red-600">
                     Delete
                   </button>
@@ -1548,7 +1720,8 @@ function History({ activity }: { activity: TaskActivity[] }) {
     if (field === "status") return statusLabel[v as TaskStatus] ?? v;
     if (field === "priority") return priorityOf(v as TaskPriority)?.label ?? v;
     if (field === "type") return typeOf(v as TaskType)?.label ?? v;
-    if (field === "due_date") return dueLabel(v);
+    // Always with the year: a change log is read long after, when "Mar 5" no longer says which March
+    if (field === "due_date") return calendarDate(v, true);
     return v;
   };
   const names: Record<string, string> = { status: "status", priority: "priority", type: "type", assignee: "assignee", title: "summary", due_date: "due date" };
@@ -1568,7 +1741,9 @@ function History({ activity }: { activity: TaskActivity[] }) {
                 <span className="font-medium text-zinc-800">{show(a.field, a.new_value)}</span>
               </>
             )}
-            <div className="text-xs text-zinc-400">{when(a.created_at)}</div>
+            <div className="text-xs text-zinc-400" title={fullDate(a.created_at)}>
+              {when(a.created_at)}
+            </div>
           </div>
         </li>
       ))}
@@ -1588,6 +1763,8 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
   const [adding, setAdding] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // "Changes saved." beside the Save button, cleared by the next edit: saving used to give no sign it had worked
+  const [saved, setSaved] = useState(false);
   const memberIds = project.project_members.map((m) => m.user_id);
   // The database refuses to demote the last admin (unless a company admin does it); the picker says so up front
   const lastAdmin = project.project_members.filter((m) => m.role === "admin").length === 1 && !isAdmin(me);
@@ -1595,6 +1772,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
   const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
     setBusy(true);
     setError("");
+    setSaved(false);
     const { error } = await fn();
     setBusy(false);
     if (error) setError(error.message);
@@ -1602,9 +1780,13 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
     return !error;
   };
 
-  const saveDetails = (e: React.FormEvent) => {
+  const saveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    run(() => supabase.from("projects").update({ name: name.trim(), description: description.trim(), lead_id: lead || null }).eq("id", project.id));
+    if (await run(() => supabase.from("projects").update({ name: name.trim(), description: description.trim(), lead_id: lead || null }).eq("id", project.id))) setSaved(true);
+  };
+  const edit = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    setSaved(false);
   };
   const addPeople = async () => {
     if (await run(() => supabase.from("project_members").insert(adding.map((user_id) => ({ project_id: project.id, user_id }))))) setAdding([]);
@@ -1614,6 +1796,8 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
   const removePerson = async (user_id: string) => {
     const self = user_id === me.id;
     if (!(await askConfirm(self ? `Leave ${project.name}?` : `Remove ${displayName(profiles[user_id])} from ${project.name}? Their open tasks here become unassigned.`))) return;
+    // Leaving closes the board; that one needs no "you were removed" notice
+    if (self) leftOnPurpose.add(project.id);
     if ((await run(() => supabase.rpc("remove_project_member", { p_project: project.id, p_user: user_id }))) && self && !isAdmin(me)) {
       onClose();
       openProject(null);
@@ -1622,6 +1806,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
   const archive = () => run(() => supabase.from("projects").update({ archived: !project.archived }).eq("id", project.id));
   const destroy = async () => {
     if ((await askText("Delete project", `This deletes ${project.name} and all its tasks for everyone. Type ${project.key} to confirm.`, project.key))?.trim().toUpperCase() !== project.key) return;
+    leftOnPurpose.add(project.id);
     if (await run(() => supabase.from("projects").delete().eq("id", project.id))) {
       onClose();
       openProject(null);
@@ -1629,7 +1814,18 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
   };
 
   return (
-    <Modal title={`${project.name} settings`} onClose={onClose}>
+    // The name is cut short rather than run out of the dialog (one long word doesn't wrap); "settings" stays visible
+    <Modal
+      title={
+        <span className="flex min-w-0">
+          <span className="min-w-0 truncate" title={project.name}>
+            {project.name}
+          </span>
+          <span className="shrink-0">&nbsp;settings</span>
+        </span>
+      }
+      onClose={onClose}
+    >
       <Tabs
         tabs={[
           ["people", `People (${memberIds.length})`],
@@ -1687,15 +1883,15 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
         <form onSubmit={saveDetails} className="space-y-4">
           <label className="block text-sm font-medium">
             Name
-            <input required disabled={!canManage} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} className={`${input} mt-1.5`} />
+            <input required disabled={!canManage} maxLength={80} value={name} onChange={(e) => edit(setName)(e.target.value)} className={`${input} mt-1.5`} />
           </label>
           <label className="block text-sm font-medium">
             Description
-            <textarea disabled={!canManage} value={description} maxLength={2000} onChange={(e) => setDescription(e.target.value)} rows={3} className={`${input} mt-1.5 resize-none`} />
+            <textarea disabled={!canManage} value={description} maxLength={2000} onChange={(e) => edit(setDescription)(e.target.value)} rows={3} className={`${input} mt-1.5 resize-none`} />
           </label>
           <label className="block text-sm font-medium">
             Project lead
-            <select disabled={!canManage} value={lead} onChange={(e) => setLead(e.target.value)} className={`${input} mt-1.5`}>
+            <select disabled={!canManage} value={lead} onChange={(e) => edit(setLead)(e.target.value)} className={`${input} mt-1.5`}>
               <option value="">No lead</option>
               {project.project_members.map((m) => (
                 <option key={m.user_id} value={m.user_id}>
@@ -1710,9 +1906,17 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
           </div>
           {canManage && (
             <>
-              <button className={btn} disabled={busy || !name.trim()}>
-                Save changes
-              </button>
+              <div className="flex items-center gap-3">
+                <button className={btn} disabled={busy || !name.trim()}>
+                  Save changes
+                </button>
+                {saved && (
+                  <span role="status" className="flex items-center gap-1 text-sm text-green-700">
+                    <Icon name="check" size={14} />
+                    Changes saved.
+                  </span>
+                )}
+              </div>
               <div className="space-y-2 border-t border-tm-line pt-4">
                 <button type="button" onClick={archive} disabled={busy} className={`${btnGhost} w-full`}>
                   {project.archived ? "Restore project" : "Archive project"}

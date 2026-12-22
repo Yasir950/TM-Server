@@ -28,6 +28,8 @@ Workchime has two AI features: **conversation summaries** (a whole channel/DM, o
 ### Plan gating
 Both routes call `channel_feature_access(channel, 'ai_summaries')` ([20261223000000_p2_onboarding_admin.sql](../supabase/migrations/20261223000000_p2_onboarding_admin.sql)): a bad or expired token is **401**, an unknown conversation **404**, one the caller can't read **403**, and only a plan without the feature is **402**, with "AI summaries are available on the Pro plan..." or "AI writing help is available on the Pro plan...". The flag is `false` on Free and `true` on Pro and Enterprise. See [Plans and billing](plans-and-billing.md).
 
+The web app reads the same flag from the company's plan (`plan.ai_summaries` in the chat store), so on Free it doesn't offer features that would only fail: the Summarize buttons open a note that AI summaries are part of Pro instead of calling the API, and the composer's rewrite menu says AI writing help is part of Pro instead of listing the options (admins get a link to Admin > Plan). Both buttons stay visible, with "(Pro plan)" in their tooltip. `/summarize` still calls the API and shows its 402 message.
+
 ## How it works
 
 ```mermaid

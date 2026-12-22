@@ -4,7 +4,8 @@ import { useEffect, useSyncExternalStore } from "react";
 import { THEME_KEY as KEY } from "./theme-script";
 
 // Light / dark / follow the system, chosen in the profile menu and remembered on this device.
-// Only the signed-in app is themed: <Chat> applies it to <html data-theme> while mounted, the public site stays light.
+// Only the app is themed: app/app/page.tsx applies it to <html data-theme> while mounted (sign-in, loaders and the
+// signed-in app alike), the public site stays light.
 // app/layout.tsx applies the saved choice before first paint (lib/theme-script.ts) so a dark app doesn't flash white.
 export type ThemePref = "light" | "dark" | "system";
 
@@ -47,7 +48,7 @@ export const resolveTheme = (pref: ThemePref): "light" | "dark" =>
 // The theme actually showing, updated when the choice or the system setting changes
 export const useResolvedTheme = () => useSyncExternalStore(subscribe, () => resolveTheme(read()), () => "light" as const);
 
-// Mount once in the app shell: keeps <html data-theme> in step with the choice and the system setting
+// Mount once at the app route: keeps <html data-theme> in step with the choice and the system setting
 export function useApplyTheme() {
   const pref = useThemePref();
   useEffect(() => {

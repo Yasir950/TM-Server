@@ -29,7 +29,7 @@ Content-Type: application/json
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `text` | yes, unless `blocks` is given | Up to 40,000 characters. With blocks it is the notification/search fallback. |
+| `text` | yes, unless `blocks` is given | Up to 40,000 characters. With blocks it is the notification/search fallback. Whitespace-only text counts as missing, and so does an empty `blocks` array. |
 | `username` | no | Shown as the sender (`messages.bot_name`). Defaults to the webhook's name. |
 | `blocks` | no | JSON array of Block Kit blocks, at most 50. |
 
@@ -43,7 +43,7 @@ The route ([route.ts](../src/app/api/webhooks/[token]/route.ts)) calls the `post
 | 400 | `{"ok":false,"error":"invalid_json"}` | Body is not JSON |
 | 400 | `invalid_payload`, `invalid_text`, `invalid_username`, `invalid_blocks` | JSON of the wrong shape: not an object, `text`/`username` not a string, `blocks` not an array |
 | 404 | `{"ok":false,"error":"invalid_token"}` | Unknown token (deleted webhook) |
-| 400 | `text_required`, `text_too_long`, `invalid_blocks`, `channel_archived` | Validation in `post_webhook` |
+| 400 | `text_required`, `text_too_long`, `invalid_blocks`, `channel_archived` | Validation in `post_webhook`. `text_required` (blank text and no blocks) is also answered by the route itself, before the token is looked up. |
 | 500 | `server_error` | Any other database error |
 
 ### Examples
@@ -132,6 +132,7 @@ See [Email](email.md) for the mailer.
 | --- | --- |
 | `channel_webhooks` table | [20261102010000_phase1_complete.sql](../supabase/migrations/20261102010000_phase1_complete.sql); RLS made super-admin-only in [20261112020000_webhooks_super_admin.sql](../supabase/migrations/20261112020000_webhooks_super_admin.sql) |
 | `post_webhook()` (blocks), `messages.blocks`, `workflows`, `run_workflows()`, `event_subscriptions`, `emit_event()` | [20261102040000_phase3_platform.sql](../supabase/migrations/20261102040000_phase3_platform.sql) |
+| `post_webhook()` refuses whitespace-only text with no or empty blocks | [20261224060000_p3_ai_admin_ui.sql](../supabase/migrations/20261224060000_p3_ai_admin_ui.sql) |
 | `enforce_integration_limit()` triggers, `event_subscriptions.company_id`, company-scoped `emit_event()` | [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql) |
 
 Inserts, deletes and updates on `channel_webhooks`, `workflows` and `event_subscriptions` are recorded in `audit_log`.

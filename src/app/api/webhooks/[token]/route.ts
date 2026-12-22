@@ -16,6 +16,9 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/webhooks/[t
   if (text != null && typeof text !== "string") return Response.json({ ok: false, error: "invalid_text" }, { status: 400 });
   if (username != null && typeof username !== "string") return Response.json({ ok: false, error: "invalid_username" }, { status: 400 });
   if (blocks != null && !Array.isArray(blocks)) return Response.json({ ok: false, error: "invalid_blocks" }, { status: 400 });
+  // Whitespace-only text with no blocks (or an empty blocks array) would post an empty message. post_webhook refuses
+  // it too; checking here as well answers the sender without a database round trip.
+  if (!text?.trim() && !blocks?.length) return Response.json({ ok: false, error: "text_required" }, { status: 400 });
 
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },

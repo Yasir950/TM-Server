@@ -4,18 +4,18 @@ Typing a message that starts with `/` in the composer runs a client-side command
 
 ## What users can do
 
-Typing `/` followed by letters (with nothing else in the box) opens a picker of the matching commands with hints. On the web, Up/Down move the selection and Tab, or Enter on an incomplete name, fills in the command. Clicking a command also fills it in.
+Typing `/` followed by letters (with nothing else in the box) opens a picker of the matching commands with hints. On the web, Up/Down (or hovering) move the selection and Tab, or Enter on an incomplete name, fills in the command; Enter on a complete name runs it, in any letter case. Esc hides the picker until the text changes. Clicking a command also fills it in. In DMs the web picker leaves out the channel-only commands (`/topic`, `/invite`, `/leave`, listed in `CHANNEL_ONLY`).
 
 | Command | Syntax | Effect | Where it works |
 |---|---|---|---|
-| `/remind` | `/remind me in 20m <text>` · `/remind me at 15:30 <text>` · `/remind me tomorrow <text>` | Creates a row in `reminders` and shows "I'll remind you ..." | Anywhere |
+| `/remind` | `/remind me in 20m <text>` · `/remind me at 15:30 <text>` (web also `at 3:30pm`, `at 3pm`) · `/remind me tomorrow <text>` | Creates a row in `reminders` and shows "I'll remind you ... Tue, Dec 22, 3:30 PM" | Anywhere |
 | `/reminders` | `/reminders` | Opens the Reminders view (web) or the `/reminders` screen (mobile) | Anywhere |
 | `/status` | `/status <emoji> <text>` · `/status clear` | Sets or clears `profiles.status_emoji/status_text` (text is truncated to 100 chars, no expiry) | Anywhere |
 | `/dnd` | `/dnd 30m` · `/dnd 2h` · `/dnd off` (no argument means 1h) | Sets `profiles.dnd_until` or clears it | Anywhere |
 | `/topic` | `/topic <text>` (empty clears it) | Updates `channels.topic` (truncated to 250 chars) | Channels only |
 | `/invite` | `/invite @user [@user ...]` | Upserts `channel_members` rows for matching usernames | Channels only |
 | `/leave` | `/leave` | Deletes your `channel_members` row and reloads the sidebar. Refused in `#general` | Channels only |
-| `/me` | `/me <action>` | Posts `_<action>_` (italic) | Anywhere |
+| `/me` | `/me <action>` | Posts `_<action>_` (italic; each line on its own when there are several). Underscores inside the action (`snake_case`) stay part of it | Anywhere |
 | `/shrug` | `/shrug <text>` | Posts `<text> ¯\_(ツ)_/¯` | Anywhere |
 | `/summarize` | `/summarize` | Shows an AI summary as a notice only you can see ([AI features](ai-features.md)) | Any conversation, paid plans |
 
@@ -23,15 +23,17 @@ Notices returned by commands appear under the composer with "· only visible to 
 
 ## Parsing rules
 - A command only runs when the body starts with `/` **and no files are attached**. With attachments, the text is posted literally.
-- The match is `^/(\w+)\s*(.*)$`. The command name is case-insensitive and the argument is trimmed.
+- The match is `^/(\w+)(?:\s+(.*))?$`: the name must be followed by a space or the end, so text that starts with a path (`/usr/bin is full`) is posted as a message instead of failing as the unknown command `/usr`. The command name is case-insensitive and the argument is trimmed.
 - **Durations** (`parseDuration`): a number (decimals allowed) followed by `m|min|mins|minute(s)|h|hr|hrs|hour(s)|d|day(s)`, for example `20m`, `1.5 hours`, `3 days`.
 - **Reminder times** (`parseWhen`, after removing a leading `me `):
   - `in <duration> <text>`: now plus the duration.
-  - `at HH:MM <text>`: today at that local time (24-hour, `00:00` to `23:59`), or tomorrow if that time has already passed. Impossible times such as `25:99` are refused (web).
+  - `at HH:MM <text>`: today at that local time (24-hour, `00:00` to `23:59`), or tomorrow if that time has already passed. On the web `at 3:30pm` and `at 3pm` work too (a bare `at 3` doesn't). Impossible times such as `25:99` or `13pm` are refused (web).
   - `tomorrow <text>`: tomorrow at 09:00 local time.
   - A leading `to ` in the reminder text is dropped (`/remind me in 1h to call Sam`).
+  - Web: an empty text or one over 1,000 characters (the table's limit) gets a readable message instead of the database error.
 - **/status:** the emoji is the first word only if it contains an `Extended_Pictographic` character. Without an emoji, the whole argument is the text.
-- **/invite:** every `@?[\w.-]+` token is matched against the usernames of loaded profiles (case-insensitive). Unknown names are ignored silently. If no names match, the usage message is shown.
+- **/invite:** every `@?[\w.-]+` token is matched against the usernames of loaded profiles (case-insensitive). On the web, names that match no one are listed in the notice ("No one is called @x"); if none match, that is the error. Mobile ignores unknown names silently.
+- **/dnd:** a zero duration (`/dnd 0m`) is refused with the usage message (web).
 - **Channels only** commands fail in DMs with "/<cmd> only works in channels".
 - `/me` and `/shrug` return a `body` that replaces the typed text. The Composer then posts it as a normal message (with mention resolution).
 
@@ -71,6 +73,6 @@ Reminders are delivered by `fire_reminders()` ([20261102020000_phase2_collaborat
 ## Limitations and notes
 - The two implementations are maintained by hand and can drift. Keep them in sync.
 - Reminder times use the client device's local time zone.
-- `/status` and `/dnd` do not check the result of the update for errors. They always report success.
+- On mobile, `/status` and `/dnd` do not check the result of the update for errors and always report success. The web shows the error.
 - `/leave` works for private channels, which you cannot rejoin without an invite. It refuses `#general` (web; the database's leave policy refuses it on every platform).
 - `/invite` can only add people whose profiles are loaded in the client store.

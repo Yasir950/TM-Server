@@ -264,6 +264,8 @@ export type Membership = {
   muted: boolean;
   starred: boolean;
   notify: "default" | "all" | "mentions" | "nothing";
+  // DMs only: when this person closed the conversation. It shows again once a newer message arrives or it is opened.
+  hidden_at?: string | null;
 };
 
 // Recorded clips also carry their length in seconds and a 0-1 waveform (voice only)
@@ -315,7 +317,7 @@ export type Workflow = {
 
 export const mentionsMe = (m: Message, uid: string) => m.mentions.includes(uid) || /(^|\s)@(channel|here)\b/.test(m.body);
 
-export type Reaction = { message_id: string; user_id: string; emoji: string; channel_id: string };
+export type Reaction = { message_id: string; user_id: string; emoji: string; channel_id: string; created_at?: string };
 
 export const displayName = (p?: Profile) => (p ? p.full_name || p.username : "Unknown");
 

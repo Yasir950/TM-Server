@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, displayName, activeStatus, inDnd, isAdmin, uploadImage, friendlyError, type Company, type Profile, type Role } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
-import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnGhost, input, showAlert, inputBase } from "../ui";
+import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnDanger, btnGhost, input, showAlert, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
@@ -23,7 +23,33 @@ const roleTag: Record<Role, string> = {
   member: "bg-tm-green-light text-tm-green",
   guest: "bg-amber-50 text-amber-700",
 };
-const fmtDate =(d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "–");
+const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "–");
+// "a member", "an admin"
+const withArticle = (role: Role) => `${role === "admin" || role === "owner" ? "an" : "a"} ${roleLabel[role].toLowerCase()}`;
+// A company website as a link. Typed as "acme.com" it was used as-is, a relative link to a page of this app; anything
+// that isn't http(s) after adding the scheme (javascript:, mailto:, …) is shown as plain text instead.
+const websiteHref = (site: string) => {
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(site) ? site : `https://${site}`);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+};
+// Email addresses typed, pasted or imported into the invite box. "Ana Lee <ana@acme.com>" (as copied from a mail
+// client) counts as ana@acme.com. Anything else that isn't an address is returned in `invalid`, so it can be shown
+// instead of being dropped without a word.
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i;
+const parseEmails = (text: string) => {
+  const tokens = text
+    .replace(/[^,;\n<>]*<([^<>]+)>/g, " $1 ")
+    .split(/[\s,;]+/)
+    .map((t) => t.replace(/^["'(]+|["').]+$/g, ""))
+    .filter(Boolean);
+  const valid = [...new Set(tokens.filter((t) => EMAIL.test(t)).map((t) => t.toLowerCase()))];
+  const invalid = [...new Set(tokens.filter((t) => !EMAIL.test(t)))];
+  return { valid, invalid };
+};
 
 const readInvite = () => {
   try {
@@ -106,9 +132,17 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
   const [token, setToken] = useState("");
+  // The Find tab's search has its own field: it used to share `handle` with the Create tab, so a search rewrote the
+  // handle of the company being created
+  const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ id: string; name: string; logo_url: string | null; member_count: number } | null | undefined>();
   const [requests, setRequests] = useState<{ company_id: string; status: string; created_at: string }[]>([]);
   const [error, setError] = useState("");
+  // While a create or join is on its way: the button says so and can't send it twice
+  const [busy, setBusy] = useState(false);
+  // An error belongs to what was tried: switching tabs or editing a field clears it
+  const edit = <T,>(setter: (v: T) => void) => (v: T) => (setError(""), setter(v));
+  const switchTab = (t: typeof tab) => (setError(""), setTab(t));
   // Deactivated in the company this account was using: the app lands here once that change arrives (realtime or
   // the next reload), and says why instead of leaving the person in a workspace where every request fails
   const [deactivated, setDeactivated] = useState(false);
@@ -130,11 +164,14 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
     supabase.from("join_requests").select("company_id,status,created_at").then(({ data }) => setRequests(data ?? []));
   }, [superAdmin]);
 
-  const run = async (p: PromiseLike<{ error: { message: string } | null }>) => {
+  const run = async (p: () => PromiseLike<{ error: { message: string } | null }>) => {
+    if (busy) return false;
     setError("");
-    const { error } = await p;
-    if (error) return setError(friendlyError(error)), false;
+    setBusy(true);
+    const { error } = await p();
+    if (error) return setBusy(false), setError(friendlyError(error)), false;
     await reload();
+    setBusy(false);
     onClose?.();
     return true;
   };
@@ -145,27 +182,27 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
       <Tabs
         tabs={superAdmin ? [["create", "Create"], ["invite", "Join with invite"], ["find", "Find"]] : [["create", "Create"], ["invite", "Join with invite"]]}
         value={tab}
-        onChange={setTab}
+        onChange={switchTab}
       />
       {tab === "create" && (
-        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), run(supabase.rpc("create_company", { p_name: name, p_handle: handle })))}>
+        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), run(() => supabase.rpc("create_company", { p_name: name.trim(), p_handle: handle })))}>
           <Field label="Company name">
-            <input className={input} value={name} required autoFocus placeholder="e.g. Acme Inc." onChange={(e) => (setName(e.target.value), setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 39)))} />
+            <input className={input} value={name} required autoFocus placeholder="e.g. Acme Inc." onChange={(e) => (setError(""), setName(e.target.value), setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 39)))} />
           </Field>
           <Field label="Company handle">
-            <input className={input} value={handle} required pattern="[a-z0-9][a-z0-9\-]{1,38}" onChange={(e) => setHandle(e.target.value.toLowerCase())} />
+            <input className={input} value={handle} required pattern="[a-z0-9][a-z0-9\-]{1,38}" onChange={(e) => edit(setHandle)(e.target.value.toLowerCase())} />
             <span className="block text-xs text-zinc-400">Lowercase letters, numbers and dashes. Teammates use it to find you.</span>
           </Field>
-          <button className={`${btn} w-full py-2.5`}>Create company</button>
+          <button className={`${btn} w-full py-2.5`} disabled={busy}>{busy ? "Creating…" : "Create company"}</button>
         </form>
       )}
       {tab === "invite" && (
-        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), run(supabase.rpc("accept_invite", { p_token: token.trim().split("invite=").pop() })))}>
+        <form className="space-y-4" onSubmit={(e) => (e.preventDefault(), run(() => supabase.rpc("accept_invite", { p_token: token.trim().split("invite=").pop() })))}>
           <Field label="Invite link or code">
-            <input className={input} value={token} required onChange={(e) => setToken(e.target.value)} placeholder="https://…/?invite=…" />
+            <input className={input} value={token} required onChange={(e) => edit(setToken)(e.target.value)} placeholder="https://…/?invite=…" />
             <span className="block text-xs text-zinc-400">Paste the link an admin sent you.</span>
           </Field>
-          <button className={`${btn} w-full py-2.5`}>Join company</button>
+          <button className={`${btn} w-full py-2.5`} disabled={busy}>{busy ? "Joining…" : "Join company"}</button>
         </form>
       )}
       {tab === "find" && superAdmin && (
@@ -174,12 +211,12 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
             className="flex gap-2"
             onSubmit={async (e) => {
               e.preventDefault();
-              const { data } = await supabase.rpc("find_company", { p_handle: handle });
+              const { data } = await supabase.rpc("find_company", { p_handle: query.trim().toLowerCase().replace(/^@/, "") });
               setFound(data?.[0] ?? null);
             }}
           >
-            <input className={input} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="Company handle, e.g. acme" />
-            <button className={btnGhost}>Search</button>
+            <input className={input} value={query} onChange={(e) => edit(setQuery)(e.target.value)} placeholder="Company handle, e.g. acme" />
+            <button className={`${btnGhost} shrink-0`}>Search</button>
           </form>
           {found === null && <p className="text-sm text-zinc-500">No company with that handle accepts join requests.</p>}
           {found && (
@@ -187,7 +224,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
               <CompanyLogo company={found} />
               <div className="flex-1">
                 <div className="font-semibold">{found.name}</div>
-                <div className="text-xs text-zinc-500">{found.member_count} members</div>
+                <div className="text-xs text-zinc-500">{plural(found.member_count, "member")}</div>
               </div>
               <button
                 className={btn}
@@ -203,7 +240,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
           )}
           {requests.some((r) => r.status === "pending") && (
             <p className="text-sm text-zinc-500">
-              {requests.filter((r) => r.status === "pending").length} join request(s) waiting for an admin to approve.
+              {plural(requests.filter((r) => r.status === "pending").length, "join request")} waiting for an admin to approve.
             </p>
           )}
         </div>
@@ -254,7 +291,7 @@ export function InviteFromUrl() {
         <div className="flex items-center gap-3">
           <CompanyLogo company={{ name: info.company_name, logo_url: info.company_logo }} size={44} />
           <p className="text-sm">
-            You were invited to join <b>{info.company_name}</b> as a {roleLabel[info.role].toLowerCase()}.
+            You were invited to join <b>{info.company_name}</b> as {withArticle(info.role)}.
           </p>
         </div>
         {!info.valid && <p className="text-sm text-red-600">This invitation has expired or was revoked.</p>}
@@ -283,9 +320,23 @@ export function InviteFromUrl() {
 // Top bar workspace switcher -----------------------------------------------
 
 export function CompanySwitcher() {
-  const { company, companies, switchCompany, setView } = useChat();
+  const { me, company, companies, superAdmin, switchCompany, setView } = useChat();
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
+  // "Add or join a company" only where it can work. A person belongs to one company at a time, so for anyone active in
+  // a company, creating or joining another always failed. Super admins reach every company without a membership row:
+  // they get it unless they are active in a company themselves (checked each time the menu opens).
+  const [canAdd, setCanAdd] = useState(false);
+  const meId = me.id;
+  useEffect(() => {
+    if (!open || !superAdmin) return;
+    supabase
+      .from("company_members")
+      .select("company_id", { count: "exact", head: true })
+      .eq("user_id", meId)
+      .eq("status", "active")
+      .then(({ count, error }) => setCanAdd(!error && count === 0));
+  }, [open, superAdmin, meId]);
   return (
     <div className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-white/10">
@@ -307,10 +358,12 @@ export function CompanySwitcher() {
           ))}
           <div className="my-1 h-px bg-tm-line" />
           <button onClick={() => (setOpen(false), setView("company"))} className="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">Company details</button>
-          <button onClick={() => (setOpen(false), setAdding(true))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">
-            <Icon name="plus" size={15} className="text-zinc-500" />
-            Add or join a company
-          </button>
+          {superAdmin && canAdd && (
+            <button onClick={() => (setOpen(false), setAdding(true))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">
+              <Icon name="plus" size={15} className="text-zinc-500" />
+              Add or join a company
+            </button>
+          )}
         </div>
       )}
       {adding && <Onboarding onClose={() => setAdding(false)} />}
@@ -337,8 +390,30 @@ const presence = (online: boolean, away: boolean) => (online && !away ? ["bg-tm-
 
 type PendingInvite = { id: string; email: string; role: Role; invited_by: string | null; created_at: string; expires_at: string; emailed_at: string | null; token: string };
 
+// Who is in the company and active, as one string: changes when someone joins, leaves or is (de)activated, but not
+// on the store's other reloads (each of which builds a new members object)
+const rosterKey = (members: Record<string, { user_id: string; status: string }>) =>
+  Object.values(members)
+    .map((m) => `${m.user_id}:${m.status}`)
+    .sort()
+    .join();
+
+// Runs `load` again when the window regains focus, so lists the database changes behind the page's back (an invite
+// used, a join request sent) don't stay stale while the view is left open in a background tab
+function useRefetchOnFocus(load: () => void) {
+  useEffect(() => {
+    const onFocus = () => document.visibilityState === "visible" && load();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [load]);
+}
+
 export function MembersView() {
-  const { me, members, profiles, online, away, showMember } = useChat();
+  const { me, company, members, profiles, online, away, showMember } = useChat();
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("active");
@@ -347,11 +422,16 @@ export function MembersView() {
   const [pending, setPending] = useState<PendingInvite[]>([]);
   const [pendingNote, setPendingNote] = useState("");
   const admin = isAdmin(me);
-  const canInvite = admin || me.role === "member";
+  // The same rule invite_members enforces: members invite only when the company allows it (the button used to show
+  // for every member and the RPC then refused)
+  const canInvite = admin || (me.role === "member" && !!company?.members_can_invite);
   const loadPending = useCallback(() => {
     if (canInvite) supabase.rpc("pending_invites").then(({ data }) => setPending((data as PendingInvite[] | null) ?? []));
   }, [canInvite]);
-  useEffect(loadPending, [loadPending]);
+  // Refetched whenever the member list changes too: someone joining through an invite is what takes it off the list
+  const roster = rosterKey(members);
+  useEffect(loadPending, [loadPending, roster]);
+  useRefetchOnFocus(loadPending);
   const resend = async (i: PendingInvite) => {
     const r = await emailInvites([i.token]);
     setPendingNote(r.sent.length ? `Invitation emailed to ${i.email}` : r.error ?? `Already emailed to ${i.email} in the last 10 minutes`);
@@ -439,7 +519,7 @@ export function MembersView() {
           })}
         </ul>
         {rows.length === 0 && <p className="py-12 text-center text-sm text-zinc-400">No members match</p>}
-        {pending.length > 0 && (
+        {canInvite && pending.length > 0 && (
           <section className="space-y-2 border-t border-tm-line pt-4">
             <h3 className="text-sm font-semibold text-zinc-900">Pending invitations ({pending.length})</h3>
             {pendingNote && <p className="text-xs text-zinc-500">{pendingNote}</p>}
@@ -451,7 +531,7 @@ export function MembersView() {
                     {roleLabel[i.role]} · {i.emailed_at ? `emailed ${fmtDate(i.emailed_at)}` : "not emailed"} · expires {fmtDate(i.expires_at)}
                   </span>
                   <button className="text-tm-blue hover:underline" onClick={() => resend(i)}>Resend email</button>
-                  <button className="text-tm-blue hover:underline" onClick={() => navigator.clipboard.writeText(inviteUrl(i.token))}>Copy link</button>
+                  <button className="text-tm-blue hover:underline" onClick={() => copyLink(i.token, setPendingNote)}>Copy link</button>
                   {admin && <button className="text-red-600 hover:underline" onClick={() => revoke(i)}>Revoke</button>}
                 </li>
               ))}
@@ -463,6 +543,13 @@ export function MembersView() {
     </ViewShell>
   );
 }
+
+// Copies an invite's join link and says so (the button used to give no sign that anything happened)
+const copyLink = (token: string, note: (text: string) => void) =>
+  navigator.clipboard.writeText(inviteUrl(token)).then(
+    () => note("Link copied"),
+    () => note("Couldn't copy the link. Your browser blocked access to the clipboard."),
+  );
 
 // Emails each new email invite its join link (api/invites/email). Resolves with the addresses that were emailed.
 export async function emailInvites(tokens: string[]): Promise<{ sent: string[]; failed: string[]; error?: string }> {
@@ -484,39 +571,74 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
   const [emailed, setEmailed] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Addresses that already belong to someone in the company: invite_members skips them instead of making an invite
+  const [members, setMembers] = useState<string[]>([]);
+  const csv = useRef<HTMLInputElement>(null);
   const send = async () => {
-    const list = [...new Set(emails.match(/[^\s,;<>"]+@[^\s,;<>"]+\.[a-z]{2,}/gi) ?? [])];
+    const { valid: list, invalid } = parseEmails(emails);
+    // Anything that isn't an address stops the send and stays in the box to fix (it used to be dropped silently)
+    if (invalid.length) return setError(`${invalid.length === 1 ? "This isn't an email address" : "These aren't email addresses"}: ${invalid.join(", ")}. Fix or remove ${invalid.length === 1 ? "it" : "them"} and send again.`);
     if (!list.length) return setError("Enter at least one email address");
     setBusy(true);
+    setError("");
     const { data, error } = await supabase.rpc("invite_members", { p_emails: list, p_role: role });
     setError(friendlyError(error));
     if (data) {
       const created = data as { email: string; token: string; existing: boolean }[];
+      const invited = new Set(created.map((l) => l.email));
       setLinks(created);
+      setMembers(list.filter((e) => !invited.has(e)));
       setEmails("");
-      const r = await emailInvites(created.map((l) => l.token));
+      const r = created.length ? await emailInvites(created.map((l) => l.token)) : { sent: [], failed: [] };
       setEmailed(new Set(r.sent));
       if (r.error || r.failed.length) setError(`${r.error ?? "Some emails couldn't be sent"}. Copy the link for anyone not marked as emailed and send it yourself.`);
       onInvited?.();
     }
     setBusy(false);
   };
+  // Only the file's cells with an @ go into the box: its other columns (names, headers) would all be flagged as
+  // invalid. A malformed address still comes in, so it is pointed out on send rather than lost.
+  const importCsv = async (f: File) => {
+    const found = [...new Set((await f.text()).split(/[\s,;<>"']+/).filter((t) => t.includes("@")))];
+    if (!found.length) return setError(`No email addresses found in ${f.name}`);
+    setError("");
+    setEmails((x) => [x.trim(), found.join("\n")].filter(Boolean).join("\n"));
+  };
   return (
     <Modal title="Invite people" onClose={onClose}>
       <div className="space-y-3">
         <Field label="Email addresses (comma or new line separated, or import a CSV)">
-          <textarea className={`${input} h-24`} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="ana@acme.com, li@acme.com" />
+          <textarea className={`${input} h-24`} value={emails} onChange={(e) => (setError(""), setEmails(e.target.value))} placeholder="ana@acme.com, li@acme.com" />
         </Field>
+        {/* The native file input (with its "No file chosen" text) is hidden behind a button styled like the others */}
         <div className="flex flex-wrap items-center gap-2">
-          <input type="file" accept=".csv,text/csv" className="min-w-0 max-w-full text-xs" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const text = await f.text(); setEmails((x) => `${x}\n${text}`); }} />
-          <select className={`${inputBase} ml-auto w-auto`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+          <button type="button" className={`${btnGhost} shrink-0 whitespace-nowrap`} onClick={() => csv.current?.click()}>
+            Import CSV
+          </button>
+          <input
+            ref={csv}
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) importCsv(f);
+            }}
+          />
+          <select className={`${inputBase} ml-auto w-auto`} value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role">
             {isAdmin(me) && <option value="admin">Admin</option>}
             <option value="member">Member</option>
             <option value="guest">Guest</option>
           </select>
-          <button className={btn} onClick={send} disabled={busy}>{busy ? "Sending…" : "Send invites"}</button>
+          <button className={`${btn} shrink-0 whitespace-nowrap`} onClick={send} disabled={busy}>{busy ? "Sending…" : "Send invites"}</button>
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
+        {members.length > 0 && (
+          <p className="text-sm text-zinc-500">
+            Already in the company, so not invited: {members.join(", ")}
+          </p>
+        )}
         {links.length > 0 && (
           <div className="space-y-1 rounded-xl bg-tm-surface p-3 text-sm">
             <p className="text-zinc-500">Invitations (valid 30 days, single use). They also appear under Members as pending.</p>
@@ -675,11 +797,24 @@ export function MemberCard() {
                 <option value="member">Member</option>
                 <option value="guest">Guest</option>
               </select>
-              <button className={btnGhost} onClick={() => rpc("set_member_status", { p_user: m.user_id, p_active: m.status !== "active" })}>
+              <button
+                className={btnGhost}
+                onClick={async () => {
+                  // Asked like Remove: deactivating signs the person out of the company straight away
+                  if (m.status === "active" && !(await askConfirm(`Deactivate ${displayName(p)}? They lose access to the company until an admin reactivates them. Their messages stay.`, { confirmLabel: "Deactivate", danger: true }))) return;
+                  rpc("set_member_status", { p_user: m.user_id, p_active: m.status !== "active" });
+                }}
+              >
                 {m.status === "active" ? "Deactivate" : "Reactivate"}
               </button>
               {me.role === "owner" && m.status === "active" && (
-                <button className={btnGhost} onClick={async () => (await askConfirm(`Make ${displayName(p)} the owner? You will become an admin.`)) && rpc("transfer_ownership", { p_user: m.user_id })}>
+                <button
+                  className={btnGhost}
+                  onClick={async () =>
+                    (await askConfirm(`Make ${displayName(p)} the owner of the company? You will become an admin, and only they can give ownership back.`, { title: "Transfer ownership?", confirmLabel: "Transfer ownership", danger: true })) &&
+                    rpc("transfer_ownership", { p_user: m.user_id })
+                  }
+                >
                   Transfer ownership
                 </button>
               )}
@@ -854,18 +989,24 @@ export function CompanyView() {
   const [tick, setTick] = useState(0);
   const companyId = company?.id;
 
-  useEffect(() => {
+  const loadLists = useCallback(() => {
     if (!admin || !companyId) return;
     Promise.all([
       supabase.from("company_invites").select("*").eq("company_id", companyId).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }),
       supabase.rpc("pending_join_requests"),
       supabase.from("company_domains").select("domain").eq("company_id", companyId),
     ]).then(([{ data: inv }, { data: req }, { data: dom }]) => {
-      setInvites(inv ?? []);
+      // Used-up invites can't be used any more, so they leave the list (PostgREST can't compare uses to max_uses)
+      setInvites(((inv ?? []) as Invite[]).filter((i) => i.max_uses === null || i.uses < i.max_uses));
       setRequests(req ?? []);
       setDomains((dom ?? []).map((d) => d.domain));
     });
-  }, [companyId, admin, tick]);
+  }, [companyId, admin]);
+  // Also refetched when the member list changes (someone joining is what uses an invite or settles a join request)
+  // and when the window regains focus, so usage counts and used-up invites don't go stale while the page is open
+  const roster = rosterKey(members);
+  useEffect(loadLists, [loadLists, tick, roster]);
+  useRefetchOnFocus(loadLists);
 
   if (!company) return null;
   const done = async (error: { message: string; code?: string } | null, ok: string) => {
@@ -906,7 +1047,7 @@ export function CompanyView() {
                 ["Admins", active.filter((m) => m.role === "admin").map((m) => displayName(profiles[m.user_id])).join(", ") || "–"],
                 ["Email", company.email || "–"],
                 ["Phone", company.phone || "–"],
-                ["Website", company.website ? <a className="text-tm-blue hover:underline" href={company.website} target="_blank" rel="noreferrer">{company.website}</a> : "–"],
+                ["Website", company.website ? (websiteHref(company.website) ? <a className="text-tm-blue hover:underline" href={websiteHref(company.website)!} target="_blank" rel="noreferrer">{company.website}</a> : company.website) : "–"],
                 ["Industry", company.industry || "–"],
                 ["Size", company.size || "–"],
                 ["Address", company.address || "–"],
@@ -1023,8 +1164,16 @@ export function CompanyView() {
               {invites.map((i) => (
                 <li key={i.id} className="flex items-center gap-2 py-1.5">
                   <span className="flex-1 truncate">{i.email ?? "Invite link"} · {roleLabel[i.role]} · {i.uses}/{i.max_uses ?? "∞"} used · expires {fmtDate(i.expires_at)}</span>
-                  <button className="text-tm-blue hover:underline" onClick={() => navigator.clipboard.writeText(inviteUrl(i.token))}>Copy</button>
-                  <button className="text-red-600 hover:underline" onClick={async () => done((await supabase.rpc("revoke_invite", { p_id: i.id })).error, "Invite revoked")}>Revoke</button>
+                  <button className="text-tm-blue hover:underline" onClick={() => copyLink(i.token, (text) => setNotice({ text }))}>Copy</button>
+                  <button
+                    className="text-red-600 hover:underline"
+                    onClick={async () =>
+                      (await askConfirm(`Revoke ${i.email ? `the invitation for ${i.email}` : "this invite link"}? Its link stops working.`, { confirmLabel: "Revoke", danger: true })) &&
+                      done((await supabase.rpc("revoke_invite", { p_id: i.id })).error, "Invite revoked")
+                    }
+                  >
+                    Revoke
+                  </button>
                 </li>
               ))}
             </ul>
@@ -1046,7 +1195,17 @@ export function CompanyView() {
               {domains.map((d) => (
                 <div key={d} className="flex items-center gap-2 text-sm">
                   <span className="flex-1">@{d}</span>
-                  {owner && <button className="text-red-600 hover:underline" onClick={async () => done((await supabase.from("company_domains").delete().eq("domain", d)).error, "Domain removed")}>Remove</button>}
+                  {owner && (
+                    <button
+                      className="text-red-600 hover:underline"
+                      onClick={async () =>
+                        (await askConfirm(`Remove @${d}? People who sign up with it will no longer join automatically. Current members stay.`, { confirmLabel: "Remove", danger: true })) &&
+                        done((await supabase.from("company_domains").delete().eq("domain", d)).error, "Domain removed")
+                      }
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
               ))}
               {owner && (
@@ -1068,8 +1227,11 @@ export function CompanyView() {
             )}
             {owner && (
               <button
-                className="rounded-xl bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-700"
-                onClick={async () => (await askText("Delete company", `This deletes every channel, message and file in ${company.name}. Type the company handle to confirm.`, company.handle)) === company.handle && done((await supabase.rpc("delete_company")).error, "Company deleted")}
+                className={btnDanger}
+                onClick={async () =>
+                  (await askText("Delete company", `This deletes every channel, message and file in ${company.name}. Type the company handle "${company.handle}" to confirm.`, company.handle, { confirmLabel: "Delete company", danger: true, expect: company.handle })) !== null &&
+                  done((await supabase.rpc("delete_company")).error, "Company deleted")
+                }
               >
                 Delete company
               </button>

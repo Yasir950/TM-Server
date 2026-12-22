@@ -24,9 +24,9 @@ The public pricing page (`src/lib/plans.ts`) shows the same numbers. It lists Pr
 ### Admin > Plan (`PlanCard`)
 
 Owners and admins see:
-- The plan name and price ("free", "$X / user / month" or "custom pricing"). If `upgrade_requested_at` is set, they also see "Upgrade requested <date>".
+- The plan name and price ("$0 forever", "$X / user / month" or "custom pricing"). If `upgrade_requested_at` is set, they also see "Upgrade requested <date>".
 - Usage meters for members, file storage, webhooks and workflows, from `company_usage()`. A meter turns amber at 70% and red at 90%. Meters refresh when the `tm-usage-changed` window event fires (`usageChanged()`).
-- History, call size, largest file, and a checklist of which features are on.
+- History, call size, largest file ("unlimited" when the plan has no limit), and a checklist of which features are on ("AI summaries and writing help" is the one `ai_summaries` flag).
 - **Upgrade to Pro** on Free, or **Talk to us about Enterprise** on Pro. Either one opens an optional note field (max 2000 characters) and posts `{ kind: "upgrade", plan, message }` to `/api/contact`. "Compare plans" opens `/pricing`.
 - The `Locked` component shows a dashed "PRO" card in place of admin tools the plan does not include; see [Admin console](admin-console.md).
 
@@ -41,7 +41,7 @@ Owners and admins see:
 | Joining a full call | "This call is full. The <Plan> plan allows up to N people in a call…" (client, [store.tsx](../src/components/chat/store.tsx)) |
 | Third webhook or workflow on Free | "The Free plan allows up to 2 webhooks/workflows. Upgrade to add more." (`enforce_integration_limit`) |
 | Setting retention without `custom_retention` | "Custom message retention is available on the Pro plan" (`guard_company_plan`) |
-| AI summary or rewrite without `ai_summaries` | Refused by the API route through `channel_has_feature` |
+| AI summary or rewrite without `ai_summaries` | Not offered by the web app (the buttons say it is part of Pro); refused by the API route through `channel_feature_access` (402) |
 
 ## How it works
 

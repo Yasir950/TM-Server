@@ -16,9 +16,10 @@ Super admins can also read every conversation of the company they are viewing, i
 
 ### Creating a channel
 
-- Web: in the Home sidebar, click the `+` next to **Channels**. This opens the **Create a channel** modal (`CreateChannel` in `Modals.tsx`). It has three fields: a name (lowercased as you type; characters other than `a-z 0-9 _ - space` are dropped; max 80 characters in the input), an optional topic, and a **Make private** checkbox.
+- Web: in the Home sidebar, click the `+` next to **Channels**. This opens the **Create a channel** modal (`CreateChannel` in `Modals.tsx`). It has three fields: a name (lowercased as you type; characters other than `a-z 0-9 _ - space` are dropped and anything past 80 characters is cut, and when that happens a note under the field says what names may contain), an optional topic (up to 250 characters, as with `/topic`), and a **Make private** checkbox. The name field has focus when the modal opens. An error is cleared as soon as you change anything.
 - Mobile: tap the `+` in the Home header, then **Create a channel** (`new-channel.tsx`). The screen shows a `#slug` preview of the name.
 - Both call the `create_channel(p_name, p_kind, p_topic)` RPC. The server trims the name, turns runs of whitespace into `-` and lowercases it. The channel is created in the caller's current company and the caller becomes its first member.
+- The `channels_normalize_name` trigger applies the same normalising to every new or renamed channel name, however it is written (create, rename, convert), and refuses a name over 80 characters with `channel name is too long`, shown on web as "Channel names can be at most 80 characters." Names that were already longer stay until the channel is renamed ([p3_channels](../supabase/migrations/20261224010000_p3_channels.sql)).
 - Guests cannot create channels: the RPC raises `guests cannot create channels`.
 - A name is required. The web modal disables **Create** until the name has a non-space character, the RPC raises `channel name is required`, and the `channels_name_not_blank` check constraint keeps every non-DM channel's trimmed name non-empty (also for renames) ([p2_channels_search](../supabase/migrations/20261223010000_p2_channels_search.sql)).
 - If the name is taken in the company, the unique index `channels_name_key` fails and the UI shows "That name is already taken."
@@ -26,14 +27,14 @@ Super admins can also read every conversation of the company they are viewing, i
 
 ### Browsing and joining channels
 
-- Web: **+ Browse channels** under the Channels section opens `BrowseChannels`. It lists the company's non-archived, non-DM channels with member counts and topics. The search box filters by name only. **Join** inserts the user's own `channel_members` row and opens the channel. **Open** appears for channels you are already in. **Show archived channels** lists the archived ones instead; **View** opens one read-only without joining, and members can unarchive it from the archived banner or details.
+- Web: **+ Browse channels** under the Channels section opens `BrowseChannels`. It lists the company's non-archived, non-DM channels with member counts ("1 member", "2 members") and topics. The search box filters by name only. **Join** inserts the user's own `channel_members` row and opens the channel (an error is shown in the modal if that fails). **Open** appears for channels you are already in. **Show archived channels** lists the archived ones instead; **View** opens one read-only without joining, and members can unarchive it from the archived banner or details.
 - Web: opening a public channel you are not in (a permalink `?c=`, a search result or an archived channel) shows its history read-only with a **Join channel** button. A conversation you can't read (private, another workspace, missing) shows "This conversation isn't available".
 - Mobile: `+` → **Browse channels** (`browse.tsx`). Search matches name and topic. Tapping a channel joins it (when you are not a member) and opens it.
 - Only public channels can be self-joined (RLS policy "join or add"). The list query does not filter by kind, but RLS only returns private channels the user is already in.
 
 ### Starting a DM
 
-- Web: the `+` next to **Direct messages** in the Home sidebar, or the `+` in the DMs tab header, opens **New message** (`NewDM`). Pick one or more people with `PeoplePicker` (search by display name or username). **Go to conversation** calls `get_or_create_dm(p_user_ids)`. You can also pick yourself to get a self-DM.
+- Web: the `+` next to **Direct messages** in the Home sidebar, or the `+` in the DMs tab header, opens **New message** (`NewDM`). Pick one or more people with `PeoplePicker` (search by display name or username). Picked people are shown as chips above the search and their rows stay highlighted with a tick; your own row is marked "(you)". **Go to conversation** calls `get_or_create_dm(p_user_ids)`. You can also pick yourself to get a self-DM.
 - Web quick switcher (Ctrl/Cmd+K): typing a person's name lists them. Choosing one calls `get_or_create_dm([id])`.
 - Mobile: `+` → **New message** (`new-dm.tsx`). The picker excludes yourself and allows at most 8 picks. With nobody picked, the button reads **Message yourself** and creates the self-DM. The DMs tab also lists "Start a conversation" rows for everyone you have no 1:1 DM with yet.
 - `get_or_create_dm` adds the caller, de-duplicates and sorts the ids, and returns the existing DM whose member set is exactly that set in the current company. Otherwise it creates a new one.
@@ -47,12 +48,12 @@ Open the DM's details. When the DM has 3 or more members, **Convert to private c
 
 ### Channel details
 
-The channel header (web: the title button or the member-faces button; mobile: the info icon in `c/[id].tsx`) opens Channel details. On web this is `ChannelDetails`, which docks in the right pane. On mobile it is the `details/[id].tsx` screen. It has these tabs:
+The channel header (web: the title button, which opens the About tab, or the member-faces button, which opens Members; mobile: the info icon in `c/[id].tsx`) opens Channel details. On web this is `ChannelDetails`, which docks in the right pane. On mobile it is the `details/[id].tsx` screen. It has these tabs:
 
 | Tab | Contents |
 | --- | --- |
-| About | Channel name and topic (channels only; saved on blur), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), Archive/Unarchive and Leave (channels only). Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
-| Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link only appears for private channels; on mobile it appears for every non-DM channel. |
+| About | Channel name and topic (channels only; saved on blur; the name follows the same rules as creating a channel), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), **Close conversation** (DMs, web), Archive/Unarchive and Leave (channels only). On web the per-member controls (notifications, star, mute, close, archive, leave) and editing name and topic are only offered to members, not to a super admin viewing a conversation they aren't in. Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
+| Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link only appears for private channels you are in, and a failed add keeps the picker open with the error; on mobile it appears for every non-DM channel. |
 | Pinned | Pinned messages, newest pin first. Click one to jump to it. |
 | Files | Attachments from the last 100 messages that have files. Click one to jump to its message. |
 | Integrations (web) / Hooks (mobile) | Incoming webhooks. Only shown to super admins, and only for channels. See [Integrations](integrations.md). |
@@ -60,7 +61,7 @@ The channel header (web: the title button or the member-faces button; mobile: th
 ### Renaming, topic and archiving
 
 - Any member of a channel can rename it, change the topic or archive it. The RLS policy "members update channel" allows updates by any member when `kind <> 'dm'`. There is no owner or admin check.
-- The topic is shown in the channel header on large screens. It can also be set with `/topic` (see [Slash commands](slash-commands.md)), which truncates it to 250 characters.
+- The topic is shown in the channel header on large screens, after the name; when space runs short the topic is cut first, so the name keeps its room. A rename shows up live in the header and in the message box's "Message #name" placeholder. The topic can also be set with `/topic` (see [Slash commands](slash-commands.md)), which truncates it to 250 characters.
 - Archiving sets `channels.archived = true`. Web asks for confirmation before archiving; mobile asks for both archive and unarchive. An archived channel:
   - disappears from the sidebar and the quick switcher, and moves to Browse's **Show archived channels** list;
   - keeps its history readable;
@@ -69,7 +70,7 @@ The channel header (web: the title button or the member-faces button; mobile: th
 
 ### Leaving
 
-- **Leave channel** in details, or `/leave`, deletes your own `channel_members` row. Mobile asks for confirmation; web does not. `#general` can't be left.
+- **Leave channel** in details, or `/leave`, deletes your own `channel_members` row. Mobile asks for confirmation; web asks only for private channels (the details button, not `/leave`), since getting back in takes someone to add you. `#general` can't be left.
 - The "leave" RLS policy only allows deleting your own row and only for non-DM conversations, so DMs cannot be left.
 - Leaving a private channel means you need someone to add you back.
 
@@ -90,7 +91,7 @@ These are per-user settings stored on the `channel_members` row and changed thro
 
 From a message's menu (web: `⋯` → **Mark unread**; mobile: long-press → **Mark unread**, not offered inside threads). This moves your read cursor (`channel_members.last_read_at`) to 1 ms before that message's `created_at` and reloads the counts.
 
-- On web the store also sets `heldRead` to that conversation, so the automatic "mark read while visible" is skipped until you navigate to another conversation or view.
+- On web the store also sets `heldRead` to that conversation, so the automatic "mark read while visible" is skipped until you navigate to another conversation or view. The open conversation shows the "New" line from that message straight away (it follows the cursor whenever it moves back).
 - Mobile has no such hold: the cursor stays where you put it until the conversation's effect runs again, which happens when a new message arrives or you reopen the conversation.
 
 ## Sidebar and rail (web and desktop)
@@ -130,13 +131,19 @@ From top to bottom:
 9. **Channels**: sorted by name. The `+` creates a channel; **+ Browse channels** sits at the bottom.
 10. **Direct messages**: sorted by the latest preview time, newest first.
 
-Sections can be collapsed. The collapsed state is component state only and is not persisted.
+Sections can be collapsed. A collapsed section still lists the open conversation and those with something new (unread messages or followed-thread replies unless muted, and mentions always), as in Slack. The collapsed state is component state only and is not persisted.
+
+### Closing a DM
+
+Hovering a DM in the sidebar or the DMs tab (or tabbing to it) shows an **×** in place of its badge; the About tab of its details has **Close conversation** too. Closing hides the DM for you only, by setting `channel_members.hidden_at` to the time of its latest message ([p3_channels](../supabase/migrations/20261224010000_p3_channels.sql)). It doesn't leave the DM or mark it read, but its unread messages from before it was closed no longer count toward the rail's DM badge. It comes back by itself when a newer message arrives, and opening it again (New message, the quick switcher, a profile, a link) clears `hidden_at`. Closing the open DM also closes it in the main pane. Mobile doesn't hide closed DMs yet.
 
 Each sidebar `Item` shows:
 
 - an icon: a channel-kind icon, an avatar with presence for a 1:1 DM, or a member-count tile for a group DM;
 - the DM partner's in-call icon and status emoji;
+- for DMs, an **×** on hover that closes the conversation (see [Closing a DM](#closing-a-dm));
 - a headphones count while a call is running there;
+- a pencil when its message box holds unsent text (a [draft](messaging.md#drafts)) and nothing is unread there (not on the open conversation);
 - a blue dot when followed threads in it have new replies but the channel itself has nothing unread;
 - a badge: green with the mention count when there are mentions, otherwise grey with the unread count (hidden when muted).
 
@@ -144,7 +151,7 @@ The name is bold when there is anything unread and the item is not active or mut
 
 ### DMs tab (`DmList`)
 
-Lists every non-archived DM, newest activity first. Each row shows the avatar (or member count), the title, the time of the last message (or its day if not today), a "You: " prefix on your own last message, and a green unread badge.
+Lists every non-archived DM you haven't closed, newest activity first. Each row shows the avatar (or member count), the title, the time of the last message (or its day if not today), a "You: " prefix on your own last message, and a green unread badge. A DM with a [draft](messaging.md#drafts) (other than the open one) shows "**Draft:** <text>" in place of the last message.
 
 ### Activity tab (`ActivityList`)
 
@@ -157,7 +164,9 @@ The list refetches whenever the total mention count changes. **Mark all read** m
 
 ### Quick switcher
 
-Ctrl/Cmd+K opens `QuickSwitcher`. It lists your non-archived conversations whose title contains the text, most unread first. When there is text, people are listed too. At most 12 results show. Use the arrow keys and Enter to choose; Escape closes it.
+Ctrl/Cmd+K, or the conversations button next to the search box (desktop widths), opens `QuickSwitcher`. It lists your non-archived conversations whose title contains the text, most unread first. When there is text, people are listed too. At most 12 results show. Use the arrow keys and Enter to choose; Escape closes it.
+
+**Alt+Up/Down** opens the previous/next conversation in the order the sidebar (or the DMs tab) shows them right now: rows hidden by a collapsed section and closed DMs are skipped, as on screen. It reads the sidebar's rows (`data-conversation`) rather than recomputing the order. **Esc** marks the open conversation read and clears its "New" line. See [Messaging](messaging.md) for the other keys.
 
 ### Tab title
 
@@ -235,7 +244,8 @@ Opening a thread calls `markThreadRead`, which upserts `thread_reads`. Followed-
 | --- | --- | --- |
 | `channels` (`id, name, topic, kind, created_by, archived, company_id, created_at`) | Conversations | [phase1_core_messaging](../supabase/migrations/20261102000000_phase1_core_messaging.sql), `company_id` in [phase4_companies](../supabase/migrations/20261102050000_phase4_companies.sql) |
 | `channels_name_key` unique index on `(company_id, lower(name)) where kind <> 'dm'` | Unique names per company | [phase4_companies](../supabase/migrations/20261102050000_phase4_companies.sql) |
-| `channel_members` (`channel_id, user_id, last_read_at, muted, joined_at, starred, notify`) | Membership plus per-user read cursor and preferences | [phase1_core_messaging](../supabase/migrations/20261102000000_phase1_core_messaging.sql), `starred`/`notify` in [phase1_complete](../supabase/migrations/20261102010000_phase1_complete.sql) |
+| `channel_members` (`channel_id, user_id, last_read_at, muted, joined_at, starred, notify, hidden_at`) | Membership plus per-user read cursor and preferences (`hidden_at`: when a DM was closed) | [phase1_core_messaging](../supabase/migrations/20261102000000_phase1_core_messaging.sql), `starred`/`notify` in [phase1_complete](../supabase/migrations/20261102010000_phase1_complete.sql), `hidden_at` in [p3_channels](../supabase/migrations/20261224010000_p3_channels.sql) |
+| `channels_normalize_name` trigger (`normalize_channel_name`) | Trims, lowercases and hyphenates new and renamed channel names; refuses more than 80 characters | [p3_channels](../supabase/migrations/20261224010000_p3_channels.sql) |
 | `thread_reads` (`user_id, message_id, last_read_at`) | Per-thread read cursor; RLS: own rows only | [thread_unreads](../supabase/migrations/20261102030000_thread_unreads.sql) |
 | `is_member(cid)` | Caller is in the channel **and** an active member of its company | [phase4_companies](../supabase/migrations/20261102050000_phase4_companies.sql) |
 | `can_read(cid)` | Public channel for a non-guest company member, or `is_member`, or a super admin viewing that company | [super_admin](../supabase/migrations/20261104000000_super_admin.sql) |

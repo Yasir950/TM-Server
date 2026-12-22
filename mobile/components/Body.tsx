@@ -58,7 +58,9 @@ export default function Body({ text }: { text: string }) {
 
 const LIST = /^( *)(?:[-•]|(\d+)\.) (.*)$/;
 // One token per alternative: code, [text](url), bare url, *bold*, _italic_, ~strike~, @mention, #channel
-const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s]*[^\s.,;:!?)])|(?<=^|[\s(])\*([^*\n]+)\*|(?<=^|[\s(])_([^_\n]+)_|(?<=^|[\s(])~([^~\n]+)~|(?<=^|\s)@([a-z0-9_.-]+)|(?<=^|\s)#([a-z0-9_-]+)/gi;
+// _italic_ may hold underscores ("/me renames snake_case"): it ends at an underscore not followed by a letter or digit
+// A bare url stops before "<", ">" or '"', as on the web ("<https://x.com>" links just the address)
+const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])|(?<=^|[\s(])\*([^*\n]+)\*|(?<=^|[\s(])_([^\s_](?:[^\n]*?[^\s_])??)_(?![a-z0-9_])|(?<=^|[\s(])~([^~\n]+)~|(?<=^|\s)@([a-z0-9_.-]+)|(?<=^|\s)#([a-z0-9_-]+)/gi;
 
 function inline(s: string, key: string, users: Set<string>, chans: Set<string>): ReactNode[] {
   const out: ReactNode[] = [];

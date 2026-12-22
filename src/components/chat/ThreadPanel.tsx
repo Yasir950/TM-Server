@@ -4,13 +4,17 @@ import { useEffect } from "react";
 import { useChat } from "./store";
 import { useMessages, toggleReaction } from "./useMessages";
 import { MessageList } from "./ChannelView";
+import { editLastMessage } from "./MessageItem";
 import Composer from "./Composer";
 import { MobileBack } from "./Views";
 import { SummarizeButton } from "./Summarize";
+import { TypingLine, useTyping } from "./typing";
 
 export default function ThreadPanel({ messageId, channelId }: { messageId: string; channelId: string }) {
-  const { me, channels, memberships, setThread, channelTitle, markThreadRead } = useChat();
+  const { me, channels, memberships, profiles, setThread, channelTitle, markThreadRead } = useChat();
   const { messages, reactions, setReactions, upsert, loading } = useMessages(channelId, messageId);
+  // Who is replying in this thread: the conversation's typing room, scoped to this thread (typing.tsx)
+  const [typing, sendTyping] = useTyping(channelId, messageId, me.id);
   const parent = messages[0];
   const channel = channels[channelId];
 
@@ -36,12 +40,15 @@ export default function ThreadPanel({ messageId, channelId }: { messageId: strin
         </button>
       </header>
       <MessageList messages={messages} reactions={reactions} loading={loading} inThread onReact={(m, e) => toggleReaction(m, e, me.id, reactions, setReactions)} />
+      <TypingLine typing={typing} messages={messages} profiles={profiles} className="px-5" />
       {parent && !parent.deleted_at && memberships[channelId] && (
         <Composer
           channelId={channelId}
           parentId={messageId}
           placeholder="Reply…"
           onSent={upsert}
+          onTyping={sendTyping}
+          onEditLast={() => editLastMessage(messages, me.id, true)}
           alsoSendLabel={channel?.kind === "dm" ? "Also send as direct message" : `Also send to #${channel?.name}`}
         />
       )}

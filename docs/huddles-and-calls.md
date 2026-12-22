@@ -11,8 +11,10 @@ signalling, presence and rings, and no media server is involved. Calls work in t
   [ChannelView.tsx](../src/components/chat/ChannelView.tsx)), from a member card ([Company.tsx](../src/components/chat/Company.tsx)
   opens a DM and calls it) or from a meeting ([Meetings](meetings.md)).
 - **Ringing.** Starting a call that is not already running rings everyone else in the conversation: the DM members, or all
-  `channel_members` of a channel. The caller hears a ringback tone for up to 30 seconds; after that the call stays open but stops ringing.
-  If everyone rung declines before anyone answers, the ringback stops at once and the call shows "Declined".
+  `channel_members` of a channel. The caller hears a ringback tone and sees "Calling…" while those rings last (up to 30
+  seconds); after that the call stays open, stops ringing and shows "No answer". If everyone rung declines before anyone
+  answers, the ringback stops at once and the call shows "Declined". With nobody to ring (a channel with no other members,
+  or a live meeting already calling everyone) there is no ringback or "Calling…": the call just waits for others to join.
   If a scheduled meeting in that channel is live, the meeting's own ring is used instead.
 - **Incoming call dialog** (`IncomingHuddle`): avatar, "X is calling you" / channel name / "Scheduled Meet starting", with
   Answer and Decline. Rings for 30 seconds, plays a ringtone (silent in DND), flashes the tab title, and stops at once if the
@@ -20,7 +22,8 @@ signalling, presence and rings, and no media server is involved. Calls work in t
 - **In the call:** mute/unmute, camera on/off, share screen (desktop browsers only), raise/lower hand (with a sound for
   others), emoji reactions (👍 ❤️ 😂 🎉 👏 😮 🙏 🔥), pin a person or screen to the main stage, full screen, add people (search
   members, "Invite" rings them, "Ringing…" while pending), minimize to a draggable floating box (position stored in
-  `localStorage["tm:huddle-pos"]`), and leave. A speaking indicator shows who is talking. Starting a screen share
+  `localStorage["tm:huddle-pos"]`; until it is dragged it docks bottom-left, or just above the composer where it would cover
+  the composer's controls, shortened on a short window), and leave. A speaking indicator shows who is talking. Starting a screen share
   automatically expands the call for others and focuses the screen.
 - **In-call indicator:** a green headphones icon next to anyone currently in any call in the workspace
   ([InCall.tsx](../src/components/chat/InCall.tsx)); it never reveals which call.
@@ -30,7 +33,7 @@ signalling, presence and rings, and no media server is involved. Calls work in t
 - **Reconnecting.** A dropped realtime connection or a peer whose presence vanished shows "Reconnecting…" in the status and
   an amber banner ("Connection lost. Reconnecting…" / "Someone's connection dropped. Reconnecting…") until it recovers.
 - **One call per person.** Joining in another tab hands the call over quietly; the other tab shows a "Meet open elsewhere"
-  bar (`HuddleElsewhere`) with *Move the call to this tab* and *Leave*. Joining on another device moves the call there with
+  bar (`HuddleElsewhere`) with *Move the call to this tab* and *Leave*; like the docked call box, it sits just above the composer instead of covering its buttons. Joining on another device moves the call there with
   a "Meet moved" toast. A reload within 60 seconds rejoins the same call with the same mute state.
 
 ### Plan limits

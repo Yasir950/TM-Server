@@ -8,6 +8,9 @@ Messaging covers posting messages in channels and DMs, plus everything around a 
 - **Enter** sends. **Shift+Enter** inserts a new line, continues a list or exits an empty list item or quote. Inside a code block, Enter is a new line and **Ctrl/Cmd+Enter** sends.
 - The toolbar has: attach files (also drag-and-drop or paste), show/hide the formatting bar (remembered in `localStorage` key `tm:formatbar`), emoji picker, insert `@`, [AI rewrite](ai-features.md), record a video or audio clip ([Clips](clips.md)), and Send.
 - Formatting bar and shortcuts: Bold (Mod+B), Italic (Mod+I), Strike (Mod+Shift+X), Code (Mod+Shift+C), Quote (Mod+Shift+9), Link (Mod+Shift+U, opens a link form), numbered list (Mod+Shift+7), bulleted list (Mod+Shift+8), code block. Typing `*x*`, `_x_` or `~x~` converts to formatting as you type or paste.
+- The link form only accepts a web address: `http(s)://` anything, or a bare domain such as `example.com/page` (a dot and a real-looking top-level domain, `localhost` or an IP address), which gets `https://` in front. Anything else shows "Enter a web address" and isn't saved.
+- **Up** in an empty message box edits your newest message in that conversation (or in the open thread, from the thread's box). Call logs are skipped. Esc or saving returns to the message box.
+- The box and messages use `dir="auto"`, so right-to-left text (Arabic, Hebrew, Persian) reads right to left with its punctuation in place.
 - Typing `/` opens the [slash command](slash-commands.md) picker.
 - In a thread composer there is a checkbox **"Also send to #channel"** (or "Also send as direct message"), which sets `also_in_channel` so the reply also appears in the main timeline.
 
@@ -36,10 +39,13 @@ All input is HTML-escaped before markup is added, so the rendered HTML is safe t
 Hovering or focusing a message (web), right-clicking it, long-pressing it or tapping its "⋯" button (touch screens), or long-pressing it (mobile) offers the actions below. On the web the menu and reaction picker float over the page and flip above the message when there is no room below.
 - Quick reactions (👍 ✅ 😂 on hover, plus a full picker), **Save for later**, reply in thread.
 - **Copy link** (`/?c=<channel>&m=<id>`; thread replies link to their parent unless also sent to the channel), **Mark unread**, **Pin/Unpin** (any member, through the `toggle_pin` RPC). Mobile also has **Copy text**.
-- Own messages only: **Edit** (inline rich editor; Esc cancels, Enter saves; sets `edited_at` and shows "(edited)"). Call-log messages cannot be edited. **Delete** asks for confirmation, then soft-deletes: `deleted_at` is set, and `body` and `attachments` are cleared. The message then shows "This message was deleted."
+- Own messages only: **Edit** (inline rich editor; Esc cancels, Enter saves; sets `edited_at` and shows "(edited)", whose tooltip has the edit time). Emptying a message with files removes only its text. Emptying one without files turns Save into **Delete**, which asks before deleting the message; cancelling goes back to editing. A failed save shows an alert. Call-log messages cannot be edited. **Delete** asks for confirmation, then soft-deletes: `deleted_at` is set, and `body` and `attachments` are cleared. The message then shows "This message was deleted."
 
 ### Reactions
-Clicking an emoji toggles your reaction. Reactions are grouped by emoji with the list of reactors. They are applied optimistically and synced through realtime.
+Clicking an emoji toggles your reaction. Reactions are grouped by emoji with the list of reactors, in the order each emoji was first used on the message (`reactions.created_at`), so toggling one never moves the pills. They are applied optimistically and synced through realtime.
+
+### Times
+A message shows its time; hovering it (or the hover time of a grouped message) shows the full date and time. "Last reply" under a thread parent includes the day when it wasn't today.
 
 ### Threads
 - Replying to a message opens the thread panel (web: right-hand side panel; mobile: `t/` screen). The parent shows "N replies" with the unread count.
@@ -57,6 +63,7 @@ Clicking an emoji toggles your reaction. Reactions are grouped by emoji with the
 | Enterprise | 250 MB | unlimited |
 
 (Values from the seed in [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql). See [Plans and billing](plans-and-billing.md).)
+- The web composer refuses a file over `plan.max_file_bytes` as soon as it is added (and again at Send), naming the file and the limit; a dropped folder or an empty file is refused too. Pending files show as chips (a preview for images and clips, the full name on hover) with their own ×. In a message, a file card shows the extension (or a clip icon when the name has none), the size and a download icon, and never gets wider than the message.
 - The client checks `plan.max_file_bytes` before uploading, and the `attachments_size_limit` trigger on `storage.objects` enforces it in the database ([p2_files_notifications](../supabase/migrations/20261223030000_p2_files_notifications.sql)). The bucket itself allows 250 MB for everyone.
 - Uploads go to the private `attachments` bucket at `<channel_id>/<uuid>/<filename>`. Uploads are refused once the company's storage is used up (`can_upload`), and the client turns that RLS error into a readable message.
 - Each attachment is stored in `messages.attachments` as `{name, path, size, type}`, plus clip metadata (`duration`, `peaks`) for recordings. The files are displayed through signed URLs valid for 1 hour, cached per path until 5 minutes before they expire; media that fails to load is signed again, and Download (file cards and the image viewer) always signs a fresh link that saves the file.
@@ -66,21 +73,25 @@ Clicking an emoji toggles your reaction. Reactions are grouped by emoji with the
 The first `http(s)` URL in a message is unfurled through `GET /api/unfurl` (title, description, image, site). On the web, results are cached per URL in memory.
 
 ### Typing indicator and presence
-- Typing is a Supabase **broadcast** on the channel `typing:<channelId>` (event `typing`, payload `{ user }`). It is sent at most once every 2.5 s, shown for 4 s, and cleared once that person's message arrives. It is displayed as "X is typing" or "X, Y are typing".
+- Typing is a Supabase **broadcast** on the channel `typing:<channelId>` (event `typing`, payload `{ user }`, plus `thread: <parent id>` when typing a thread reply). It is sent at most once every 2.5 s, shown for 4 s, and cleared once that person's message arrives. It is displayed as "X is typing" or "X, Y are typing", under the conversation's messages and under a thread's replies (web thread panel and mobile thread screen). Each place only shows its own: a thread's keystrokes don't show in the channel, and payloads without `thread` (older clients) count as the channel's.
+- The conversation and a thread open beside it share the one room: [typing.tsx](../src/components/chat/typing.tsx) on the web and [mobile/lib/typing.ts](../mobile/lib/typing.ts) join it per view and remove it when the last view leaves.
 - Online/away presence is handled by the chat store. See [Companies and members](companies-and-members.md).
 
 ### Drafts
-Unsent text is saved per conversation and thread under the key `tm:draft:<channelId>:<parentId|''>`. The web uses `localStorage` and mobile uses `AsyncStorage`. The draft is removed when the composer is emptied or the message is sent. Attachments are not kept in drafts.
+Unsent text is saved per person, conversation and thread under the key `tm:draft:<userId>:<channelId>:<parentId|''>` ([drafts.ts](../src/components/chat/drafts.ts) on the web). The user id keeps one person's drafts from showing to the next person who signs in on the same browser or device. The web uses `localStorage` and mobile uses `AsyncStorage`. The draft is removed when the composer is emptied or the message is sent. Attachments are not kept in drafts. Drafts saved under the older unscoped key `tm:draft:<channelId>:<parentId|''>` can't be told apart by person: the web deletes them on load, and mobile no longer reads them.
+
+On the web, a conversation whose own message box (not a thread's) has a draft shows a pencil in the sidebar, and in the DMs tab its preview reads "**Draft:** <text>", as in Slack. Other tabs' typing updates this through the `storage` event.
 
 ### Saved items
 The bookmark action toggles a row in `saved_items`. The **Saved** view (web) and `saved` screen (mobile) list saved messages. Saved ids are loaded once into a module-level store that all message rows share. On the web, a saved message that was deleted (and has no replies), or that can no longer be read, shows as "This message was deleted." / "This message is no longer available." with a **Remove** button, since there is no message row left to unsave it from.
 
 ### Reminders
-- Created with `/remind` ([Slash commands](slash-commands.md)). The **Reminders** view (web) and `reminders` screen (mobile) list upcoming and done reminders, and reminders can be deleted there.
+- Created with `/remind` ([Slash commands](slash-commands.md)), or on the web from the form at the top of the **Reminders** view (text, and "In 20 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 9:00", "Next week" (Monday 9:00) or a picked date and time).
+- The **Reminders** view (web) and `reminders` screen (mobile) list upcoming and done reminders, and reminders can be deleted there. On the web, the text shows without its mrkdwn markers, times read "Today at …", "Tomorrow at …" or the full day (with the year when it isn't this year), and each upcoming reminder has **Complete** (sets `done_at`, so it never fires) and **Snooze…**; a done one has **Remind again…**. Snoozing sets a new `remind_at` and clears `done_at`, so it fires again at the new time.
 - `fire_reminders()` posts "⏰ Reminder: <text>" with `bot_name = 'Reminders'` into the user's self-DM (creating it if needed) and sets `done_at`. It runs every minute through `pg_cron` when that extension is available, and every signed-in client also calls it every 30 s for its own reminders.
 
 ### Search
-Opened from the search box. It returns the 50 newest matches (Postgres full-text search on the `fts` column with the `simple` config), skipping deleted messages. RLS and the plan's history window apply. Results come from the current workspace only: every conversation you are in, plus its public channels you have not joined (opening one of those shows it read-only with a **Join channel** button).
+Opened from the search box (Ctrl/Cmd+G focuses it; the chip in the box shows that shortcut). It returns the 50 newest matches (Postgres full-text search on the `fts` column with the `simple` config), skipping deleted messages. RLS and the plan's history window apply. Results come from the current workspace only: every conversation you are in, plus its public channels you have not joined (opening one of those shows it read-only with a **Join channel** button).
 
 On the web, the words are turned into a `to_tsquery` (`searchQuery` in `Views.tsx`):
 
@@ -97,12 +108,16 @@ On the web, the words are turned into a `to_tsquery` (`searchQuery` in `Views.ts
 | `has:file` / `has:link` / `has:pin` | Has attachments / body contains `http` / pinned |
 | `is:thread` | Thread replies only |
 
+While the web results page is open it listens for message updates: when a shown result is edited or deleted, or a message is edited to contain a searched word, the search runs again (once per burst of edits), so results don't keep old text. On phones each result shows a short date ("3:04 PM", "Dec 21") so the author, conversation and time fit on one line; the full date is in the tooltip.
+
 The web results page has toggle chips for `has:link`, `has:file`, `has:pin` and `is:thread`. Mobile has its own parser in [search.tsx](../mobile/app/search.tsx), which still uses `websearch` syntax (whole words, so no prefix matching), UTC dates, does not limit results to the current workspace, and resolves `in:` only against conversations you are in.
 
 ## How it works
 - **Loading:** `useMessages(channelId, parentId)` loads pages of 50 top-level messages (`parent_id is null or also_in_channel`) and older pages on demand. For a thread it loads the parent plus all replies. Reactions are fetched for each page.
-- **Scrolling (web):** the list stays at the bottom while you are there, including while images and previews load. Only a new message of your own pulls you down from further up; edits, reactions and deletions never move the list. Scrolled up, a "N new messages" / "Jump to latest" button appears.
-- **Keyboard (web):** the message list is one tab stop (`role="feed"`). Up/Down/Home/End move between messages, Enter moves into the focused message's actions, Tab past its last control and Esc go to the message box. Each conversation also has a "Skip to message box" link.
+- **Scrolling (web):** the list stays at the bottom while you are there, including while images and previews load (a `ResizeObserver` on the list's content). Only a new message of your own pulls you down from further up; edits, reactions and deletions never move the list. Scrolled up, a "N new messages" / "Jump to latest" button appears; jumping keeps following the bottom while the list grows on the way down, until you scroll yourself.
+- **Keyboard (web):** the message list is one tab stop (`role="feed"`, each message an `article` labelled with its author and full date). Up/Down/Home/End move between messages, Enter moves into the focused message's actions, Tab past its last control and Esc go to the message box. Each conversation also has a "Skip to message box" link.
+- **Other shortcuts (web):** Ctrl/Cmd+K quick switcher; Ctrl/Cmd+G search box; **Alt+Up/Down** previous/next conversation in the order the sidebar lists them (a collapsed section's hidden rows and closed DMs are skipped); **Esc** marks the open conversation read and clears its "New" line (not while a dialog is open, or when the key closed something else); **Up** in an empty message box edits your last message.
+- **Screen readers (web):** new messages from others are announced through a polite `role="status"` region next to the list ("Name: text", or "N new messages" for a batch); older pages loading are not read out. The message box is a labelled textbox ("Message #general", "Reply…", "Edit message"); the mention list is a `listbox`; reaction pills say who reacted and whether you did (`aria-pressed`).
 - **Realtime:** the channel `msgs:<channelId>:<parentId|root>:<n>` subscribes to INSERT/UPDATE on `messages` and INSERT on `reactions` filtered by `channel_id`, and to DELETE on `reactions` (unfiltered). Edits and soft-deletes arrive as UPDATEs.
 - **Sending (web):** convert the editor content to mrkdwn (`toMrkdwn`) → run a slash command if the text is one → check sizes and upload files → `resolveMentions` → `insert` into `messages` → clear the draft. Mobile follows the same steps in [mobile/components/Composer.tsx](../mobile/components/Composer.tsx).
 - **History limit:** the restrictive RLS policy `plan history` (`in_history`) hides messages older than the plan's `history_days` (90 on Free). `apply_retention()` deletes unpinned messages after `purge_days` or the company's custom retention.
@@ -142,7 +157,7 @@ The unfurl route resolves the hostname and refuses loopback, private, link-local
 - [MessageItem.tsx](../src/components/chat/MessageItem.tsx): message row, actions, edit box, reactions, unfurl card, call card.
 - [ThreadPanel.tsx](../src/components/chat/ThreadPanel.tsx): thread side panel.
 - [useMessages.ts](../src/components/chat/useMessages.ts): paging, realtime, saved store, reaction toggling.
-- [ChannelView.tsx](../src/components/chat/ChannelView.tsx): message list and typing indicator.
+- [ChannelView.tsx](../src/components/chat/ChannelView.tsx): message list. [typing.tsx](../src/components/chat/typing.tsx): typing indicator (conversation and thread).
 - [Views.tsx](../src/components/chat/Views.tsx): Threads, Saved, Search, Reminders views.
 - [BlockKit.tsx](../src/components/chat/BlockKit.tsx): Block Kit rendering ([Integrations](integrations.md)).
 - [src/lib/format.ts](../src/lib/format.ts): mrkdwn ↔ HTML/editor conversion. [src/lib/mentions.ts](../src/lib/mentions.ts): `resolveMentions`.

@@ -24,6 +24,9 @@ The "Schedule a meeting" form has:
 | Invite | Search by name. Eligible: DM members; private channel members; for a public channel, its members or any non-guest. "Invite everyone here" fills in all members of a DM/private channel. At least one invitee is required |
 | Agenda or notes | Optional, max 2000 chars |
 
+An error under the form ("Pick a start time in the future", "Invite at least one person", or one from the server) is cleared as
+soon as any field changes; **Schedule** checks again.
+
 On success a message from the "Meetings" bot is posted: "📅 Scheduled *Title* for <when> (<n> min). Everyone invited will be
 called when it starts." The `<when>` label (e.g. "Mon, Dec 22, 3:30 PM PST") is built by the server from `p_starts_at` in the
 organizer's time zone, which the web client sends as `p_time_zone` (the browser's IANA zone); an unknown or missing zone falls
@@ -33,7 +36,8 @@ back to UTC. Invitees are mentioned.
 
 `MeetingsView` (sidebar view `"meetings"`) lists meetings you are invited to: upcoming and live first, then a "Past and
 cancelled" section. Each card shows the date, time range, place ("Direct call" or `#channel`), organizer, description,
-up to 8 invitee avatars (accepted get a green dot, declined are greyed out) and "N going".
+up to 8 invitee avatars (accepted get a green dot, declined are greyed out) and "N going", which counts only people who
+accepted (the organizer always has); hovering lists every invitee with "going", "declined" or "no reply yet".
 
 - **Going / Decline**: invitees other than the organizer can respond until the meeting ends (`respond_meeting`). The server
   also refuses responses to cancelled or ended meetings and from the organizer.
@@ -50,6 +54,9 @@ up to 8 invitee avatars (accepted get a green dot, declined are greyed out) and 
 - From the start time until the earlier of the meeting end or 10 minutes after start, invitees are rung once per browser
   (keys `tm:meeting:soon:<id>` and `tm:meeting:ring:<id>` in localStorage). The dialog reads "Scheduled Meet starting", shows
   the organizer and how many have joined, and keeps ringing while no one has joined yet. The desktop app shows its ring window.
+- The organizer is not rung by their own meeting: they get a chime and a 30-second toast "<title> is starting · Your meeting ·
+  click to join the call" instead (and their 5-minute heads-up says they'll be reminded to join). The mobile app still rings
+  the organizer.
 - Starting an ad-hoc call in a conversation with a live meeting does not ring everyone again.
 
 ## How it works

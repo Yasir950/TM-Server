@@ -14,7 +14,7 @@ export type CommandCtx = {
 export type CommandResult = { body?: string; notice?: string };
 
 export const COMMANDS: [string, string][] = [
-  ["/remind", "me in 20m <text> · me at 15:30 <text> · me tomorrow <text>"],
+  ["/remind", "me in 20m <text> · me at 3:30pm <text> · me tomorrow <text>"],
   ["/reminders", "List your reminders"],
   ["/status", "<emoji> <text> · clear"],
   ["/dnd", "30m · 2h · off"],
@@ -25,6 +25,9 @@ export const COMMANDS: [string, string][] = [
   ["/shrug", "<text>"],
   ["/summarize", "AI summary of recent messages here"],
 ];
+
+// These need a channel (room() below), so the picker doesn't offer them in DMs
+export const CHANNEL_ONLY = new Set(["/topic", "/invite", "/leave"]);
 
 // The company-wide channel every member is put in (add_company_member in the database); it can't be left or renamed
 export const isGeneral = (c?: Channel) => c?.kind === "public" && c.name?.toLowerCase() === "general";
@@ -47,13 +50,17 @@ function parseWhen(s: string): { at: Date; rest: string } | null {
     const ms = parseDuration(m[1]);
     return ms ? { at: new Date(Date.now() + ms), rest: m[2] } : null;
   }
-  m = /^at\s+(\d{1,2}):(\d{2})\s+([\s\S]+)$/i.exec(s);
-  if (m) {
-    if (+m[1] > 23 || +m[2] > 59) fail(`${m[1]}:${m[2]} isn't a valid time. Use 24-hour HH:MM, from 00:00 to 23:59.`);
+  // "at 15:30", "at 3:30pm", "at 3pm"; a bare "at 3" is left out, since it could be either
+  m = /^at\s+(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s+([\s\S]+)$/i.exec(s);
+  if (m && (m[2] !== undefined || m[3])) {
+    const [, h, min = "00", ampm, rest] = m;
+    const pm = ampm?.[0].toLowerCase() === "p";
+    if (ampm ? +h < 1 || +h > 12 || +min > 59 : +h > 23 || +min > 59)
+      fail(`${h}:${min}${ampm ?? ""} isn't a valid time. Use 15:30 or 3:30pm.`);
     const at = new Date();
-    at.setHours(+m[1], +m[2], 0, 0);
+    at.setHours(ampm ? (+h % 12) + (pm ? 12 : 0) : +h, +min, 0, 0);
     if (at <= new Date()) at.setDate(at.getDate() + 1);
-    return { at, rest: m[3] };
+    return { at, rest };
   }
   m = /^tomorrow\s+([\s\S]+)$/i.exec(s);
   if (m) {
@@ -65,13 +72,16 @@ function parseWhen(s: string): { at: Date; rest: string } | null {
   return null;
 }
 
-const when = (d: Date) => d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+// "Tue, Dec 22, 3:30 PM": a weekday alone was ambiguous for anything more than a week away
+const when = (d: Date) => d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export async function runCommand(input: string, ctx: CommandCtx): Promise<CommandResult | null> {
-  const m = /^\/(\w+)\s*([\s\S]*)$/.exec(input);
+  // The name ends at a space or the end, so a message that starts with a path ("/usr/bin is full") is sent as text
+  // instead of failing as the unknown command /usr
+  const m = /^\/(\w+)(?:\s+([\s\S]*))?$/.exec(input);
   if (!m) return null;
   const cmd = m[1].toLowerCase();
-  const arg = m[2].trim();
+  const arg = (m[2] ?? "").trim();
   const { me, channel } = ctx;
   const room = () => (channel && channel.kind !== "dm" ? channel : fail(`/${cmd} only works in channels`));
 
@@ -79,10 +89,14 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     case "shrug":
       return { body: `${arg} ¯\\_(ツ)_/¯`.trim() };
     case "me":
-      return arg ? { body: `_${arg}_` } : fail("Usage: /me <action>");
+      // Each line in italics: one _..._ can't span lines, so a multi-line action posted its underscores as text
+      return arg ? { body: arg.split("\n").map((l) => (l.trim() ? `_${l.trim()}_` : l)).join("\n") } : fail("Usage: /me <action>");
     case "remind": {
-      const w = parseWhen(arg.replace(/^me\s+/i, "")) ?? fail("Usage: /remind me in 20m <text> · at 15:30 <text> · tomorrow <text>");
+      const w = parseWhen(arg.replace(/^me\s+/i, "")) ?? fail("Usage: /remind me in 20m <text> · at 3:30pm <text> · tomorrow <text>");
       const text = w.rest.replace(/^to\s+/i, "").trim();
+      // The reminders table holds 1 to 1000 characters; say so rather than show the raw check-constraint error
+      if (!text) fail("What should I remind you about? /remind me in 20m <text>");
+      if (text.length > 1000) fail(`Reminders can be up to 1,000 characters (this one is ${text.length.toLocaleString()}).`);
       const { error } = await supabase.from("reminders").insert({ text, remind_at: w.at.toISOString() });
       if (error) throw error;
       return { notice: `I'll remind you “${text}” ${when(w.at)}` };
@@ -92,24 +106,29 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
       return {};
     case "status": {
       if (arg.toLowerCase() === "clear") {
-        await supabase.from("profiles").update({ status_emoji: "", status_text: "", status_expires_at: null }).eq("id", me.id);
+        const { error } = await supabase.from("profiles").update({ status_emoji: "", status_text: "", status_expires_at: null }).eq("id", me.id);
+        if (error) throw error;
         return { notice: "Status cleared" };
       }
       const [first, ...rest] = arg.split(/\s+/);
       const emoji = /\p{Extended_Pictographic}/u.test(first ?? "") ? first : "";
       const text = (emoji ? rest.join(" ") : arg).slice(0, 100);
       if (!emoji && !text) fail("Usage: /status <emoji> <text> · /status clear");
-      await supabase.from("profiles").update({ status_emoji: emoji, status_text: text, status_expires_at: null }).eq("id", me.id);
-      return { notice: `Status set to ${emoji} ${text}` };
+      const { error } = await supabase.from("profiles").update({ status_emoji: emoji, status_text: text, status_expires_at: null }).eq("id", me.id);
+      if (error) throw error;
+      return { notice: `Status set to ${[emoji, text].filter(Boolean).join(" ")}` };
     }
     case "dnd": {
       if (arg.toLowerCase() === "off") {
-        await supabase.from("profiles").update({ dnd_until: null }).eq("id", me.id);
+        const { error } = await supabase.from("profiles").update({ dnd_until: null }).eq("id", me.id);
+        if (error) throw error;
         return { notice: "Notifications resumed" };
       }
-      const ms = parseDuration(arg || "1h") ?? fail("Usage: /dnd 30m · /dnd 2h · /dnd off");
+      // || rather than ??: "/dnd 0m" would pause until now
+      const ms = parseDuration(arg || "1h") || fail("Usage: /dnd 30m · /dnd 2h · /dnd off");
       const until = new Date(Date.now() + ms);
-      await supabase.from("profiles").update({ dnd_until: until.toISOString() }).eq("id", me.id);
+      const { error } = await supabase.from("profiles").update({ dnd_until: until.toISOString() }).eq("id", me.id);
+      if (error) throw error;
       return { notice: `Notifications paused until ${when(until)}` };
     }
     case "topic": {
@@ -120,11 +139,14 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     case "invite": {
       const c = room();
       const names = [...arg.matchAll(/@?([\w.-]+)/g)].map((x) => x[1].toLowerCase());
-      const ids = Object.values(ctx.profiles).filter((p) => names.includes(p.username.toLowerCase())).map((p) => p.id);
-      if (!ids.length) fail("Usage: /invite @user [@user…]");
-      const { error } = await supabase.from("channel_members").upsert(ids.map((user_id) => ({ channel_id: c.id, user_id })), { ignoreDuplicates: true });
+      if (!names.length) fail("Usage: /invite @user [@user…]");
+      const found = Object.values(ctx.profiles).filter((p) => names.includes(p.username.toLowerCase()));
+      // Names that match no one are listed instead of silently dropped
+      const unknown = names.filter((n) => !found.some((p) => p.username.toLowerCase() === n)).map((n) => `@${n}`);
+      if (!found.length) fail(`No one in this workspace is called ${unknown.join(", ")}. Usage: /invite @user [@user…]`);
+      const { error } = await supabase.from("channel_members").upsert(found.map((p) => ({ channel_id: c.id, user_id: p.id })), { ignoreDuplicates: true });
       if (error) throw error;
-      return { notice: `Added ${ids.length} ${ids.length === 1 ? "person" : "people"} to #${c.name}` };
+      return { notice: `Added ${found.length} ${found.length === 1 ? "person" : "people"} to #${c.name}${unknown.length ? `. No one is called ${unknown.join(", ")}.` : ""}` };
     }
     case "leave": {
       const c = room();

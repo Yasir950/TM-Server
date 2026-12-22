@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, activeStatus, type Message, type Reminder } from "@/lib/supabase";
-import { dayLabel, plural, timeOf } from "@/lib/format";
+import { dayLabel, fullDate, plainText, plural, timeOf } from "@/lib/format";
 import { Avatar, CardSkeleton, EmojiPopover, Modal, btn, btnGhost, input, useDialogFocus } from "../ui";
 import { useChat } from "./store";
 import { toggleSaved, useSavedIds } from "./useMessages";
@@ -12,7 +12,7 @@ import { ChannelIcon, Icon, type IconName } from "../icons";
 export function MobileBack({ onClick }: { onClick?: () => void }) {
   const { exitToList } = useChat();
   return (
-    <button onClick={onClick ?? exitToList} className="-ml-1 shrink-0 rounded-lg p-1 text-zinc-600 transition hover:bg-tm-surface md:hidden" aria-label="Back">
+    <button onClick={onClick ?? exitToList} className="tm-hit -ml-1 shrink-0 rounded-lg p-1 text-zinc-600 transition hover:bg-tm-surface md:hidden" aria-label="Back">
       <Icon name="chevronLeft" size={24} />
     </button>
   );
@@ -40,6 +40,14 @@ export const EmptyState = ({ icon, text }: { icon: IconName; text: string }) => 
   </div>
 );
 
+// "3:04 PM" today, "Dec 21" this year, "Dec 21, 2025" before
+const shortDate = (iso: string) => {
+  const d = new Date(iso);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return timeOf(iso);
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+};
+
 function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
   const { profiles, channels, channelTitle, setActive, setThread } = useChat();
   const ch = channels[m.channel_id];
@@ -53,10 +61,18 @@ function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
     <button onClick={open} className="tm-fade-up flex w-full gap-3 rounded-2xl border border-tm-line bg-tm-card p-4 text-left transition hover:-translate-y-px hover:border-tm-blue/30">
       <Avatar profile={profiles[m.user_id]} size={34} />
       <div className="min-w-0 flex-1">
+        {/* Name, conversation and time each keep their own room: on a phone the one long "#channel · Monday,
+            December 21 3:04 PM" line cut the time off. Phones get a short date; the full one is in the tooltip. */}
         <div className="flex min-w-0 items-baseline gap-2 text-sm">
           <span className="max-w-[60%] shrink-0 truncate font-semibold">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
-          <span className="min-w-0 truncate text-xs text-zinc-400">
-            {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : joined?.name ? `#${joined.name}` : "channel"} · {dayLabel(m.created_at)} {timeOf(m.created_at)}
+          <span className="min-w-0 flex-1 truncate text-xs text-zinc-400">
+            {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : joined?.name ? `#${joined.name}` : "channel"}
+          </span>
+          <span className="shrink-0 text-xs whitespace-nowrap text-zinc-400" title={fullDate(m.created_at)}>
+            <span className="sm:hidden">{shortDate(m.created_at)}</span>
+            <span className="hidden sm:inline">
+              {dayLabel(m.created_at)} {timeOf(m.created_at)}
+            </span>
           </span>
         </div>
         <div className="mt-0.5 line-clamp-3 text-[15px] text-zinc-700">{m.deleted_at ? <i className="text-zinc-400">Deleted</i> : m.body || "Attachment"}</div>
@@ -162,6 +178,32 @@ const dayStart = (d: string, add = 0) => {
 export function SearchView() {
   const { me, query, searchRun, profiles, setView } = useChat();
   const [results, setResults] = useState<Message[] | null>(null);
+  // Edits and deletes re-index a message, but the results were fetched once: an edited result kept its old text, a
+  // deleted one stayed, and a message edited to match never appeared. An update to a result, or one whose new text
+  // has a searched word, runs the search again (batched, so a burst of edits is one query).
+  const [refresh, setRefresh] = useState(0);
+  const shownIds = useRef(new Set<string>());
+  useEffect(() => {
+    shownIds.current = new Set(results?.map((m) => m.id));
+  }, [results]);
+  useEffect(() => {
+    const terms = words(query.replace(/\b(from|in|before|after|on|has|is):\S*/gi, " ")).map((w) => w.toLowerCase());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sub = supabase
+      .channel(`search:${crypto.randomUUID()}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "messages" }, ({ new: m }) => {
+        const msg = m as Message;
+        const text = plainText(msg.body ?? "").toLowerCase();
+        if (!shownIds.current.has(msg.id) && !terms.some((t) => text.includes(t))) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => setRefresh((n) => n + 1), 800);
+      })
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(sub);
+    };
+  }, [query]);
   const toggle = (f: string) => {
     const has = query.split(/\s+/).includes(f);
     setView("search", has ? query.split(/\s+/).filter((w) => w !== f).join(" ") : `${query} ${f}`.trim());
@@ -210,7 +252,7 @@ export function SearchView() {
       live = false;
     };
     // searchRun: searching the same words again (say, after new messages arrived) runs the search again
-  }, [query, searchRun, profiles, me.current_company_id]);
+  }, [query, searchRun, refresh, profiles, me.current_company_id]);
 
   return (
     <ViewShell icon="search" title={`Results for “${query}”`} subtitle={results ? (results.length === 50 ? "50+ messages" : plural(results.length, "message")) : undefined}>
@@ -233,8 +275,35 @@ export function SearchView() {
   );
 }
 
+// Snooze and "Remind me" choices. Tomorrow and next week land at 9:00, as /remind me tomorrow does.
+const atNine = (days: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  d.setHours(9, 0, 0, 0);
+  return d;
+};
+const REMIND_IN: [string, () => Date][] = [
+  ["In 20 minutes", () => new Date(Date.now() + 20 * 60_000)],
+  ["In 1 hour", () => new Date(Date.now() + 3600_000)],
+  ["In 3 hours", () => new Date(Date.now() + 3 * 3600_000)],
+  ["Tomorrow at 9:00", () => atNine(1)],
+  ["Next week", () => atNine(((8 - new Date().getDay()) % 7) || 7)],
+];
+
+// "Today at 3:04 PM", "Tomorrow at 9:00 AM", "Monday, December 28 at 9:00 AM" (with the year when it isn't this one)
+function reminderTime(iso: string) {
+  const d = new Date(iso);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return `${d.toDateString() === tomorrow.toDateString() ? "Tomorrow" : dayLabel(iso)} at ${timeOf(iso)}`;
+}
+
+// A datetime-local value for an instant, in the user's own time zone
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
 export function RemindersView() {
   const [items, setItems] = useState<Reminder[] | null>(null);
+  const [error, setError] = useState("");
   const load = () =>
     supabase
       .from("reminders")
@@ -246,34 +315,108 @@ export function RemindersView() {
     const t = setInterval(load, 30_000);
     return () => clearInterval(t);
   }, []);
-  const remove = async (id: string) => {
-    setItems((r) => r?.filter((x) => x.id !== id) ?? null);
-    await supabase.from("reminders").delete().eq("id", id);
+  // Changes show at once and are read back afterwards, which also puts a snoozed reminder in its new place
+  const change = async (id: string, patch: Partial<Reminder> | null) => {
+    setError("");
+    setItems((r) => (patch ? r?.map((x) => (x.id === id ? { ...x, ...patch } : x)) : r?.filter((x) => x.id !== id)) ?? null);
+    const { error } = patch ? await supabase.from("reminders").update(patch).eq("id", id) : await supabase.from("reminders").delete().eq("id", id);
+    if (error) setError(`Couldn't update the reminder: ${error.message}`);
+    load();
   };
+  // A snoozed reminder, or a past one set again, is upcoming again and fires at its new time
+  const snooze = (id: string, at: Date) => change(id, { remind_at: at.toISOString(), done_at: null });
   const upcoming = items?.filter((r) => !r.done_at) ?? [];
   const done = items?.filter((r) => r.done_at).reverse() ?? [];
   const row = (r: Reminder) => (
-    <div key={r.id} className="tm-fade-up flex items-center gap-3 rounded-2xl border border-tm-line bg-tm-card p-4">
+    <div key={r.id} className="tm-fade-up flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-tm-line bg-tm-card p-4">
       <Icon name={r.done_at ? "checkCircle" : "clock"} size={20} className={r.done_at ? "text-tm-green" : "text-zinc-400"} />
       <div className="min-w-0 flex-1">
-        <div className={`truncate text-[15px] ${r.done_at ? "text-zinc-400 line-through" : ""}`}>{r.text}</div>
-        <div className="text-xs text-zinc-400">
-          {dayLabel(r.remind_at)} {timeOf(r.remind_at)}
+        {/* Typed with /remind, so it can hold mrkdwn: shown as the plain words, not the asterisks */}
+        <div className={`truncate text-[15px] ${r.done_at ? "text-zinc-400 line-through" : ""}`} title={r.text}>
+          {plainText(r.text)}
+        </div>
+        <div className="text-xs text-zinc-400" title={fullDate(r.remind_at)}>
+          {reminderTime(r.remind_at)}
         </div>
       </div>
-      <button onClick={() => remove(r.id)} className={btnGhost}>
-        Delete
-      </button>
+      <div className="flex shrink-0 items-center gap-2">
+        {!r.done_at && (
+          <button onClick={() => change(r.id, { done_at: new Date().toISOString() })} className={btnGhost}>
+            Complete
+          </button>
+        )}
+        <select
+          aria-label={r.done_at ? `Remind me again about ${plainText(r.text)}` : `Snooze ${plainText(r.text)}`}
+          value=""
+          onChange={(e) => e.target.value && snooze(r.id, REMIND_IN[+e.target.value][1]())}
+          className={`${btnGhost} cursor-pointer appearance-none`}
+        >
+          <option value="">{r.done_at ? "Remind again…" : "Snooze…"}</option>
+          {REMIND_IN.map(([label], i) => (
+            <option key={label} value={i}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <button onClick={() => change(r.id, null)} className={btnGhost}>
+          Delete
+        </button>
+      </div>
     </div>
   );
   return (
-    <ViewShell icon="clock" title="Reminders" subtitle="Create one with /remind me in 20m <text>">
+    <ViewShell icon="clock" title="Reminders" subtitle="Or type /remind me in 20m <text> in any conversation">
+      <NewReminder onAdded={load} />
+      {error && <p className="text-sm text-red-600">{error}</p>}
       {!items && <CardSkeleton count={3} />}
-      {items?.length === 0 && <EmptyState icon="clock" text="No reminders. Type /remind me tomorrow Review the report in any conversation." />}
+      {items?.length === 0 && <EmptyState icon="clock" text="No reminders. Add one above, or type /remind me tomorrow Review the report in any conversation." />}
       {upcoming.map(row)}
       {done.length > 0 && <div className="pt-4 text-xs font-semibold tracking-wide text-zinc-400 uppercase">Completed</div>}
       {done.map(row)}
     </ViewShell>
+  );
+}
+
+function NewReminder({ onAdded }: { onAdded: () => void }) {
+  const [text, setText] = useState("");
+  // An index into REMIND_IN, or "custom" for the date and time field
+  const [when, setWhen] = useState("1");
+  const [custom, setCustom] = useState(() => localInput(atNine(1)));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    const body = text.trim();
+    if (!body || busy) return;
+    const at = when === "custom" ? new Date(custom) : REMIND_IN[+when][1]();
+    if (Number.isNaN(at.getTime()) || at <= new Date()) return setError("Pick a time in the future.");
+    setBusy(true);
+    setError("");
+    const { error } = await supabase.from("reminders").insert({ text: body, remind_at: at.toISOString() });
+    setBusy(false);
+    if (error) return setError(`Couldn't add the reminder: ${error.message}`);
+    setText("");
+    onAdded();
+  }
+  return (
+    <form onSubmit={add} className="flex flex-wrap items-center gap-2 pb-2">
+      <input className={`${input} min-w-48 flex-1 basis-60`} placeholder="Remind me to…" aria-label="Reminder" value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} />
+      <select className={`${input} w-auto`} aria-label="When" value={when} onChange={(e) => setWhen(e.target.value)}>
+        {REMIND_IN.map(([label], i) => (
+          <option key={label} value={i}>
+            {label}
+          </option>
+        ))}
+        <option value="custom">Pick a date and time…</option>
+      </select>
+      {when === "custom" && (
+        <input type="datetime-local" className={`${input} w-auto`} aria-label="Date and time" value={custom} min={localInput(new Date())} onChange={(e) => setCustom(e.target.value)} />
+      )}
+      <button className={btn} disabled={!text.trim() || busy}>
+        Add reminder
+      </button>
+      {error && <p className="w-full text-sm text-red-600">{error}</p>}
+    </form>
   );
 }
 
@@ -379,12 +522,15 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
   );
 }
 
+// Each preset's "Clear after" is one of the CLEAR_AFTER choices below (-1 is "Today"), and its hint shows that
+// choice's own label, so the list and the dropdown it fills in always agree. "Out sick" and "Working remotely" end
+// with the day, as in Slack; a fixed 24 or 8 hours ran into the next day.
 const PRESETS: [string, string, number | null][] = [
   ["📅", "In a meeting", 1],
   ["🚌", "Commuting", 0.5],
-  ["🤒", "Out sick", 24],
+  ["🤒", "Out sick", -1],
   ["🌴", "Vacationing", null],
-  ["🏠", "Working remotely", 8],
+  ["🏠", "Working remotely", -1],
 ];
 
 const CLEAR_AFTER: [string, number | null][] = [
@@ -408,6 +554,7 @@ export function StatusModal({ onClose }: { onClose: () => void }) {
   const savedExpiry = current && me.status_expires_at ? me.status_expires_at : null;
   const [clear, setClear] = useState<number | null>(savedExpiry ? KEEP_EXPIRY : null);
   const [picker, setPicker] = useState(false);
+  const pickerBtn = useRef<HTMLButtonElement>(null);
 
   async function save(e?: React.FormEvent, reset = false) {
     e?.preventDefault();
@@ -429,10 +576,10 @@ export function StatusModal({ onClose }: { onClose: () => void }) {
     <Modal title="Set a status" onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <div className="relative flex gap-2">
-          <button type="button" onClick={() => setPicker(!picker)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-tm-line bg-tm-surface text-xl transition hover:bg-tm-card">
+          <button ref={pickerBtn} type="button" onClick={() => setPicker(!picker)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-tm-line bg-tm-surface text-xl transition hover:bg-tm-card">
             {emoji || <Icon name="smile" size={20} className="text-zinc-400" />}
           </button>
-          {picker && <EmojiPopover className="top-12 left-0" onClose={() => setPicker(false)} onPick={(e) => { setEmoji(e); setPicker(false); }} />}
+          {picker && <EmojiPopover className="top-12 left-0" toggle={pickerBtn} onClose={() => setPicker(false)} onPick={(e) => { setEmoji(e); setPicker(false); }} />}
           <input className={input} placeholder="What's your status?" value={text} maxLength={100} onChange={(e) => setText(e.target.value)} autoFocus />
         </div>
         {!text && (
@@ -449,7 +596,7 @@ export function StatusModal({ onClose }: { onClose: () => void }) {
                 className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm transition hover:bg-tm-surface"
               >
                 <span className="text-lg">{e}</span> {t}
-                <span className="ml-auto text-xs text-zinc-400">{h === null ? "Don't clear" : h < 1 ? `${h * 60} min` : `${h} h`}</span>
+                <span className="ml-auto text-xs text-zinc-400">{CLEAR_AFTER.find(([, v]) => v === h)?.[0]}</span>
               </button>
             ))}
           </div>

@@ -1,9 +1,10 @@
 "use client";
 
 import { Fragment, useCallback, useState } from "react";
-import { supabase } from "@/lib/supabase";
-import { Modal, btnGhost } from "../ui";
+import { supabase, isAdmin } from "@/lib/supabase";
+import { Modal, btn, btnGhost } from "../ui";
 import { Icon } from "../icons";
+import { useChat } from "./store";
 
 // AI summary of a conversation, or of one thread when threadId is given. Errors come back as readable text.
 export async function fetchSummary(channelId: string, threadId?: string): Promise<{ summary?: string; error?: string }> {
@@ -41,7 +42,29 @@ function SummaryText({ text }: { text: string }) {
   );
 }
 
+// Shown instead of a summary on a plan without AI: the API would only refuse with a 402, so the
+// feature stays visible but says what it needs instead of failing on every use. Admins get a way to the Plan card.
+function AiUpgradeNote({ feature }: { feature: string }) {
+  const { me, setView } = useChat();
+  const admin = isAdmin(me);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-zinc-600">
+        {feature} {feature.endsWith("s") ? "are" : "is"} part of the Pro plan. {admin ? "Upgrade in Admin > Plan to turn it on for everyone." : "Ask an owner or admin to upgrade your company."}
+      </p>
+      {admin && (
+        <button className={btn} onClick={() => setView("admin")}>
+          Open Admin
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function SummarizeButton({ channelId, threadId, compact }: { channelId: string; threadId?: string; compact?: boolean }) {
+  const { plan } = useChat();
+  // Known to be missing only once the plan has loaded; until then the button works as before
+  const locked = plan?.ai_summaries === false;
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ loading: boolean; summary?: string; error?: string }>({ loading: false });
 
@@ -56,14 +79,14 @@ export function SummarizeButton({ channelId, threadId, compact }: { channelId: s
       <button
         onClick={() => {
           setOpen(true);
-          run();
+          if (!locked) run();
         }}
         className={
           compact
-            ? "shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
-            : "shrink-0 rounded-xl border border-tm-line px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-tm-surface @2xl:px-2.5 md:py-1"
+            ? "tm-hit shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
+            : "tm-hit shrink-0 rounded-xl border border-tm-line px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-tm-surface @2xl:px-2.5 md:py-1"
         }
-        title={threadId ? "Summarize this thread with AI" : "Summarize recent messages with AI"}
+        title={`${threadId ? "Summarize this thread with AI" : "Summarize recent messages with AI"}${locked ? " (Pro plan)" : ""}`}
       >
         <span className="flex items-center gap-1.5">
           <Icon name="zap" size={16} />
@@ -74,7 +97,9 @@ export function SummarizeButton({ channelId, threadId, compact }: { channelId: s
       {open && (
         <Modal title={threadId ? "Thread summary" : "Conversation summary"} onClose={close}>
           <div className="px-6 pb-6">
-            {state.loading ? (
+            {locked ? (
+              <AiUpgradeNote feature="AI summaries" />
+            ) : state.loading ? (
               <div className="space-y-2 py-2">
                 <p className="text-sm text-zinc-500">Reading recent messages…</p>
                 <div className="h-3 w-full animate-pulse rounded bg-zinc-100" />
@@ -86,14 +111,16 @@ export function SummarizeButton({ channelId, threadId, compact }: { channelId: s
             ) : (
               <SummaryText text={state.summary ?? ""} />
             )}
-            <div className="mt-5 flex items-center justify-between gap-3">
-              <span className="text-xs text-zinc-400">Only visible to you · from messages you can see</span>
-              {!state.loading && (
-                <button onClick={run} className={btnGhost}>
-                  Regenerate
-                </button>
-              )}
-            </div>
+            {!locked && (
+              <div className="mt-5 flex items-center justify-between gap-3">
+                <span className="text-xs text-zinc-400">Only visible to you · from messages you can see</span>
+                {!state.loading && (
+                  <button onClick={run} className={btnGhost}>
+                    Regenerate
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </Modal>
       )}

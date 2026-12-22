@@ -57,10 +57,11 @@ function parseWhen(s: string): { at: Date; rest: string } | null {
 export const when = (d: Date) => d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
 
 export async function runCommand(input: string, ctx: CommandCtx): Promise<CommandResult | null> {
-  const m = /^\/(\w+)\s*([\s\S]*)$/.exec(input);
+  // As on the web: the name ends at a space or the end, so "/usr/bin is full" is sent as text
+  const m = /^\/(\w+)(?:\s+([\s\S]*))?$/.exec(input);
   if (!m) return null;
   const cmd = m[1].toLowerCase();
-  const arg = m[2].trim();
+  const arg = (m[2] ?? "").trim();
   const { me, channel } = ctx;
   const room = () => (channel && channel.kind !== "dm" ? channel : fail(`/${cmd} only works in channels`));
 
@@ -68,7 +69,8 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     case "shrug":
       return { body: `${arg} ¯\\_(ツ)_/¯`.trim() };
     case "me":
-      return arg ? { body: `_${arg}_` } : fail("Usage: /me <action>");
+      // Each line in italics: one _..._ can't span lines
+      return arg ? { body: arg.split("\n").map((l) => (l.trim() ? `_${l.trim()}_` : l)).join("\n") } : fail("Usage: /me <action>");
     case "remind": {
       const w = parseWhen(arg.replace(/^me\s+/i, "")) ?? fail("Usage: /remind me in 20m <text> · at 15:30 <text> · tomorrow <text>");
       const text = w.rest.replace(/^to\s+/i, "").trim();

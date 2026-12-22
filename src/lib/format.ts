@@ -24,6 +24,10 @@ const mentionChip = (handle: string, u: MentionUser) =>
     : `<span style="${AVATAR};background:${esc(u.color)}">${esc(u.name.charAt(0).toUpperCase())}</span>`) +
   `@${handle}</span>`;
 
+// _italic_. An underscore inside the text ("/me renames snake_case") doesn't end it: italic closes at the first
+// underscore that isn't followed by a letter or digit, as in Slack, so "_a_ and _b_" is still two
+const ITALIC = /(^|[\s(>*_~\u0002])_([^\s_](?:[^\n]*?[^\s_])??)_(?![\p{L}\p{N}_])/gu;
+
 function inline(s: string, usernames: MentionUsers, channels: Set<string>, editor: boolean) {
   // Code and links are swapped for placeholders so the emphasis rules can't reach inside them
   const stash: string[] = [];
@@ -31,9 +35,17 @@ function inline(s: string, usernames: MentionUsers, channels: Set<string>, edito
   return s
     .replace(/`([^`\n]+)`/g, (_, code) => keep(`<code class="tm-code">${code}</code>`))
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, text, url) => keep(`<a href="${url}" ${linkAttrs}>`) + text + keep("</a>"))
-    .replace(/https?:\/\/[^\s\u0001\u0002]*[^\s\u0001\u0002.,;:!?)]/g, (url) => keep(`<a href="${url}" ${linkAttrs}>${url}</a>`))
+    // The text is already escaped here, so a "<", ">" or '"' right after a link ("<https://x.com>") is "&lt;", "&gt;"
+    // or "&quot;": the link stops before it, or it would swallow "&gt" and leave a stray ";" with a broken href. An
+    // escaped "&" ("&amp;") inside a link is part of it, and its ";" isn't trailing punctuation.
+    .replace(/https?:\/\/(?:(?!&(?:lt|gt|quot);)[^\s\u0001\u0002])+/g, (m) => {
+      let url = m;
+      while (/[.,;:!?)]$/.test(url) && !url.endsWith("&amp;")) url = url.slice(0, -1);
+      if (/^https?:\/\/$/.test(url)) return m;
+      return keep(`<a href="${url}" ${linkAttrs}>${url}</a>`) + m.slice(url.length);
+    })
     .replace(/(^|[\s(>*_~\u0002])\*([^*\n]+)\*/g, "$1<strong>$2</strong>")
-    .replace(/(^|[\s(>*_~\u0002])_([^_\n]+)_/g, "$1<em>$2</em>")
+    .replace(ITALIC, "$1<em>$2</em>")
     .replace(/(^|[\s(>*_~\u0002])~([^~\n]+)~/g, "$1<s>$2</s>")
     .replace(/(^|\s)@([a-z0-9_.-]+)/gi, (m, pre, token: string) => {
       // Read the way the notifications are (resolveMentions, the @channel/@here check in the database): a trailing
@@ -130,7 +142,8 @@ export const plainText = (body: string) =>
     .replace(/```/g, "")
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1")
     .replace(/`([^`\n]+)`/g, "$1")
-    .replace(/(^|[\s(])([*_~])([^*_~\n]+)\2/g, "$1$3")
+    .replace(/(^|[\s(])([*~])([^*_~\n]+)\2/g, "$1$3")
+    .replace(ITALIC, "$1$2")
     .replace(/^(&gt;|>) ?/gm, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -219,6 +232,24 @@ export const toMrkdwn = (doc: JSONContent) => (doc.content ?? []).flatMap(blockM
 
 export const timeOf = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
+// The whole date and time, for tooltips on a bare time ("Tuesday, December 22, 2026 at 3:04 PM")
+export const fullDate = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "full", timeStyle: "short" });
+
+// A time that might not be today: "3:04 PM", "Yesterday at 3:04 PM", "Monday, December 21 at 3:04 PM"
+export const timeOrDay = (iso: string) => {
+  const day = dayLabel(iso);
+  return day === "Today" ? timeOf(iso) : `${day} at ${timeOf(iso)}`;
+};
+
+// A date without a time ("2027-03-05", like a task's due date) read as a local calendar day: "Mar 5", with the year
+// when it isn't this one ("Mar 5, 2027") or when `withYear` asks for it, so next January's deadline isn't read as last
+// January's
+export const calendarDate = (ymd: string, withYear = false) => {
+  const d = new Date(`${ymd}T00:00`);
+  if (Number.isNaN(d.getTime())) return ymd;
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: withYear || d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+};
+
 export function dayLabel(iso: string) {
   const d = new Date(iso);
   const today = new Date();
@@ -226,11 +257,12 @@ export function dayLabel(iso: string) {
   y.setDate(today.getDate() - 1);
   if (d.toDateString() === today.toDateString()) return "Today";
   if (d.toDateString() === y.toDateString()) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  // The year only when it isn't this one, so "Monday, December 21" from last year isn't read as this week's
+  return d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
 }
 
 export const fileSize = (n: number) =>
-  n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+  n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(1)} GB`;
 
 // Call length as "45s", "2m 4s" or "1h 3m"
 export const callLength = (sec: number) => {

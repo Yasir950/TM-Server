@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clock } from "@/lib/format";
 import { fmtBytes } from "@/lib/supabase";
 import { Icon } from "../icons";
-import { Modal, btn, btnGhost } from "../ui";
+import { Modal, askConfirm, btn, btnGhost } from "../ui";
 import { useChat } from "./store";
 
 // Voice and video clips: recorded in the browser with MediaRecorder and sent as ordinary attachments
@@ -305,9 +305,24 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
     rec.cancel();
     onClose();
   };
+  // Esc, a click outside and the X used to throw a recording (or a finished clip not yet attached) away at once.
+  // Now they ask first; the recording carries on while they do. Discard is still immediate: it says what it does.
+  const asking = useRef(false);
+  const dismiss = async () => {
+    if (!rec.recording && !clip) return close();
+    if (asking.current) return;
+    asking.current = true;
+    const ok = await askConfirm(rec.recording ? "Stop recording and throw this clip away?" : "This clip hasn't been attached. Throw it away?", {
+      title: "Discard clip",
+      confirmLabel: "Discard",
+      danger: true,
+    });
+    asking.current = false;
+    if (ok) close();
+  };
 
   return (
-    <Modal title="Record a video clip" onClose={close} wide>
+    <Modal title="Record a video clip" onClose={dismiss} wide>
       <div className="mb-3 flex gap-1 rounded-xl bg-tm-surface p-1">
         {(
           [
@@ -414,6 +429,12 @@ export function AudioPlayer({ src, duration = 0, peaks }: { src: string; duratio
   const [rate, setRate] = useState(1);
   const bars = peaks?.length ? peaks : FLAT;
   const progress = dur ? Math.min(1, time / dur) : 0;
+  // Shown at once: a paused clip only reports the new time once the seek completes
+  const seek = (to: number) => {
+    const t = Math.max(0, Math.min(dur, to));
+    el.current!.currentTime = t;
+    setTime(t);
+  };
 
   return (
     <div className="flex w-80 max-w-full items-center gap-3 rounded-xl border border-tm-line bg-tm-card px-2.5 py-2">
@@ -445,10 +466,19 @@ export function AudioPlayer({ src, duration = 0, peaks }: { src: string; duratio
         aria-valuemin={0}
         aria-valuemax={Math.round(dur)}
         aria-valuenow={Math.round(time)}
+        aria-valuetext={`${clock(time)} of ${clock(dur)}`}
         tabIndex={0}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
-          if (dur) el.current!.currentTime = ((e.clientX - r.left) / r.width) * dur;
+          if (dur) seek(((e.clientX - r.left) / r.width) * dur);
+        }}
+        // The usual slider keys: arrows step 5 seconds, Page Up/Down a tenth of the clip, Home/End the ends
+        onKeyDown={(e) => {
+          const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -dur / 10, PageUp: dur / 10 }[e.key];
+          const to = e.key === "Home" ? 0 : e.key === "End" ? dur : step !== undefined ? time + step : null;
+          if (to === null || !dur) return;
+          e.preventDefault();
+          seek(to);
         }}
         className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-[2px]"
       >

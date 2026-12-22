@@ -32,21 +32,25 @@ Notes:
   - Optional description, up to 2000 characters.
   - Optional people: a name search over the company's active members.
   - The creator becomes the project's admin and lead. The people they picked join as members.
+  - The key is checked as it is typed: a key that doesn't start with a letter or is too short, or one already used in the workspace (`project_key_taken`, which answers only yes/no for that exact key), is explained in red under the fields and the Create button stays disabled. Errors from `create_project` are shown in the app's own words ("WEB is already used by another project. Pick a different key.") and are cleared as soon as the name or key is edited.
 - **Sidebar** (`SidebarProjects`): lists the non-archived projects the user is in as quick links, plus "All projects", or "+ Browse projects" when the user is in none.
 - **Project settings** (gear icon for managers, people icon for others). On the web it has two tabs:
   - *People*: lists members with their role. Managers can add people (from the company's active members who are not in the project yet), switch each person's role between Admin and Member, and remove people. Anyone can leave (the "x" on their own row). Removing someone unassigns their **open** tasks in that project. The last project admin cannot leave, be removed or be demoted to Member unless a company admin does it ("a project needs at least one admin; make someone else admin first"); for non-company-admins the role picker of the last admin is disabled with that hint, and the `project_members_keep_admin` trigger enforces it in the database.
-  - *Details*: name, description, project lead (must be a project member), key and creation info. Managers can save changes, **Archive / Restore** the project, and **Delete** it. Deleting asks the user to type the project key and deletes all its tasks for everyone. Non-managers see these fields disabled.
-- **Archived projects**: shown dimmed under "Archived". The "Create" buttons and quick-add are hidden for archived projects, and they are excluded from the project picker when creating a task. The database does not block writes to an archived project's tasks (see Limitations).
+  - *Details*: name, description, project lead (must be a project member), key and creation info. Managers can save changes ("Changes saved." appears next to the button until the next edit), **Archive / Restore** the project, and **Delete** it. Deleting asks the user to type the project key and deletes all its tasks for everyone. Non-managers see these fields disabled.
+- A long project name is cut short in the settings title (full name on hover) instead of running out of the dialog.
+- **Losing access to an open board**: if someone removes the user from the project they are looking at, or deletes it, the board closes and the project list says "You no longer have access to <name>. You were removed from the project, or it was deleted." Leaving or deleting a project yourself closes it without the notice.
+- **Archived projects**: shown dimmed under "Archived", and read-only. The "Create" buttons and quick-add are hidden, cards can't be dragged, the list's status dropdown is disabled, and the task dialog shows the task without edit controls (no comment box, no Delete) under a note that the project is archived. Archived projects are excluded from the project picker when creating a task. The database enforces this too: the `tasks_archived_guard` and `task_comments_archived_guard` triggers ([20261224050000_p3_projects.sql](../supabase/migrations/20261224050000_p3_projects.sql)) refuse inserts, updates and deletes of an archived project's tasks and comments made by a client ("this project is archived; restore it to make changes"). Restoring the project makes it editable again.
 
 ### Board and list views (web)
 
 Opening a project shows `ProjectBoard`:
 
-- **Board mode**: four columns, *To do*, *In progress*, *In review* and *Done*, each with a count. Cards show the title, up to 3 labels, the type icon, the key (struck through when done), the due date (red when overdue), the priority icon and the assignee avatar.
+- **Board mode**: four columns, *To do*, *In progress*, *In review* and *Done*, each with a count. From the `md` breakpoint up the columns share the available width (14-20rem each), so all four fit beside the sidebar; narrower than that, the board scrolls sideways. Cards show the title, up to 3 labels, the type icon, the key (struck through when done), the due date (red when overdue), the priority icon and the assignee avatar.
   - **Drag and drop** (HTML5 drag events) moves a card between columns and reorders it within a column. The new `position` is the midpoint between its neighbours in the *full* column, so cards hidden by a filter keep their order.
-  - **Quick add** ("+ Create" at the foot of each column): type a title (up to 300 characters) and press Enter. The task is added to the end of that column. Esc cancels.
-- **List mode** (`TaskTable`): a table with Key, Summary, Status, Priority, Assignee, Due and Updated columns. Click a header to sort; it defaults to key, descending. The status can be changed inline from a dropdown.
-- The board/list choice is remembered per browser in `localStorage` (`tm:board-mode` for project boards, `tm:my-tasks-mode` for My tasks). The toggle is hidden on very narrow screens.
+  - **Quick add** ("+ Create" at the foot of each column): type a title (up to 300 characters) and press Enter. The task is added to the end of that column and the field stays focused for the next title. Esc cancels.
+- **List mode** (`TaskTable`): a table with Key, Summary, Status, Priority, Assignee, Due and Updated columns. Click a header to sort; it defaults to key, descending. The status can be changed inline from a dropdown. A long unbroken word in a title wraps instead of pushing the Due and Updated columns off screen. With no rows, a project says either "No tasks in this project yet." with a **Create a task** button (when the user can add tasks), or "No tasks match these filters." with **Clear filters**.
+- **Due dates** read "Mar 5", with the year added when it isn't the current year ("Mar 5, 2027"), on cards and in the list alike; the full date is in the tooltip. The task's History always shows the year.
+- The board/list choice is remembered per browser in `localStorage` (`tm:board-mode` for project boards, `tm:my-tasks-mode` for My tasks). The toggle is shown at every width (icons only below `lg`).
 - **Filters** (these apply to both modes):
   - Text search over the key, title and labels.
   - Assignee avatars; several can be selected, plus "Unassigned".
@@ -76,12 +80,12 @@ The status is "To do", or the column the modal was opened from. A user who is in
 
 `TaskDialog` opens as a wide modal when a task is clicked anywhere: a board, the list, My tasks, the Activity feed, a toast, a push notification, or a `/?task=<id>` link. It shows:
 
-- **Header**: the project name (click it to open the board), the type icon and the key.
+- **Header**: the project name (click it to open the board), the type icon and the key, on one line: a long project name is cut short (full name on hover) and the key never wraps. "Archived" is shown for an archived project's task, which is read-only.
 - **Title**: edited inline. Enter or blur saves, Esc reverts, and an empty title is not saved. A title someone else saves while you are typing doesn't overwrite your draft; otherwise it follows their change.
 - **Description**: click to edit, then Save or Cancel. It is plain text, shown with line breaks preserved. On Save the stored description is re-read; if someone else changed it since editing began, an amber warning appears ("Someone else changed this description while you were editing…") with **Save anyway** (replaces theirs) or **use theirs** (discards the draft).
 - **Sidebar**:
   - Status dropdown.
-  - Assignee: project members only. An "Assign to me" shortcut appears when the user is in the project.
+  - Assignee: project members only. An "Assign to me" shortcut appears when the user is in the project. Unassigned shows an empty dashed placeholder, not an avatar.
   - Reporter (read-only).
   - Priority and type.
   - Due date (red when overdue). Saved on blur, Enter or when the dialog closes, not on every keystroke, and only when it is a whole valid date (year 1900 or later); a half-typed date is reverted.
@@ -106,7 +110,7 @@ The assignee pickers also say "Project members only" up front. `CreateTask` drop
 
 ### My tasks
 
-`MyTasksView` (the *Tasks* rail button on the web) has two tabs: **Assigned to me** and **Reported by me**. Each tab lists up to 500 tasks across all projects the user can see, most recently updated first.
+`MyTasksView` (the *Tasks* rail button on the web) has two tabs: **Assigned to me** and **Reported by me**. Each tab lists up to 500 tasks across all projects the user can see, most recently updated first. Switching tabs shows the loading placeholder until the new tab's tasks arrive; `useLiveTasks` keeps each list with the query it came from, so the previous tab's tasks are never shown under the new one.
 
 - In list mode, open tasks are shown in a table, and done tasks sit behind a "Done (N)" toggle. The subtitle shows "N overdue".
 - In board mode, the four status columns span projects. Dragging a card changes **only the status**, because `position` only orders cards within one project's column. There is no quick add.
@@ -272,6 +276,7 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 - `can_access_project(pid)`: true for company admins, or for project members who are still active in the company.
 - `can_manage_project(pid)`: true for company admins, or for project admins.
 - `task_project(tid)`: returns the task's project id, for comment and activity policies.
+- `project_archived(pid)`: whether the project is archived, for the archived guard ([20261224050000_p3_projects.sql](../supabase/migrations/20261224050000_p3_projects.sql)).
 
 ### RPCs
 
@@ -281,6 +286,7 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
   - Inserts the project, with the caller as lead and admin.
   - Adds the requested users as members. Only active company members are added; others are silently skipped.
   - Returns the project id.
+- `project_key_taken(p_key)` ([20261224050000_p3_projects.sql](../supabase/migrations/20261224050000_p3_projects.sql)): whether that exact key (trimmed, uppercased) is used in the caller's current company. Returns only a boolean, and `false` for guests and non-members, who can't create projects. It reveals nothing `create_project` didn't already (it has always refused a duplicate key); project rows themselves stay visible only to members and company admins.
 - `remove_project_member(p_project, p_user)`:
   - Allowed for managers, and for anyone removing themselves.
   - Refuses to remove the last project admin unless that person is a company admin.
@@ -294,6 +300,7 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 | `project_members_keep_admin` | project_members (before update) | Refuses to demote the project's last admin unless the caller is a company admin; locks the project row so concurrent demotions serialise. [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql) |
 | `tasks_after` | tasks (after insert/update) | Writes `task_activity` (created, or one row per changed `status`, `priority`, `type`, `assignee`, `title`, `due_date`). On a new assignee, inserts a `notifications` row, calls `push_to` (unless DND) and `email_to`. Replaced in `20261104030000_task_notifications.sql` |
 | `task_comments_after` | task_comments (after insert) | Pushes to the assignee and reporter |
+| `tasks_archived_guard`, `task_comments_archived_guard` (`archived_project_guard`) | tasks, task_comments (before insert/update/delete) | Refuse a client's writes while the project is archived. Security invoker and limited to the `authenticated`/`anon` roles, so security definer RPCs (`remove_project_member`, `remove_member`) and cascades from deleting the project still work. [20261224050000_p3_projects.sql](../supabase/migrations/20261224050000_p3_projects.sql) |
 | `task_comments_before_update` | task_comments | Pins `task_id`/`user_id`/`created_at`, stamps `edited_at` |
 | `projects_guard` | projects (before update) | Pins `company_id`/`created_by`/`created_at`, forbids key changes, protects `next_number` from direct updates, checks the lead is a member |
 | `notifications_guard` | notifications | Only `read_at` may change |
@@ -388,7 +395,6 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - **Only assignment creates a saved notification or an email.** Comments push to the assignee and reporter but are not saved under Activity and are not emailed. There is no notification for status changes, due dates or @mentions in task comments.
 - **Assignment emails ignore Do Not Disturb**, and there is no per-user email opt-out. Only the push is DND-gated.
 - **`reporter_id` is not pinned on update.** `tasks_before` protects `number`, `project_id` and `created_at`, but any project member could change `reporter_id` through the API. Because the reporter may delete a task, that could let a member gain delete rights on a task they didn't create.
-- **Archived projects are read-only only in the UI.** RLS and triggers do not block inserts or updates on tasks in an archived project.
 - **Removing someone from the company** (`remove_member`) deletes their project memberships but, unlike `remove_project_member`, does **not** unassign their open tasks. Those tasks stay assigned to someone who can no longer see them.
 - Task descriptions and comments are plain text. Mentions, markdown and attachments are not supported.
 - Type is a label only; there is no epic → story hierarchy, no sprints and no custom statuses.

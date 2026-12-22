@@ -17,12 +17,14 @@ type Preview = { body: string; user_id: string; created_at: string };
 export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "admin" | "tracking" | "members" | "company" | "platform" | null;
 export type Thread = { id: string; channelId: string };
 export type ChatTab = "home" | "dms" | "activity";
+export type DetailsTab = "about" | "members";
 type NavigationLocation = { tab: ChatTab; activeId: string | null; focusId: string | null; view: View; query: string; projectId: string | null };
 type NavigationHistory = { entries: NavigationLocation[]; index: number };
 // meeting: set when the ring is a scheduled meeting starting, rather than someone calling
 export type Ring = { channelId: string; from: string; title: string; meeting?: string };
 // In-app notification card; from is the sender's user id (absent for bots)
-export type Toast = { id: string; title: string; body: string; from?: string; onOpen: () => void };
+// ttl: how long it stays up in ms (7 s if left out); the card itself times it, pausing while hovered or focused (Chat.tsx)
+export type Toast = { id: string; title: string; body: string; from?: string; onOpen: () => void; ttl?: number };
 
 type ChatState = {
   me: Profile;
@@ -40,9 +42,10 @@ type ChatState = {
   // User whose profile is open
   memberCard: string | null;
   showMember: (id: string | null) => void;
-  // Channel whose details are open
+  // Channel whose details are open, and the tab they opened on (the header's member faces open Members)
   channelDetails: string | null;
-  showChannelDetails: (id: string | null) => void;
+  channelDetailsTab: DetailsTab;
+  showChannelDetails: (id: string | null, tab?: DetailsTab) => void;
   channels: Record<string, Channel>;
   memberships: Record<string, Membership>;
   dmMembers: Record<string, string[]>;
@@ -113,6 +116,21 @@ type ChatState = {
 
 const Ctx = createContext<ChatState | null>(null);
 export const useChat = () => useContext(Ctx)!;
+
+// A DM this person closed, with nothing newer since: left out of the sidebar and the DM list. A new message brings it
+// back on its own; opening it (ChannelView) clears hidden_at.
+export const dmClosed = (mem?: Membership, preview?: Preview) =>
+  !!mem?.hidden_at && !(preview && Date.parse(preview.created_at) > Date.parse(mem.hidden_at));
+
+// Closes a DM for this person only. It is stamped with its latest message's time (the server's clock, not this
+// device's, so a skewed clock can't swallow the next message); one that is open is left first.
+export function useCloseDm() {
+  const { activeId, previews, setActive, updateMembership } = useChat();
+  return (id: string) => {
+    if (id === activeId) setActive(null);
+    updateMembership(id, { hidden_at: previews[id]?.created_at ?? new Date().toISOString() });
+  };
+}
 
 // The company's room for huddle presence and rings (private topic huddles:<company id>, authorized by
 // can_use_topic() in the database), opened by ChatProvider
@@ -239,6 +257,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [superAdmin, setSuperAdmin] = useState(false);
   const [memberCard, setMemberCard] = useState<string | null>(null);
   const [channelDetails, setChannelDetails] = useState<string | null>(null);
+  const [channelDetailsTab, setChannelDetailsTab] = useState<DetailsTab>("about");
   const [allMeetings, setAllMeetings] = useState<Meeting[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -478,6 +497,8 @@ export function ChatProvider({ session, children }: { session: Session; children
     async (m: Message) => {
       setHeldRead(m.channel_id);
       const at = new Date(new Date(m.created_at).getTime() - 1).toISOString();
+      // Straight away, not after the reload: the open conversation draws its "New" line from the moved cursor
+      setMemberships((mem) => (mem[m.channel_id] ? { ...mem, [m.channel_id]: { ...mem[m.channel_id], last_read_at: at } } : mem));
       await supabase.from("channel_members").update({ last_read_at: at }).match({ channel_id: m.channel_id, user_id: uid });
       await reload();
     },
@@ -577,8 +598,9 @@ export function ChatProvider({ session, children }: { session: Session; children
     setThread(null);
     setChannelDetails(null);
   }, []);
-  const showChannelDetails = useCallback((id: string | null) => {
+  const showChannelDetails = useCallback((id: string | null, tab: DetailsTab = "about") => {
     setChannelDetails(id);
+    setChannelDetailsTab(tab);
     if (!id) return;
     setThread(null);
     setMemberCard(null);
@@ -632,6 +654,9 @@ export function ChatProvider({ session, children }: { session: Session; children
   }, [uid]);
 
   const dismissToast = useCallback((id: string) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  // At most 3 at once. The same id again (a message seen twice over realtime) replaces its card instead of adding a
+  // second one with the same React key.
+  const pushToast = useCallback((toast: Toast) => setToasts((t) => [...t.filter((x) => x.id !== toast.id).slice(-2), toast]), []);
 
   // Global realtime: unread counts, previews, notifications, membership and profile changes
   useEffect(() => {
@@ -647,8 +672,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         };
         return;
       }
-      setToasts((t) => [...t.slice(-2), { id: msg.id, title, body, from: msg.bot_name ? undefined : msg.user_id, onOpen }]);
-      setTimeout(() => dismissToast(msg.id), 7000);
+      pushToast({ id: msg.id, title, body, from: msg.bot_name ? undefined : msg.user_id, onOpen });
     };
     const profilesAvatar = (msg: Message) => (msg.bot_name ? undefined : live.current.profiles[msg.user_id]?.avatar_url) || "/asset/AppIcon.svg";
 
@@ -752,7 +776,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     return () => {
       supabase.removeChannel(db);
     };
-  }, [uid, reload, setActive, loadThreadUnread, dismissToast]);
+  }, [uid, reload, setActive, loadThreadUnread, pushToast]);
 
   // Catch-up: anything that happened while Realtime was down (sleep, network change, server restart) is fetched
   // again once it is back, instead of waiting for a reload. The status callback above only covers that channel;
@@ -826,8 +850,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         setHuddleState(null);
         setRung({});
         const id = `moved:${huddle}:${newer.at}`;
-        setToasts((t) => [...t.slice(-2), { id, title: `${CALL} moved`, body: "You joined it on another device", onOpen: () => {} }]);
-        setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 6000);
+        pushToast({ id, title: `${CALL} moved`, body: "You joined it on another device", onOpen: () => {}, ttl: 6000 });
       }
       // A call open on another device shows here as "open elsewhere", with Move here and Leave
       const away = others.find((m) => m.channel !== huddle);
@@ -888,7 +911,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [uid, realtimeCompany]);
+  }, [uid, realtimeCompany, pushToast]);
 
   useEffect(() => {
     const ch = huddleChannel();
@@ -1027,8 +1050,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         };
         return;
       }
-      setToasts((t) => [...t.slice(-2), { id: n.id, title: n.title, body: n.body, from: n.actor_id ?? undefined, onOpen: open }]);
-      setTimeout(() => setToasts((t) => t.filter((x) => x.id !== n.id)), 7000);
+      pushToast({ id: n.id, title: n.title, body: n.body, from: n.actor_id ?? undefined, onOpen: open });
     };
     const ch = supabase
       .channel("notifications")
@@ -1045,7 +1067,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       offResync();
       supabase.removeChannel(ch);
     };
-  }, [uid]);
+  }, [uid, pushToast]);
 
   const notifications = useMemo(() => allNotifications.filter((n) => !n.company_id || n.company_id === companyId), [allNotifications, companyId]);
 
@@ -1075,13 +1097,24 @@ export function ChatProvider({ session, children }: { session: Session; children
         const start = Date.parse(m.starts_at);
         if (now >= start - HEADS_UP && now < start && once(`soon:${m.id}`)) {
           if (!quiet) chime();
-          if (canNotify) new Notification(`${m.title} starts at ${timeOf(m.starts_at)}`, { icon: "/asset/AppIcon.svg", body: `You'll be called in when it starts`, tag: `meeting-soon:${m.id}` });
+          if (canNotify) new Notification(`${m.title} starts at ${timeOf(m.starts_at)}`, { icon: "/asset/AppIcon.svg", body: m.created_by === uid ? "You'll be reminded to join when it starts" : `You'll be called in when it starts`, tag: `meeting-soon:${m.id}` });
         }
         if (now >= start && now < Math.min(meetingEnd(m), start + RING_WINDOW) && once(`ring:${m.id}`)) {
           if (huddle === m.channel_id || live.current.elsewhere?.channelId === m.channel_id) continue;
           const where = m.channels?.kind === "dm" ? m.title : `#${m.channels?.name}`;
           setHuddleTitles((t) => ({ ...t, [m.channel_id]: where }));
           if (live.current.huddles[m.channel_id]?.includes(uid)) continue;
+          // The organizer isn't rung by their own meeting (an incoming call "by you" with a Decline button): a
+          // notice with a way into the call instead
+          if (m.created_by === uid) {
+            if (!quiet) chime();
+            const join = () => {
+              setHuddleRef.current(m.channel_id);
+              if (live.current.channels[m.channel_id]) setActive(m.channel_id);
+            };
+            pushToast({ id: `meeting:${m.id}`, title: `${m.title} is starting`, body: "Your meeting · click to join the call", onOpen: join, ttl: 30_000 });
+            continue;
+          }
           setRing({ channelId: m.channel_id, from: m.created_by, title: m.title, meeting: m.id });
           if (!quiet) window.workchime?.ring({ caller: m.title, where: `Organized by ${displayName(profiles[m.created_by])}`, avatar: null, meeting: true });
           if (!canNotify || document.hasFocus() || window.workchime?.onRingAction) continue;
@@ -1097,7 +1130,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     check();
     const t = setInterval(check, 5000);
     return () => clearInterval(t);
-  }, [meetings, uid]);
+  }, [meetings, uid, pushToast, setActive]);
 
   const ringHuddle = useCallback(
     (channelId: string, to: string[]) => {
@@ -1239,6 +1272,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             memberCard,
             showMember,
             channelDetails,
+            channelDetailsTab,
             showChannelDetails,
             channels,
             memberships,
@@ -1297,7 +1331,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

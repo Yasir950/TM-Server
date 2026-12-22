@@ -290,8 +290,10 @@ Per-conversation subscriptions live in the views:
 
 - [useMessages.ts](../src/components/chat/useMessages.ts) loads 50 messages per page (or a whole thread) and
   subscribes to `msgs:<channel>:<thread|root>` for `messages` INSERT/UPDATE and `reactions` INSERT/DELETE.
-- [ChannelView.tsx](../src/components/chat/ChannelView.tsx) uses a broadcast channel `typing:<channelId>`. A
-  keystroke broadcasts at most every 2.5 s; a typer is shown for 4 s, or until they post a message.
+- [ChannelView.tsx](../src/components/chat/ChannelView.tsx) and [ThreadPanel.tsx](../src/components/chat/ThreadPanel.tsx)
+  share a broadcast channel `typing:<channelId>` ([typing.tsx](../src/components/chat/typing.tsx), joined per view and
+  removed when the last leaves); thread keystrokes carry `thread`. A keystroke broadcasts at most every 2.5 s; a typer
+  is shown for 4 s, or until they post a message.
 
 **Other provider behaviour.**
 
@@ -320,7 +322,7 @@ flowchart TB
   subgraph Chat["Chat (dark RAIL background)"]
     DUB[DesktopUpdateBar]
     AT[ActivityTracker]
-    TB["TopBar: app menu, search + Ctrl/Cmd+K switcher,<br/>profile menu (status, pause notifications, sign out)"]
+    TB["TopBar: app menu, search (Ctrl/Cmd+G) + switcher button (Ctrl/Cmd+K),<br/>profile menu (status, pause notifications, sign out)"]
     subgraph Row
       RAIL["Rail: company logo, Home, DMs, Activity,<br/>Tasks, Saved, Reminders, Tracker*, Admin*"]
       SB["Sidebar: lists for the selected tab"]
@@ -388,10 +390,17 @@ package is installed.
 - The app chrome (top bar, rail, sidebar) is `bg-tm-rail`: `#0b105f` in light mode, `#080c3a` in dark.
   `RAIL = "#0b105f"` in [brand.ts](../src/lib/brand.ts) is still the PWA `theme_color`/`background_color` and the
   root viewport `themeColor`.
-- Light and dark themes: the sun/moon button at the foot of the app rail (the profile menu on phones) switches them,
-  remembered per device in `localStorage["tm-theme"]`, following the system setting until pressed
-  ([lib/theme.ts](../src/lib/theme.ts)). Only the signed-in app is themed; the public site stays light.
-  [lib/theme-script.ts](../src/lib/theme-script.ts) applies a saved dark theme before first paint.
+- Light and dark themes: Profile menu > Theme offers Light, Dark and System (System follows the device setting live,
+  and is the default); the sun/moon button at the foot of the app rail flips between light and dark. The choice is
+  remembered per device in `localStorage["tm-theme"]` (no key means System) ([lib/theme.ts](../src/lib/theme.ts)).
+  Only the app route is themed; the public site stays light. [lib/theme-script.ts](../src/lib/theme-script.ts)
+  applies a saved or system dark theme before first paint, and [app/app/page.tsx](../src/app/app/page.tsx) keeps it
+  applied (not `<Chat>`, which unmounts while the app reloads, so its loading screen stays dark too).
+- Dark-mode contrast: a remapped color is either text or a fill, not both. Solid red and `tm-green` fills under
+  `text-white` get a deep shade in dark mode (globals.css), and text on a fill whose color isn't remapped (the
+  amber badges) uses an unremapped dark color (`slate-950`).
+- Touch screens: small icon buttons carry `tm-hit`, which gives them an invisible tap area of at least 44px under
+  `(pointer: coarse)` without changing how they look.
 - Brand source files are in `docs/01_Source` to `docs/06_Web_Assets`.
 
 ## PWA: manifest and service worker

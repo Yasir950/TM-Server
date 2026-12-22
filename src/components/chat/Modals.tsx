@@ -2,20 +2,37 @@
 
 import { useEffect, useState } from "react";
 import { supabase, displayName, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
-import { timeOf, fileSize } from "@/lib/format";
+import { timeOf, fileSize, plural } from "@/lib/format";
 import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
 import { InCallIcon } from "./InCall";
-import { useChat } from "./store";
+import { useChat, useCloseDm, type DetailsTab } from "./store";
 import { usageChanged } from "./Plan";
 import { isGeneral } from "./commands";
 import { ChannelIcon, Icon, type IconName } from "../icons";
 import { domainHref } from "@/lib/domains";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_\s-]/g, "");
+// The database's limit too (normalize_channel_name), for creating and renaming alike
+const NAME_MAX = 80;
+const NAME_RULES = `Channel names use lowercase letters, numbers, hyphens and underscores, up to ${NAME_MAX} characters.`;
+// A channel name as it is typed: what slug() leaves, cut to the limit. `dropped` says something was left out, so the
+// field can say why instead of characters silently not appearing.
+const typedName = (raw: string) => {
+  const name = slug(raw).slice(0, NAME_MAX);
+  return { name, dropped: name !== raw.toLowerCase() };
+};
 // Database errors about a channel's name, in words (channels_name_key: unique per company; channels_name_not_blank,
-// "channel name is required": empty after trimming)
+// "channel name is required": empty after trimming; "channel name is too long": over NAME_MAX)
 const nameError = (msg: string) =>
-  msg.includes("channels_name_key") ? "That name is already taken." : msg.includes("channels_name_not_blank") || msg.includes("channel name is required") ? "Give the channel a name." : msg;
+  msg.includes("channels_name_key")
+    ? "That name is already taken."
+    : msg.includes("channels_name_not_blank") || msg.includes("channel name is required")
+      ? "Give the channel a name."
+      : msg.includes("channel name is too long")
+        ? `Channel names can be at most ${NAME_MAX} characters.`
+        : msg;
+// The same limit /topic applies
+const TOPIC_MAX = 250;
 
 export function CreateChannel({ onClose }: { onClose: () => void }) {
   const { reload, setActive } = useChat();
@@ -23,6 +40,15 @@ export function CreateChannel({ onClose }: { onClose: () => void }) {
   const [topic, setTopic] = useState("");
   const [priv, setPriv] = useState(false);
   const [error, setError] = useState("");
+  const [dropped, setDropped] = useState(false);
+
+  // Any change makes the last error stale (it described the name or settings that were tried)
+  function typeName(raw: string) {
+    const t = typedName(raw);
+    setName(t.name);
+    setDropped(t.dropped);
+    setError("");
+  }
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -41,21 +67,54 @@ export function CreateChannel({ onClose }: { onClose: () => void }) {
           Name
           <div className="relative mt-1.5">
             <span className="absolute top-2.5 left-3.5 text-zinc-400">#</span>
-            <input className={`${input} pl-7`} value={name} maxLength={80} onChange={(e) => setName(slug(e.target.value))} placeholder="e.g. plan-budget" autoFocus required />
+            <input
+              className={`${input} pl-7`}
+              value={name}
+              onChange={(e) => typeName(e.target.value)}
+              placeholder="e.g. plan-budget"
+              autoFocus
+              required
+              aria-describedby={dropped ? "create-channel-name-rules" : undefined}
+            />
           </div>
+          {dropped && (
+            <span id="create-channel-name-rules" role="status" className="mt-1 block text-xs font-normal text-zinc-500">
+              {NAME_RULES}
+            </span>
+          )}
         </label>
         <label className="block text-sm font-medium">
           Topic <span className="font-normal text-zinc-400">(optional)</span>
-          <input className={`${input} mt-1.5`} value={topic} onChange={(e) => setTopic(e.target.value)} />
+          <input
+            className={`${input} mt-1.5`}
+            value={topic}
+            maxLength={TOPIC_MAX}
+            onChange={(e) => {
+              setTopic(e.target.value);
+              setError("");
+            }}
+          />
         </label>
         <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-tm-surface p-3 text-sm">
-          <input type="checkbox" checked={priv} onChange={(e) => setPriv(e.target.checked)} className="accent-tm-blue" />
+          <input
+            type="checkbox"
+            checked={priv}
+            onChange={(e) => {
+              setPriv(e.target.checked);
+              setError("");
+            }}
+            className="accent-tm-blue"
+          />
           <span>
             <span className="font-medium">Make private</span>
             <span className="block text-xs text-zinc-500">Only invited people can view and join</span>
           </span>
         </label>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
         <div className="flex justify-end">
           <button className={btn} disabled={!name.trim()}>Create</button>
         </div>
@@ -82,10 +141,13 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
       .then(({ data }) => setAll((data as typeof all) ?? []));
   }, [me.current_company_id, archived]);
 
+  const [error, setError] = useState("");
   async function open(c: Channel) {
     // An archived channel opens read-only; joining it would add nothing but a sidebar entry that stays hidden
     if (!memberships[c.id] && !c.archived) {
-      await supabase.from("channel_members").insert({ channel_id: c.id, user_id: me.id });
+      setError("");
+      const { error } = await supabase.from("channel_members").insert({ channel_id: c.id, user_id: me.id });
+      if (error) return setError(error.message);
       await reload();
     }
     setActive(c.id);
@@ -100,6 +162,7 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
         <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} className="accent-tm-blue" />
         Show archived channels
       </label>
+      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
       <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">
         {shown.map((c) => (
           <li key={c.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-tm-surface">
@@ -108,7 +171,8 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
                 <ChannelIcon kind={c.kind} size={14} className="inline align-[-2px] text-zinc-400" /> {c.name}
               </div>
               <div className="truncate text-xs text-zinc-500">
-                {c.channel_members[0]?.count ?? 0} members{c.topic && ` · ${c.topic}`}
+                {plural(c.channel_members[0]?.count ?? 0, "member")}
+                {c.topic && ` · ${c.topic}`}
               </div>
             </div>
             <button className={memberships[c.id] || c.archived ? btnGhost : btn} onClick={() => open(c)}>
@@ -123,7 +187,7 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
 }
 
 export function PeoplePicker({ exclude, picked, setPicked }: { exclude: string[]; picked: string[]; setPicked: (ids: string[]) => void }) {
-  const { profiles, online, away } = useChat();
+  const { me, profiles, online, away } = useChat();
   const [q, setQ] = useState("");
   const people = Object.values(profiles).filter((p) => !exclude.includes(p.id) && (displayName(p) + p.username).toLowerCase().includes(q.toLowerCase()));
   return (
@@ -139,19 +203,27 @@ export function PeoplePicker({ exclude, picked, setPicked }: { exclude: string[]
       )}
       <input className={input} placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
       <ul className="mt-2 max-h-64 space-y-0.5 overflow-y-auto">
-        {people.map((p) => (
-          <li key={p.id}>
-            <button
-              onClick={() => setPicked(picked.includes(p.id) ? picked.filter((x) => x !== p.id) : [...picked, p.id])}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-tm-surface ${picked.includes(p.id) ? "bg-tm-blue-light" : ""}`}
-            >
-              <Avatar profile={p} size={28} online={online.has(p.id)} away={away.has(p.id)} />
-              <span className="min-w-0 shrink truncate font-medium">{displayName(p)}</span>
-              <span className="min-w-0 shrink-[2] truncate text-sm text-zinc-400">@{p.username}</span>
-              <StatusBadge profile={p} />
-            </button>
-          </li>
-        ))}
+        {people.map((p) => {
+          const on = picked.includes(p.id);
+          return (
+            <li key={p.id}>
+              {/* Picked rows keep their own color on hover (hover:bg-tm-surface used to replace it, so picked and
+                  hovered looked the same) and carry a tick */}
+              <button
+                onClick={() => setPicked(on ? picked.filter((x) => x !== p.id) : [...picked, p.id])}
+                aria-pressed={on}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition ${on ? "bg-tm-blue-light text-tm-blue-dark" : "hover:bg-tm-surface"}`}
+              >
+                <Avatar profile={p} size={28} online={online.has(p.id)} away={away.has(p.id)} />
+                <span className="min-w-0 shrink truncate font-medium">{displayName(p)}</span>
+                {p.id === me.id && <span className="shrink-0 text-sm text-zinc-400">(you)</span>}
+                <span className="min-w-0 shrink-[2] truncate text-sm text-zinc-400">@{p.username}</span>
+                <StatusBadge profile={p} />
+                {on && <Icon name="check" size={16} className="ml-auto shrink-0 text-tm-blue" />}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </>
   );
@@ -183,11 +255,12 @@ export function NewDM({ onClose }: { onClose: () => void }) {
   );
 }
 
-type Tab = "about" | "members" | "pinned" | "files" | "integrations";
+type Tab = DetailsTab | "pinned" | "files" | "integrations";
 
-export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose: () => void }) {
+export function ChannelDetails({ channel, initialTab = "about", onClose }: { channel: Channel; initialTab?: DetailsTab; onClose: () => void }) {
   const { me, profiles, online, away, memberships, reload, setActive, updateMembership, channelTitle, showMember, superAdmin } = useChat();
-  const [tab, setTab] = useState<Tab>("about");
+  const closeDm = useCloseDm();
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [members, setMembers] = useState<string[]>([]);
   // Only what this person is editing is held locally (null: show the live value). Each field saves on its own,
   // so a stale copy of the other field can never be written back over someone else's change.
@@ -197,6 +270,7 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
   const name = nameEdit ?? channel.name ?? "";
   const [adding, setAdding] = useState<string[] | null>(null);
   const [error, setError] = useState("");
+  const [nameDropped, setNameDropped] = useState(false);
   const mem = memberships[channel.id];
   const isDM = channel.kind === "dm";
   const general = isGeneral(channel);
@@ -229,7 +303,9 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
       if (topicEdit !== channel.topic) patch.topic = topicEdit;
     } else {
       if (nameEdit === null || isDM || general) return;
-      const next = slug(nameEdit).trim().replace(/\s+/g, "-");
+      setNameDropped(false);
+      // The same rules as creating a channel (the database applies them too)
+      const next = typedName(nameEdit).name.trim().replace(/\s+/g, "-");
       if (!next) {
         setName(null);
         return setError("Channel names can't be empty.");
@@ -244,12 +320,17 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
   }
   async function addPeople() {
     if (adding?.length) {
-      await supabase.from("channel_members").insert(adding.map((user_id) => ({ channel_id: channel.id, user_id })));
+      // A failed insert (someone just left the company, a guest) used to close the picker as if it had worked
+      setError("");
+      const { error } = await supabase.from("channel_members").insert(adding.map((user_id) => ({ channel_id: channel.id, user_id })));
+      if (error) return setError(error.message);
       setMembers([...members, ...adding]);
     }
     setAdding(null);
   }
   async function leave() {
+    // Only a private channel needs a word first: getting back in takes someone inside to add you
+    if (channel.kind === "private" && !(await askConfirm(`Leave #${channel.name}? It's private, so someone in it will have to add you back.`, { title: "Leave channel?", confirmLabel: "Leave" }))) return;
     const { error } = await supabase.from("channel_members").delete().match({ channel_id: channel.id, user_id: me.id });
     if (error) return setError(error.message);
     setActive(null);
@@ -301,70 +382,106 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
             {!isDM && (
               <label className="block text-sm font-medium">
                 Channel name
-                <input className={`${input} mt-1.5`} value={name} readOnly={general} onChange={(e) => setName(e.target.value)} onBlur={() => saveField("name")} />
+                <input
+                  className={`${input} mt-1.5`}
+                  value={name}
+                  readOnly={general || !mem}
+                  onChange={(e) => {
+                    const t = typedName(e.target.value);
+                    setName(t.name);
+                    setNameDropped(t.dropped);
+                    setError("");
+                  }}
+                  onBlur={() => saveField("name")}
+                />
                 {general && <span className="mt-1 block text-xs font-normal text-zinc-400">#general is the channel everyone is in. It can&apos;t be renamed, archived or left.</span>}
+                {nameDropped && (
+                  <span role="status" className="mt-1 block text-xs font-normal text-zinc-500">
+                    {NAME_RULES}
+                  </span>
+                )}
               </label>
             )}
             {!isDM && (
               <label className="block text-sm font-medium">
                 Topic
-                <input className={`${input} mt-1.5`} value={topic} onChange={(e) => setTopic(e.target.value)} onBlur={() => saveField("topic")} placeholder="Add a topic" />
+                <input className={`${input} mt-1.5`} value={topic} maxLength={TOPIC_MAX} readOnly={!mem} onChange={(e) => setTopic(e.target.value)} onBlur={() => saveField("topic")} placeholder="Add a topic" />
               </label>
             )}
-            <div>
-              <div className="mb-1.5 text-sm font-medium">Notifications</div>
-              <div className="grid grid-cols-4 gap-1 rounded-xl bg-tm-surface p-1 text-sm">
-                {(["default", "all", "mentions", "nothing"] as Membership["notify"][]).map((n) => (
-                  <button
-                    key={n}
-                    onClick={() => updateMembership(channel.id, { notify: n })}
-                    className={`rounded-lg py-1.5 capitalize transition ${mem?.notify === n ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
-                  >
-                    {n === "default" ? "Default" : n === "all" ? "All" : n === "mentions" ? "Mentions" : "Off"}
-                  </button>
-                ))}
+            {/* Your own settings for the conversation, so only for its members (super admins can open any of them) */}
+            {mem && (
+              <div>
+                <div className="mb-1.5 text-sm font-medium">Notifications</div>
+                <div className="grid grid-cols-4 gap-1 rounded-xl bg-tm-surface p-1 text-sm">
+                  {(["default", "all", "mentions", "nothing"] as Membership["notify"][]).map((n) => (
+                    <button
+                      key={n}
+                      onClick={() => updateMembership(channel.id, { notify: n })}
+                      className={`rounded-lg py-1.5 capitalize transition ${mem?.notify === n ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
+                    >
+                      {n === "default" ? "Default" : n === "all" ? "All" : n === "mentions" ? "Mentions" : "Off"}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-xs text-zinc-400">Default: every message in DMs, only mentions in channels.</p>
               </div>
-              <p className="mt-1 text-xs text-zinc-400">Default: every message in DMs, only mentions in channels.</p>
-            </div>
+            )}
             {error && <p className="text-sm text-red-600">{error}</p>}
-            <div className="flex flex-wrap gap-2 pt-2">
-              <button className={btnGhost} onClick={() => updateMembership(channel.id, { starred: !mem?.starred })}>
-                <span className="inline-flex items-center gap-1.5">
-                  <Icon name="star" size={15} filled={mem?.starred} />
-                  {mem?.starred ? "Unstar" : "Star"}
-                </span>
-              </button>
-              <button className={btnGhost} onClick={() => updateMembership(channel.id, { muted: !mem?.muted })}>
-                <span className="inline-flex items-center gap-1.5">
-                  <Icon name={mem?.muted ? "bell" : "bellOff"} size={15} />
-                  {mem?.muted ? "Unmute" : "Mute"}
-                </span>
-              </button>
-              {isDM && members.length > 2 && (
-                <button className={btnGhost} onClick={convert}>
-                  Convert to private channel
+            {mem && (
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button className={btnGhost} onClick={() => updateMembership(channel.id, { starred: !mem.starred })}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name="star" size={15} filled={mem.starred} />
+                    {mem.starred ? "Unstar" : "Star"}
+                  </span>
                 </button>
-              )}
-              {!isDM && !general && (
-                <>
-                  <button className={btnGhost} onClick={archive}>
+                <button className={btnGhost} onClick={() => updateMembership(channel.id, { muted: !mem.muted })}>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name={mem.muted ? "bell" : "bellOff"} size={15} />
+                    {mem.muted ? "Unmute" : "Mute"}
+                  </span>
+                </button>
+                {isDM && members.length > 2 && (
+                  <button className={btnGhost} onClick={convert}>
+                    Convert to private channel
+                  </button>
+                )}
+                {/* Hides it from this person's sidebar until a new message arrives; the history and membership stay */}
+                {isDM && (
+                  <button
+                    className={btnGhost}
+                    onClick={() => {
+                      closeDm(channel.id);
+                      onClose();
+                    }}
+                  >
                     <span className="inline-flex items-center gap-1.5">
-                      <Icon name="archive" size={15} />
-                      {channel.archived ? "Unarchive" : "Archive"}
+                      <Icon name="x" size={15} />
+                      Close conversation
                     </span>
                   </button>
-                  <button className={`${btnGhost} text-red-600`} onClick={leave}>
-                    Leave channel
-                  </button>
-                </>
-              )}
-            </div>
+                )}
+                {!isDM && !general && (
+                  <>
+                    <button className={btnGhost} onClick={archive}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Icon name="archive" size={15} />
+                        {channel.archived ? "Unarchive" : "Archive"}
+                      </span>
+                    </button>
+                    <button className={`${btnGhost} text-red-600`} onClick={leave}>
+                      Leave channel
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {tab === "members" && (
           <>
-            {channel.kind === "private" && (
+            {channel.kind === "private" && mem && (
               <button className="mb-2 text-sm font-medium text-tm-blue hover:underline" onClick={() => setAdding([])}>
                 + Add people
               </button>
@@ -391,8 +508,15 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
         {tab === "integrations" && superAdmin && <Webhooks channelId={channel.id} />}
       </div>
       {adding && (
-        <Modal title={`Add people to #${channel.name}`} onClose={() => setAdding(null)}>
+        <Modal
+          title={`Add people to #${channel.name}`}
+          onClose={() => {
+            setAdding(null);
+            setError("");
+          }}
+        >
           <PeoplePicker exclude={members} picked={adding} setPicked={setAdding} />
+          {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
           <div className="mt-4 flex justify-end">
             <button className={btn} disabled={!adding.length} onClick={addPeople}>
               Add

@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase, displayName, activeStatus, inDnd, isAdmin, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
-import { dayLabel, timeOf } from "@/lib/format";
-import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn } from "../ui";
+import { dayLabel, fullDate, plainText, timeOf } from "@/lib/format";
+import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn, dndTitle, useExpiry } from "../ui";
 import { InCallIcon } from "./InCall";
-import { useChat, type ChatTab } from "./store";
+import { dmClosed, useChat, useCloseDm, type ChatTab, type Toast } from "./store";
+import { draftKey, readDraft, useDraftChannels } from "./drafts";
 import ChannelView from "./ChannelView";
 import ThreadPanel from "./ThreadPanel";
 import { BrowseChannels, ChannelDetails, CreateChannel, NewDM } from "./Modals";
@@ -22,10 +23,10 @@ import { ChannelIcon, Icon, type IconName } from "../icons";
 import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_MAC_URL, DESKTOP_RELEASE, DESKTOP_WIN_URL } from "@/lib/brand";
 import { enablePush, signOut } from "@/lib/push";
 import { domainHref, isAdminLocation } from "@/lib/domains";
-import { setThemePref, useApplyTheme, useResolvedTheme } from "@/lib/theme";
+import { setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 
 export default function Chat() {
-  const { activeId, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, showChannelDetails, taskId, tab, setTab } = useChat();
+  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, tab, setTab } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [adminWorkspace, setAdminWorkspace] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -43,7 +44,6 @@ export default function Chat() {
   // This member is tracked by the activity tracker (components/chat/Tracking.tsx), so the rail lists it for them too
   const [tracked, setTracked] = useState(false);
   const isAdminHost = isAdminLocation(window.location);
-  useApplyTheme();
 
   useEffect(() => {
     const measure = () => setSidebarViewportWidth(window.innerWidth);
@@ -57,10 +57,28 @@ export default function Chat() {
         e.preventDefault();
         setSwitcher((s) => !s);
       }
+      // Ctrl/Cmd+G: the search box, as in Slack (its "Ctrl K" chip used to open the switcher instead of searching)
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "g") {
+        const box = document.getElementById("message-search");
+        if (!box || document.querySelector('[role="dialog"]')) return;
+        e.preventDefault();
+        (box as HTMLInputElement).select();
+      }
+      // Alt+Up/Down: the previous or next conversation in the order the sidebar shows them right now, so a
+      // collapsed section's hidden rows and closed DMs are skipped just as they are on screen
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+        const items = Array.from(document.querySelectorAll<HTMLElement>("#conversation-sidebar [data-conversation]"));
+        if (!items.length) return;
+        e.preventDefault();
+        const i = items.findIndex((el) => el.getAttribute("aria-current") === "page");
+        const next = items[i < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1) : i + (e.key === "ArrowDown" ? 1 : -1)]?.dataset.conversation;
+        if (next) setActive(next);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [setActive]);
 
   if (isAdminHost && !superAdmin)
     return <div className="flex h-full items-center justify-center bg-tm-card p-6 text-center text-sm text-red-600">Super-admin access is required for this domain.</div>;
@@ -87,7 +105,7 @@ export default function Chat() {
   const pane = thread ? (
     <ThreadPanel key={thread.id} messageId={thread.id} channelId={thread.channelId} />
   ) : detailsChannel ? (
-    <ChannelDetails key={detailsChannel.id} channel={detailsChannel} onClose={() => showChannelDetails(null)} />
+    <ChannelDetails key={`${detailsChannel.id}:${channelDetailsTab}`} channel={detailsChannel} initialTab={channelDetailsTab} onClose={() => showChannelDetails(null)} />
   ) : memberCard && members[memberCard] ? (
     <MemberCard key={memberCard} />
   ) : null;
@@ -162,32 +180,53 @@ export default function Chat() {
   );
 }
 
-// In-app notification cards for new DMs, mentions (including @channel) and thread replies
+// In-app notification cards for new DMs, mentions (including @channel) and thread replies.
+// Top right, under the header: at the bottom they sat over the message box's Send button. The region stays mounted
+// (empty) so screen readers announce cards as they arrive; a live region added with its content is often skipped.
 function Toasts() {
   const { toasts, dismissToast, profiles } = useChat();
-  if (!toasts.length) return null;
   return (
-    <div className="fixed right-4 bottom-20 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 md:bottom-4" aria-live="polite">
+    <div className="fixed top-[calc(7.5rem+env(safe-area-inset-top))] right-4 z-50 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className="tm-pop tm-float flex items-start gap-3 rounded-2xl bg-tm-card p-3">
-          <button
-            onClick={() => {
-              t.onOpen();
-              dismissToast(t.id);
-            }}
-            className="flex min-w-0 flex-1 items-start gap-3 text-left"
-          >
-            {t.from ? <Avatar profile={profiles[t.from]} size={36} /> : <Mark size={36} className="rounded-[30%]" />}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold text-zinc-900">{t.title}</span>
-              <span className="line-clamp-2 text-sm text-zinc-600">{t.body}</span>
-            </span>
-          </button>
-          <button onClick={() => dismissToast(t.id)} title="Dismiss" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-tm-surface hover:text-zinc-700">
-            <Icon name="x" size={14} />
-          </button>
-        </div>
+        <ToastCard key={t.id} toast={t} from={t.from ? profiles[t.from] : undefined} onDismiss={dismissToast} />
       ))}
+    </div>
+  );
+}
+
+// Goes away by itself after its time, but not while the pointer or keyboard focus is on it: a card used to vanish
+// mid-read or just as it was clicked
+function ToastCard({ toast: t, from, onDismiss }: { toast: Toast; from?: Profile; onDismiss: (id: string) => void }) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (held) return;
+    const timer = setTimeout(() => onDismiss(t.id), t.ttl ?? 7000);
+    return () => clearTimeout(timer);
+  }, [held, t.id, t.ttl, onDismiss]);
+  return (
+    <div
+      onMouseEnter={() => setHeld(true)}
+      onMouseLeave={() => setHeld(false)}
+      onFocus={() => setHeld(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setHeld(false)}
+      className="tm-pop tm-float tm-toast flex items-start gap-3 rounded-2xl bg-tm-card p-3"
+    >
+      <button
+        onClick={() => {
+          t.onOpen();
+          onDismiss(t.id);
+        }}
+        className="flex min-w-0 flex-1 items-start gap-3 text-left"
+      >
+        {t.from ? <Avatar profile={from} size={36} /> : <Mark size={36} className="rounded-[30%]" />}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold text-zinc-900">{t.title}</span>
+          <span className="line-clamp-2 text-sm text-zinc-600">{t.body}</span>
+        </span>
+      </button>
+      <button onClick={() => onDismiss(t.id)} title="Dismiss" aria-label="Dismiss notification" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-tm-surface hover:text-zinc-700">
+        <Icon name="x" size={14} />
+      </button>
     </div>
   );
 }
@@ -205,7 +244,7 @@ function Empty() {
       </h2>
       <p className="text-sm">Welcome back. Pick a channel or start a direct message.</p>
       <p className="text-xs text-zinc-400">
-        Tip: press <kbd className="rounded-md border border-tm-line bg-tm-surface px-1.5 py-0.5 font-mono">Ctrl K</kbd> to jump anywhere
+        Tip: press <kbd className="rounded-md border border-tm-line bg-tm-surface px-1.5 py-0.5 font-mono">{MOD_KEY} K</kbd> to jump anywhere
       </p>
     </div>
   );
@@ -256,8 +295,10 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
       >
         <Icon name="panelLeft" size={18} className={sidebarOpen ? "" : "rotate-180"} />
       </button>
+      {/* The input drops its own outline (it would sit inside the pill), so the pill carries the keyboard focus ring:
+          cyan, which shows against the navy bar where the usual focus blue barely did */}
       <form
-        className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-white transition focus-within:bg-tm-card focus-within:text-zinc-900"
+        className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-white transition focus-within:bg-tm-card focus-within:text-zinc-900 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-tm-cyan"
         onSubmit={(e) => {
           e.preventDefault();
           if (q.trim()) setView("search", q.trim());
@@ -267,14 +308,28 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
         <input
           value={q}
           onChange={(e) => setDraft({ query, text: e.target.value })}
+          id="message-search"
           placeholder="Search messages  ·  from:@name  in:#channel  has:link"
           aria-label="Search messages"
+          aria-keyshortcuts="Control+G Meta+G"
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-current placeholder:opacity-60"
         />
-        <button type="button" onClick={onSwitcher} aria-label="Jump to a conversation (Ctrl K)" className="hidden rounded-md border md:block border-current/20 px-1.5 py-0.5 font-mono text-[11px] opacity-60 hover:opacity-100">
-          Ctrl K
-        </button>
+        {/* The chip names this box's own shortcut. It used to say "Ctrl K" and open the conversation switcher, which
+            isn't search; the switcher keeps Ctrl/Cmd+K and its own button */}
+        <kbd aria-hidden className="hidden rounded-md border md:block border-current/20 px-1.5 py-0.5 font-mono text-[11px] opacity-60">
+          {MOD_KEY} G
+        </kbd>
       </form>
+      <button
+        type="button"
+        onClick={onSwitcher}
+        title={`Jump to a conversation (${MOD_KEY} K)`}
+        aria-label="Jump to a conversation"
+        aria-keyshortcuts="Control+K Meta+K"
+        className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/65 transition hover:bg-white/10 hover:text-white md:flex"
+      >
+        <Icon name="messages" size={18} />
+      </button>
       {!desktopTitlebar && <ProfileMenu placement="header" />}
       {windowControls && (
         <div className="tm-desktop-window-controls relative z-20 flex h-10 shrink-0 items-stretch">
@@ -304,11 +359,12 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
   const [menu, setMenu] = useState(false);
   const [statusModal, setStatusModal] = useState(false);
   const [profileModal, setProfileModal] = useState(false);
+  useExpiry(me);
   const status = activeStatus(me);
   const dnd = inDnd(me);
-  const dark = useResolvedTheme() === "dark";
   const menuRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!menu) return;
@@ -316,12 +372,20 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
       const target = e.target as Node;
       if (!menuRef.current?.contains(target) && !popupRef.current?.contains(target)) setMenu(false);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    // Captured, ahead of the conversation's own Esc (mark read, which also clears the "New" line) and the message
+    // box's, which ran first and kept the key: the menu stayed open. Focus goes back to the avatar button.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setMenu(false);
+      buttonRef.current?.focus();
+    };
     window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc);
+    window.addEventListener("keydown", esc, true);
     return () => {
       window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc);
+      window.removeEventListener("keydown", esc, true);
     };
   }, [menu]);
 
@@ -341,14 +405,13 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
       </div>
       <MenuItem icon="user" onClick={() => { setProfileModal(true); setMenu(false); }}>Edit profile</MenuItem>
       <MenuItem icon="smile" onClick={() => { setStatusModal(true); setMenu(false); }}>{status ? "Edit status" : "Set a status"}</MenuItem>
-      {placement === "header" && (
-        <div className="md:hidden">
-          <MenuItem icon={dark ? "sun" : "moon"} onClick={() => setThemePref(dark ? "light" : "dark")}>{dark ? "Light mode" : "Dark mode"}</MenuItem>
-        </div>
-      )}
+      <ThemeChoice />
       <div className="my-1 h-px bg-tm-line" />
       {dnd ? (
-        <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
+        <>
+          <div className="px-3 pt-1 pb-0.5 text-xs text-zinc-400">{dndTitle(me)}</div>
+          <MenuItem icon="bell" onClick={() => setDnd(null)}>Resume notifications</MenuItem>
+        </>
       ) : (
         <>
           <div className="px-3 pt-1 pb-0.5 text-xs text-zinc-400">Pause notifications</div>
@@ -366,16 +429,17 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
     <>
       <div className={`relative ${placement === "rail" ? "hidden md:block" : ""}`} ref={menuRef}>
         <button
+          ref={buttonRef}
           onClick={() => setMenu(!menu)}
           aria-label="Your profile and preferences"
           aria-haspopup="true"
           aria-expanded={menu}
           title="Profile and preferences"
-          className={placement === "rail" ? "flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/10" : "flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10"}
+          className={placement === "rail" ? "flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/10" : "tm-hit flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10"}
         >
           {placement === "header" && status && <span title={status.text}>{status.emoji || <Icon name="messages" size={16} className="text-white/80" />}</span>}
           {placement === "header" && dnd && (
-            <span title="Notifications paused">
+            <span title={dndTitle(me)}>
               <Icon name="moon" size={16} className="text-white/80" />
             </span>
           )}
@@ -455,7 +519,7 @@ function AppMenu() {
 
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen(!open)} title={APP_NAME} aria-label={`${APP_NAME} menu`} aria-haspopup="true" aria-expanded={open} className="block rounded-[25%] transition hover:opacity-90">
+      <button onClick={() => setOpen(!open)} title={APP_NAME} aria-label={`${APP_NAME} menu`} aria-haspopup="true" aria-expanded={open} className="tm-hit block rounded-[25%] transition hover:opacity-90">
         <Mark size={32} className="rounded-[25%]" animated />
       </button>
       {open && (
@@ -490,8 +554,37 @@ const MenuItem = ({ onClick, icon, children }: { onClick: () => void; icon?: Ico
   </button>
 );
 
+// Light / Dark / System in the profile menu, remembered on this device (lib/theme.ts). The rail's sun/moon only
+// flips between light and dark, so this is the way back to following the system, which then tracks it live.
+const THEMES: [ThemePref, string][] = [
+  ["light", "Light"],
+  ["dark", "Dark"],
+  ["system", "System"],
+];
+function ThemeChoice() {
+  const pref = useThemePref();
+  return (
+    <div className="flex items-center gap-2 px-3 py-1.5">
+      <span className="flex-1">Theme</span>
+      <div role="radiogroup" aria-label="Theme" className="flex rounded-lg bg-tm-surface p-0.5 text-xs">
+        {THEMES.map(([id, label]) => (
+          <button
+            key={id}
+            role="radio"
+            aria-checked={pref === id}
+            onClick={() => setThemePref(id)}
+            className={`rounded-md px-2 py-1 transition ${pref === id ? "bg-tm-card font-semibold text-tm-blue-dark shadow-sm" : "text-zinc-500 hover:text-zinc-800"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // Sun / moon at the foot of the rail: flips between light and dark, remembered on this device (lib/theme.ts).
-// Until it's pressed the app follows the system setting.
+// Until it's pressed the app follows the system setting; Profile menu > Theme > System goes back to that.
 function ThemeToggle() {
   const dark = useResolvedTheme() === "dark";
   const label = dark ? "Switch to light mode" : "Switch to dark mode";
@@ -511,6 +604,8 @@ type Tab = ChatTab;
 
 const railRing = { boxShadow: "0 0 0 2px var(--tm-rail)" };
 const SIDEBAR_MIN_WIDTH = 220;
+// The shortcut modifier as the keyboard labels it
+const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const SIDEBAR_DEFAULT_WIDTH = 256;
 const SIDEBAR_MAX_WIDTH = 480;
 const MAIN_MIN_WIDTH = 360;
@@ -593,7 +688,7 @@ function SidebarResizeHandle({
 
 // Slack-style app rail: switches what the sidebar lists
 function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, clearView?: boolean) => void; className: string; tracked: boolean }) {
-  const { me, plan, channels, memberships, unread, threadUnread, view, setView, notifications } = useChat();
+  const { me, plan, channels, memberships, previews, unread, threadUnread, view, setView, notifications } = useChat();
   // Views opened from the rail; while one shows, the tab buttons aren't highlighted
   const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin" || view === "tracking";
   // Home always closes whatever view fills the main pane (Members, Projects, Search, …) and goes back to the
@@ -604,7 +699,9 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
   let mentions = 0;
   for (const [id, u] of Object.entries(unread)) {
     if (!memberships[id] || memberships[id].muted || channels[id]?.archived) continue;
-    if (channels[id]?.kind === "dm") dmUnread += u.unread;
+    // A closed DM's messages from before it was closed don't count: it isn't listed anywhere to clear them from
+    // (a newer message reopens it, and then it counts again)
+    if (channels[id]?.kind === "dm") dmUnread += dmClosed(memberships[id], previews[id]) ? 0 : u.unread;
     else {
       homeUnread ||= u.unread > 0;
       mentions += u.mentions;
@@ -654,7 +751,12 @@ const RailButton = ({ active, onClick, icon, label, count, dot }: { active: bool
           {count > 99 ? "99+" : count}
         </span>
       )}
-      {!count && dot && <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-tm-card" style={railRing} />}
+      {/* Read out with the label, as the count is; the bare dot said nothing to a screen reader */}
+      {!count && dot && (
+        <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-tm-card" style={railRing}>
+          <span className="sr-only">New messages</span>
+        </span>
+      )}
     </span>
     <span className={`max-w-full truncate text-center leading-3 md:max-w-14 md:overflow-visible md:text-[9px] md:whitespace-normal ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
   </button>
@@ -669,8 +771,10 @@ const PanelHeader = ({ title, action }: { title: string; action?: React.ReactNod
 
 function DmList({ onNew }: { onNew: () => void }) {
   const { me, channels, memberships, previews, dmMembers, profiles, online, away, channelTitle, activeId, view, setActive, unread } = useChat();
+  const closeDm = useCloseDm();
+  const drafts = useDraftChannels(me.id);
   const dms = Object.values(channels)
-    .filter((c) => c.kind === "dm" && memberships[c.id] && !c.archived)
+    .filter((c) => c.kind === "dm" && memberships[c.id] && !c.archived && (c.id === activeId || !dmClosed(memberships[c.id], previews[c.id])))
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
 
   return (
@@ -692,28 +796,50 @@ function DmList({ onNew }: { onNew: () => void }) {
           const active = c.id === activeId && !view;
           const bold = !!unread[c.id]?.unread && !active && !memberships[c.id].muted;
           return (
-            <button
-              key={c.id}
-              onClick={() => setActive(c.id)}
-              aria-current={active ? "page" : undefined}
-              className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${active ? "bg-tm-card shadow-[inset_3px_0_0_var(--tm-cyan)]" : "hover:bg-tm-surface"}`}
-            >
-              {others.length > 1 ? (
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-tm-blue-light text-sm font-bold text-tm-blue">{others.length}</span>
-              ) : (
-                <Avatar profile={p} size={36} online={online.has(p?.id)} away={away.has(p?.id)} />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-2">
-                  <span className={`flex-1 truncate text-[15px] ${bold ? "font-bold text-zinc-900" : "font-semibold text-zinc-700"}`}>{channelTitle(c)}</span>
-                  {pv && <span className="shrink-0 text-[11px] text-zinc-400">{dayLabel(pv.created_at) === "Today" ? timeOf(pv.created_at) : dayLabel(pv.created_at)}</span>}
+            <div key={c.id} className="group relative">
+              <button
+                data-conversation={c.id}
+                onClick={() => setActive(c.id)}
+                aria-current={active ? "page" : undefined}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition group-hover:pr-9 group-has-[:focus-visible]:pr-9 ${active ? "bg-tm-card shadow-[inset_3px_0_0_var(--tm-cyan)]" : "hover:bg-tm-surface"}`}
+              >
+                {others.length > 1 ? (
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-tm-blue-light text-sm font-bold text-tm-blue">{others.length}</span>
+                ) : (
+                  <Avatar profile={p} size={36} online={online.has(p?.id)} away={away.has(p?.id)} />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2">
+                    <span className={`flex-1 truncate text-[15px] ${bold ? "font-bold text-zinc-900" : "font-semibold text-zinc-700"}`}>{channelTitle(c)}</span>
+                    {pv && <span className="shrink-0 text-[11px] text-zinc-400">{dayLabel(pv.created_at) === "Today" ? timeOf(pv.created_at) : dayLabel(pv.created_at)}</span>}
+                  </span>
+                  <span className={`block truncate text-[13px] ${bold ? "text-zinc-800" : "text-zinc-500"}`}>
+                    {!active && drafts.has(c.id) ? (
+                      <>
+                        <span className="font-semibold">Draft:</span> {plainText(readDraft(draftKey(me.id, c.id)))}
+                      </>
+                    ) : pv ? (
+                      `${pv.user_id === me.id ? "You: " : ""}${pv.body || "Attachment"}`
+                    ) : (
+                      "No messages yet"
+                    )}
+                  </span>
                 </span>
-                <span className={`block truncate text-[13px] ${bold ? "text-zinc-800" : "text-zinc-500"}`}>
-                  {pv ? `${pv.user_id === me.id ? "You: " : ""}${pv.body || "Attachment"}` : "No messages yet"}
-                </span>
-              </span>
-              {bold && <Badge count={unread[c.id].unread} strong />}
-            </button>
+                {bold && (
+                  <span className="contents group-hover:hidden group-has-[:focus-visible]:hidden">
+                    <Badge count={unread[c.id].unread} strong />
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => closeDm(c.id)}
+                title="Close conversation"
+                aria-label={`Close conversation with ${channelTitle(c)}`}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-white"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
           );
         })}
       </div>
@@ -731,7 +857,10 @@ function ActivityList() {
   useEffect(() => {
     supabase
       .from("messages")
-      .select("*")
+      // Only this company's conversations, filtered in the database like Search: the 50 newest across every company
+      // were fetched before, so a busy second company could leave this list short or empty
+      .select("*, channels!inner(company_id)")
+      .eq("channels.company_id", me.current_company_id ?? "00000000-0000-0000-0000-000000000000")
       .is("deleted_at", null)
       .neq("user_id", me.id)
       // Same test as notifications (`(^|\s)@(channel|here)\M`), so "me@channel.io" or "@channels" isn't a mention
@@ -739,7 +868,7 @@ function ActivityList() {
       .order("created_at", { ascending: false })
       .limit(50)
       .then(({ data }) => setItems((data as Message[]) ?? []));
-  }, [me.id, mentionKey]);
+  }, [me.id, me.current_company_id, mentionKey]);
 
   // @channel/@here only mean something in channels; the picker doesn't offer them in DMs
   const shown = items?.filter((m) => memberships[m.channel_id] && (m.mentions.includes(me.id) || (channels[m.channel_id]?.kind !== "dm" && mentionsMe(m, me.id))));
@@ -782,7 +911,8 @@ function ActivityList() {
                 className={`tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-tm-surface ${isNew ? "bg-tm-blue-light" : ""}`}
               >
                 <span className="relative">
-                  <Avatar profile={n.actor_id ? profiles[n.actor_id] : undefined} size={32} />
+                  {/* No actor (a system notification): the app mark, not a "?" avatar */}
+                  {n.actor_id ? <Avatar profile={profiles[n.actor_id]} size={32} /> : <Mark size={32} className="rounded-[30%]" />}
                   <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-md bg-tm-blue text-tm-on-blue ring-2 ring-tm-ring">
                     <Icon name="checkSquare" size={10} />
                   </span>
@@ -790,12 +920,17 @@ function ActivityList() {
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2 text-xs text-zinc-400">
                     <span className="flex-1 truncate">Task assigned to you</span>
-                    <span className="shrink-0">{ago(n.created_at)}</span>
+                    <span className="shrink-0" title={fullDate(n.created_at)}>{ago(n.created_at)}</span>
                   </span>
                   <span className={`block truncate text-sm text-zinc-800 ${isNew ? "font-bold" : "font-semibold"}`}>{n.title}</span>
                   <span className="line-clamp-2 text-[13px] text-zinc-600">{n.body}</span>
                 </span>
-                {isNew && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-tm-blue" aria-label="Unread" />}
+                {/* aria-label on a plain span isn't read out; the text is */}
+                {isNew && (
+                  <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-tm-blue">
+                    <span className="sr-only">Unread</span>
+                  </span>
+                )}
               </button>
             );
           }
@@ -803,17 +938,19 @@ function ActivityList() {
           const ch = channels[m.channel_id];
           return (
             <button key={m.id} onClick={() => open(m)} className="tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-tm-surface">
-              <Avatar profile={profiles[m.user_id]} size={32} />
+              {/* A bot's message carries the id of the person it was posted for: show the app mark, as the toasts do */}
+              {m.bot_name ? <Mark size={32} className="rounded-[30%]" /> : <Avatar profile={profiles[m.user_id]} size={32} />}
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline gap-2 text-xs text-zinc-400">
                   <span className="flex-1 truncate">
                     {m.parent_id ? "Thread in " : "Mention in "}
                     {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : "channel"}
                   </span>
-                  <span className="shrink-0">{dayLabel(m.created_at) === "Today" ? timeOf(m.created_at) : dayLabel(m.created_at)}</span>
+                  <span className="shrink-0" title={fullDate(m.created_at)}>{ago(m.created_at)}</span>
                 </span>
                 <span className="block truncate text-sm font-semibold text-zinc-800">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
-                <span className="line-clamp-2 text-[13px] text-zinc-600">{m.body || "Attachment"}</span>
+                {/* Plain text, as in the toasts and sidebar previews: the raw body showed its *bold* and [link](url) markup */}
+                <span className="line-clamp-2 text-[13px] text-zinc-600">{plainText(m.body) || "Attachment"}</span>
               </span>
             </button>
           );
@@ -824,7 +961,8 @@ function ActivityList() {
 }
 
 function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; className: string; collapsed: boolean; width: number; resizing: boolean }) {
-  const { me, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings } = useChat();
+  const { me, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings, unread, activeId } = useChat();
+  const closeDm = useCloseDm();
   const now = useNow(30_000);
   const liveMeetings = meetings.some((m) => meetingLive(m, now) && m.meeting_invitees.some((i) => i.user_id === me.id && i.response !== "declined"));
   const newThreads = Object.values(threadUnread).filter((t) => !memberships[t.channelId]?.muted);
@@ -840,12 +978,22 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
     setNotifPerm("dismissed");
   };
 
-  const list = Object.values(channels).filter((c) => memberships[c.id] && !c.archived);
+  // Closed DMs stay out until something new arrives in them (or while one is open)
+  const list = Object.values(channels).filter(
+    (c) => memberships[c.id] && !c.archived && !(c.kind === "dm" && c.id !== activeId && dmClosed(memberships[c.id], previews[c.id])),
+  );
   const starred = list.filter((c) => memberships[c.id].starred);
   const rooms = list.filter((c) => c.kind !== "dm" && !memberships[c.id].starred).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   const dms = list
     .filter((c) => c.kind === "dm" && !memberships[c.id].starred)
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
+  // What a collapsed section still lists, as in Slack: the open conversation and the ones with something new
+  // (unread messages or followed-thread replies unless muted, mentions always: the same as the badges below)
+  const stillShown = (c: Channel) => {
+    const u = unread[c.id];
+    const muted = memberships[c.id]?.muted;
+    return (c.id === activeId && !view) || !!u?.mentions || (!muted && (!!u?.unread || Object.values(threadUnread).some((t) => t.channelId === c.id)));
+  };
 
   const renderItem = (c: Channel) => {
     if (c.kind !== "dm") return <Item key={c.id} id={c.id} label={c.name ?? ""} icon={<ChannelIcon kind={c.kind} size={15} />} />;
@@ -856,6 +1004,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
         key={c.id}
         id={c.id}
         label={channelTitle(c)}
+        onClose={() => closeDm(c.id)}
         status={others.length === 1 ? p : undefined}
         icon={
           others.length > 1 ? (
@@ -908,7 +1057,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
             {superAdmin && <NavButton active={view === "platform"} onClick={() => setView("platform")} icon="shield" label="Super admin" />}
           </div>
           {notifPerm === "default" && (
-            <div className="mt-3 flex items-start gap-1 rounded-xl border border-tm-line bg-tm-card text-xs text-zinc-600">
+            <div className="relative mt-3 rounded-xl border border-tm-line bg-tm-card text-xs text-zinc-600">
               <button
                 onClick={() =>
                   Notification.requestPermission().then((p) => {
@@ -917,25 +1066,29 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
                     enablePush();
                   })
                 }
-                className="flex flex-1 items-center gap-2 rounded-xl px-3 py-2 text-left transition hover:bg-tm-surface"
+                className="flex w-full items-center gap-2 rounded-xl py-2 pl-3 pr-8 text-left transition hover:bg-tm-surface"
               >
                 <Icon name="bell" size={14} />
                 Enable notifications for DMs, mentions and calls, even when {APP_NAME} is closed
               </button>
-              <button onClick={dismissNotif} title="Not now" aria-label="Dismiss" className="m-1 rounded-lg p-1 text-zinc-400 transition hover:bg-tm-surface hover:text-zinc-700">
+              <button onClick={dismissNotif} title="Not now" aria-label="Dismiss" className="absolute right-1 top-1 rounded-lg p-1 text-zinc-400 transition hover:bg-tm-surface hover:text-zinc-700">
                 <Icon name="x" size={12} />
               </button>
             </div>
           )}
-          {starred.length > 0 && <Section title="Starred">{starred.map(renderItem)}</Section>}
+          {starred.length > 0 && (
+            <Section title="Starred" whenCollapsed={starred.filter(stillShown).map(renderItem)}>
+              {starred.map(renderItem)}
+            </Section>
+          )}
           <SidebarProjects renderSection={(children, onAdd) => <Section title="Projects" onAdd={onAdd}>{children}</Section>} />
-          <Section title="Channels" onAdd={() => setModal("create")}>
+          <Section title="Channels" onAdd={() => setModal("create")} whenCollapsed={rooms.filter(stillShown).map(renderItem)}>
             {rooms.map(renderItem)}
             <button onClick={() => setModal("browse")} className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-tm-surface hover:text-white">
               + Browse channels
             </button>
           </Section>
-          <Section title="Direct messages" onAdd={() => setModal("dm")}>
+          <Section title="Direct messages" onAdd={() => setModal("dm")} whenCollapsed={dms.filter(stillShown).map(renderItem)}>
             {dms.map(renderItem)}
           </Section>
         </nav>
@@ -970,7 +1123,9 @@ const Badge = ({ count, strong }: { count: number; strong?: boolean }) => (
   </span>
 );
 
-function Section({ title, onAdd, children }: { title: string; onAdd?: () => void; children: React.ReactNode }) {
+// `whenCollapsed`: what stays listed while the section is collapsed (the open conversation and unread ones), so
+// collapsing a section never hides something new
+function Section({ title, onAdd, children, whenCollapsed }: { title: string; onAdd?: () => void; children: React.ReactNode; whenCollapsed?: React.ReactNode[] }) {
   const [collapsed, setCollapsed] = useState(false);
   return (
     <div className="mt-5">
@@ -985,45 +1140,76 @@ function Section({ title, onAdd, children }: { title: string; onAdd?: () => void
           </button>
         )}
       </div>
-      {!collapsed && <div className="tm-fade mt-1.5 space-y-0.5">{children}</div>}
+      {!collapsed ? (
+        <div className="tm-fade mt-1.5 space-y-0.5">{children}</div>
+      ) : (
+        !!whenCollapsed?.length && <div className="mt-1.5 space-y-0.5">{whenCollapsed}</div>
+      )}
     </div>
   );
 }
 
-function Item({ id, icon, label, status }: { id: string; icon: React.ReactNode; label: string; status?: Profile }) {
-  const { unread, threadUnread, activeId, view, memberships, setActive, huddles } = useChat();
+function Item({ id, icon, label, status, onClose }: { id: string; icon: React.ReactNode; label: string; status?: Profile; onClose?: () => void }) {
+  const { me, unread, threadUnread, activeId, view, memberships, setActive, huddles } = useChat();
+  const drafts = useDraftChannels(me.id);
   const u = unread[id];
   const huddlers = huddles[id]?.length ?? 0;
   const active = id === activeId && !view;
   const muted = memberships[id]?.muted;
   const threadReplies = Object.values(threadUnread).some((t) => t.channelId === id);
   const bold = (!!u?.unread || threadReplies) && !active && !muted;
+  // With a close button (DMs), it takes the place of the counts while the row is hovered or keyboard-focused
+  const trailing = onClose ? "contents group-hover:hidden group-has-[:focus-visible]:hidden" : "contents";
   return (
-    <button
-      onClick={() => setActive(id)}
-      aria-current={active ? "page" : undefined}
-      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition md:py-1.5 ${
-        active ? "bg-tm-card text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-600 hover:bg-tm-surface"
-      } ${muted && !active ? "opacity-50" : ""}`}
-    >
-      <span className="flex w-5 shrink-0 justify-center text-zinc-400">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className={`flex items-center gap-1 text-[15px] ${bold ? "font-bold text-zinc-900" : active ? "font-semibold" : ""}`}>
-          <span className="truncate">{label}</span>
-          <InCallIcon userId={status?.id} />
-          <StatusBadge profile={status} />
+    <div className="group relative">
+      <button
+        data-conversation={id}
+        onClick={() => setActive(id)}
+        aria-current={active ? "page" : undefined}
+        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition md:py-1.5 ${
+          active ? "bg-tm-card text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-600 hover:bg-tm-surface"
+        } ${muted && !active ? "opacity-50" : ""} ${onClose ? "group-hover:pr-8 group-has-[:focus-visible]:pr-8" : ""}`}
+      >
+        <span className="flex w-5 shrink-0 justify-center text-zinc-400">{icon}</span>
+        <span className="min-w-0 flex-1">
+          <span className={`flex items-center gap-1 text-[15px] ${bold ? "font-bold text-zinc-900" : active ? "font-semibold" : ""}`}>
+            <span className="truncate">{label}</span>
+            <InCallIcon userId={status?.id} />
+            <StatusBadge profile={status} />
+          </span>
         </span>
-      </span>
-      {huddlers > 0 && (
-        <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-zinc-500" title={`${CALL} in progress · ${huddlers} ${huddlers === 1 ? "person" : "people"}`}>
-          <Icon name="headphones" size={13} />
-          {huddlers}
+        <span className={trailing}>
+          {huddlers > 0 && (
+            <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-zinc-500" title={`${CALL} in progress · ${huddlers} ${huddlers === 1 ? "person" : "people"}`}>
+              <Icon name="headphones" size={13} />
+              {huddlers}
+            </span>
+          )}
+          {/* Unsent text waiting in this conversation's message box, as in Slack */}
+          {!active && drafts.has(id) && !u?.unread && (
+            <span className="flex shrink-0 text-zinc-400" title="Draft">
+              <Icon name="pencil" size={13} />
+              <span className="sr-only">Draft</span>
+            </span>
+          )}
+          {!active && !muted && threadReplies && !u?.unread && (
+            <span className="h-2 w-2 shrink-0 rounded-full bg-white" title="New replies in threads you follow">
+              <span className="sr-only">New replies in threads you follow</span>
+            </span>
+          )}
+          {!active && (u?.mentions ? <Badge count={u.mentions} strong /> : u?.unread && !muted ? <Badge count={u.unread} /> : null)}
         </span>
+      </button>
+      {onClose && (
+        <button
+          onClick={onClose}
+          title="Close conversation"
+          aria-label={`Close conversation with ${label}`}
+          className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-white"
+        >
+          <Icon name="x" size={13} />
+        </button>
       )}
-      {!active && !muted && threadReplies && !u?.unread && (
-        <span className="h-2 w-2 shrink-0 rounded-full bg-white" title="New replies in threads you follow" />
-      )}
-      {!active && (u?.mentions ? <Badge count={u.mentions} strong /> : u?.unread && !muted ? <Badge count={u.unread} /> : null)}
-    </button>
+    </div>
   );
 }

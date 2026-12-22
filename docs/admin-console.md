@@ -95,8 +95,7 @@ From the `admin_stats()` RPC, scoped to the current company:
 - Lists every profile in the store, sorted by display name, with avatar, name and `@username`.
 - The owner's row and your own row show the role as text and cannot be changed here.
 - Everyone else gets a role selector that calls `set_member_role(p_user, p_role)`:
-  - Web offers **Member** and **Admin** only.
-  - Mobile offers **Member**, **Admin** and **Guest**.
+  - Web and mobile offer **Member**, **Admin** and **Guest**.
 - `set_member_role` (in [20261102050000_phase4_companies.sql](../supabase/migrations/20261102050000_phase4_companies.sql))
   requires `is_admin()`, accepts `admin`, `member` or `guest`, refuses to change the owner, and sets the
   `app.company_rpc` flag so the `guard_company_member()` trigger lets the role change through.
@@ -109,7 +108,7 @@ profile settings are handled in the Company / Members views, not in the Admin co
 
 ### Guests
 
-The Admin console touches guests only through the role selector (mobile) and the "Guest accounts" line on the Plan
+The Admin console touches guests only through the role selector and the "Guest accounts" line on the Plan
 card. What a guest can do is decided by database helpers from the phase 4 migration: `can_read()` only lets
 `owner`/`admin`/`member` read public channels they have not joined, `create_channel()` raises
 `guests cannot create channels`, and `add_company_member()` does not put guests in `#general`. Details are in
@@ -124,7 +123,9 @@ older than `history_days` days are hidden and deleted after `purge_days` days").
   (`supabase.from("companies").update(...)`, allowed by the "admins edit company" policy). An empty field saves `null`
   (keep forever). The value is floored and clamped to at least 1 on the client; the column check also requires `>= 1`.
 - **Run now**: calls `apply_retention()` for the current company and reports how many messages were deleted. Disabled
-  (web) or hidden (mobile) while the field is empty.
+  (web) or hidden (mobile) while the field is empty. On web it asks for confirmation first ("Delete messages", red),
+  and if the field differs from the saved period it asks you to save first, since `apply_retention()` uses the saved
+  `retention_days`, not the typed value.
 - Pinned messages (`pinned_at is not null`) are never deleted.
 - The daily job is the pg_cron schedule `tm-retention` at `17 3 * * *` (03:17 UTC), created in
   [20261102020000_phase2_collaboration.sql](../supabase/migrations/20261102020000_phase2_collaboration.sql) only if
@@ -327,7 +328,7 @@ Both are enabled by the migrations only if they are available in the Supabase pr
 
 | | Web / desktop | Mobile |
 |---|---|---|
-| Role options | Member, Admin | Member, Admin, Guest |
+| Role options | Member, Admin, Guest | Member, Admin, Guest |
 | After a role change | notice only, no `reload()` | `reload()` |
 | Activity tracking card | yes | no |
 | Usage meters refresh on `tm-usage-changed` | yes | no (loaded once) |
@@ -375,7 +376,6 @@ The desktop app loads the web app, so it behaves like web (see [Desktop app](des
 - DLP rule order is not defined (no `order by` in `apply_dlp()`), so with several matching rules the first block or
   redact to run depends on table order. A blocked webhook post surfaces as `server_error` (HTTP 500) from
   `/api/webhooks/[token]`, not a specific code.
-- The web role selector cannot set Guest; mobile can. Guests are otherwise managed in the Members/Company views.
 - The web Admin view does not call `reload()` after a role change, so the selector relies on realtime updates to
   `company_members` to reflect the change.
 - Event subscription secrets cannot be rotated; delete and re-add the subscription.

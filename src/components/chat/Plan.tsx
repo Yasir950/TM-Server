@@ -11,7 +11,8 @@ type Usage = { members: number; storage_bytes: number; webhooks: number; workflo
 
 const features: [keyof Plan, string][] = [
   ["guests", "Guest accounts"],
-  ["ai_summaries", "AI summaries"],
+  // One flag covers both AI features (/api/ai/summarize and /api/ai/rewrite)
+  ["ai_summaries", "AI summaries and writing help"],
   ["events_api", "Events API"],
   ["dlp", "Data loss prevention"],
   ["audit_log", "Audit log"],
@@ -95,7 +96,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
             <span className="text-2xl font-semibold">{plan.name}</span>
             <span className="text-sm whitespace-nowrap text-zinc-500">
-              {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / user / month`}
+              {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}
             </span>
           </p>
           {company.upgrade_requested_at && (
@@ -118,7 +119,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
         <div className="tm-fade mt-4 rounded-xl bg-tm-surface p-4">
           <p className="text-sm text-zinc-600">
             {next === "pro"
-              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, the employee tracker, AI summaries and every admin tool. Prefer yearly billing? It's $${PRO_PRICE_YEARLY} per user a year: say so in the note. We'll email you to confirm and switch your company over.`
+              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, the employee tracker, AI summaries and writing help, guests, DLP, the audit log, custom retention and the Events API. Prefer yearly billing? It's $${PRO_PRICE_YEARLY} per user a year: say so in the note. We'll email you to confirm and switch your company over.`
               : "Tell us what you need and we'll reach out about custom limits and pricing."}
           </p>
           <textarea className={`${input} mt-3 min-h-20`} placeholder="Anything we should know? (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
@@ -145,10 +146,10 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
           History: <b className="font-medium">{plan.history_days ? `${plan.history_days} days` : "unlimited"}</b>
         </span>
         <span className="text-zinc-600">
-          Calls: <b className="font-medium">{plan.max_call_participants === 2 ? "1:1" : `up to ${plan.max_call_participants ?? "∞"} people`}</b>
+          Calls: <b className="font-medium">{plan.max_call_participants === 2 ? "1:1" : plan.max_call_participants === null ? "unlimited" : `up to ${plan.max_call_participants} people`}</b>
         </span>
         <span className="text-zinc-600">
-          Largest file: <b className="font-medium">{plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "no limit"}</b>
+          Largest file: <b className="font-medium">{plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "unlimited"}</b>
         </span>
         {features.map(([k, label]) => (
           <span key={k} className={`inline-flex items-center gap-1 ${plan[k] ? "text-zinc-700" : "text-zinc-400 line-through"}`}>

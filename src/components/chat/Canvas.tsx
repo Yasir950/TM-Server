@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase, displayName } from "@/lib/supabase";
-import { renderBody, timeOf } from "@/lib/format";
+import { fullDate, renderBody, timeOrDay } from "@/lib/format";
 import { Icon } from "../icons";
 import { mentionUsers } from "../ui";
 import { useChat } from "./store";
@@ -13,11 +13,33 @@ const TASK = /^(\s*)[-*] \[( |x)\] ?(.*)$/i;
 const HEADING = /^\s*(#{1,3})\s+(.*)$/;
 const BULLET = /^(\s*)[-*•] (.*)$/;
 const NUMBERED = /^(\s*)(\d+)[.)] (.*)$/;
+// A line opening or closing a fenced code block ("```" or "```js"); "```code```" on one line is inline formatting
+const FENCE = /^\s*```/;
+const ONE_LINE_CODE = /^\s*```.+```\s*$/;
 // Text pasted from Windows or other apps can carry \r\n, bare \r, or the Unicode line/paragraph separators
 // (U+2028/U+2029, U+0085) that some editors and phone keyboards insert. Those aren't "\n", and JS "." won't match
 // them, so a whole canvas rendered as one raw line with no heading or checkboxes. Every break becomes "\n".
 const normalize = (body: string) => body.replace(/\r\n?|[\u2028\u2029\u0085]/g, "\n");
 const linesOf = (body: string) => normalize(body).split("\n");
+
+// What read mode shows: single lines (by index, which checklist ticks refer to), and fenced code blocks taken as a
+// whole. Rendered line by line, a block's ``` lines became two empty code boxes with the code between them as
+// prose; now everything up to the closing ``` (or the end) is one code block, and nothing in it is a checklist.
+type Block = { kind: "line"; i: number } | { kind: "code"; i: number; code: string[] };
+function blocksOf(lines: string[]) {
+  const out: Block[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!FENCE.test(lines[i]) || ONE_LINE_CODE.test(lines[i])) {
+      out.push({ kind: "line", i });
+      continue;
+    }
+    const start = i;
+    const code: string[] = [];
+    while (++i < lines.length && !FENCE.test(lines[i])) code.push(lines[i]);
+    out.push({ kind: "code", i: start, code });
+  }
+  return out;
+}
 
 const MAX_BODY = 100_000;
 // Realtime and REST format timestamps differently, so versions are compared as times
@@ -186,6 +208,32 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
     [],
   );
 
+  // Opening the panel moves focus into it, so the keyboard (and Esc) work there at once; closing hands focus back
+  // to whatever had it before, usually the Canvas button
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const el = panel.current;
+    el?.focus({ preventScroll: true });
+    return () => {
+      // Only when focus went with the panel (it was inside); focus that moved elsewhere meanwhile stays there
+      const lost = !document.activeElement || document.activeElement === document.body || !!el?.contains(document.activeElement);
+      if (lost && opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  // Esc while editing is Done (saves, like the button); Esc while reading closes the panel
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (draft === null) return onClose();
+    if (saving) return;
+    // The editor goes away once saved: keep focus in the panel rather than dropping it to the page
+    void finishEditing().then(() => {
+      if (!panel.current?.contains(document.activeElement)) panel.current?.focus({ preventScroll: true });
+    });
+  };
+
   const toggle = (i: number, checked: boolean) => {
     if (!row || status !== "ready") return;
     const text = TASK.exec(linesOf(row.body)[i])?.[3];
@@ -202,7 +250,8 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
         const t = TASK.exec(lines[i] ?? "");
         lost = !t || t[3] !== text;
         if (lost || (t![2].toLowerCase() === "x") === checked) break;
-        lines[i] = `${t![1]}- [${checked ? "x" : " "}] ${t![3]}`;
+        // Only the box changes: the line keeps its own bullet ("*" stays "*") and spacing
+        lines[i] = lines[i].replace(/\[( |x)\]/i, `[${checked ? "x" : " "}]`);
         lost = (await write(lines.join("\n"), from)) === "conflict";
         if (!lost) break;
       }
@@ -221,11 +270,26 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
   const users = mentionUsers(profiles);
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
   const lines = row && status === "ready" ? linesOf(row.body) : [];
-  const tasks = lines.filter((l) => TASK.test(l));
-  const done = tasks.filter((l) => /\[x\]/i.test(l)).length;
+  const blocks = blocksOf(lines);
+  // Checklist items outside code blocks; done is read from the box itself, not from "[x]" anywhere in the text
+  const tasks = blocks.flatMap((b) => {
+    const t = b.kind === "line" ? TASK.exec(lines[b.i]) : null;
+    return t ? [t[2].toLowerCase() === "x"] : [];
+  });
+  const done = tasks.filter(Boolean).length;
+  // While editing, the footer says where the text stands: typed but not yet saved, being saved, or saved
+  // (a conflict or failed save shows its error there instead)
+  const dirty = draft !== null && !!base && normalize(draft) !== normalize(base.body);
+  const saveState = draft === null ? "" : saving ? "Saving…" : dirty ? "Unsaved changes" : "All changes saved";
 
   return (
-    <aside className="tm-fade absolute inset-0 z-20 flex flex-col border-l border-tm-line bg-tm-card shadow-2xl @3xl:static @3xl:w-[26rem] @3xl:shrink-0 @3xl:shadow-none">
+    <aside
+      ref={panel}
+      tabIndex={-1}
+      aria-label="Canvas"
+      onKeyDown={onKeyDown}
+      className="tm-fade absolute inset-0 z-20 flex flex-col border-l border-tm-line bg-tm-card shadow-2xl focus:outline-none @3xl:static @3xl:w-[26rem] @3xl:shrink-0 @3xl:shadow-none"
+    >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-4">
         <span className="font-semibold">Canvas</span>
         {tasks.length > 0 && (
@@ -253,7 +317,8 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
           onChange={(e) => edit(e.target.value)}
         />
       ) : (
-        <div className="tm-rich flex-1 space-y-1 overflow-y-auto p-4 text-[15px]">
+        // Long URLs and unbroken words wrap anywhere rather than widening the panel past its edge
+        <div className="tm-rich flex-1 space-y-1 overflow-y-auto p-4 text-[15px] [overflow-wrap:anywhere]">
           {status === "loading" && <p className="text-sm text-zinc-400">Loading canvas…</p>}
           {status === "error" && (
             <p className="text-sm text-red-600">
@@ -264,7 +329,11 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
             </p>
           )}
           {status === "ready" && !row?.body.trim() && <p className="text-sm text-zinc-400">Empty canvas. Click Edit to add notes, links and checklists for this channel.</p>}
-          {lines.map((l, i) => {
+          {blocks.map((block) => {
+            const i = block.i;
+            if (block.kind === "code")
+              return <div key={i} dangerouslySetInnerHTML={{ __html: renderBody(`\`\`\`\n${block.code.join("\n")}\n\`\`\``, users, chans) }} />;
+            const l = lines[i];
             const t = TASK.exec(l);
             if (t)
               return (
@@ -289,8 +358,19 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
           })}
         </div>
       )}
-      <footer className="border-t border-tm-line px-4 py-2 text-xs text-zinc-400">
-        {error ? <span className="text-red-600">{error}</span> : row?.updated_by ? `Last edited by ${displayName(profiles[row.updated_by])} · ${timeOf(row.updated_at)}` : "Markdown · “- [ ] ” makes a checklist item"}
+      <footer aria-live="polite" className="border-t border-tm-line px-4 py-2 text-xs text-zinc-400">
+        {error ? (
+          <span className="text-red-600">{error}</span>
+        ) : saveState ? (
+          <span>{saveState}</span>
+        ) : row?.updated_by ? (
+          // With the day once it isn't today ("Yesterday at 3:04 PM"), and the full date on hover
+          <span title={fullDate(row.updated_at)}>
+            Last edited by {displayName(profiles[row.updated_by])} · {timeOrDay(row.updated_at)}
+          </span>
+        ) : (
+          "Markdown · “- [ ] ” makes a checklist item"
+        )}
       </footer>
     </aside>
   );
