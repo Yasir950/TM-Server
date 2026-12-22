@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase, displayName, friendlyError, type Profile } from "@/lib/supabase";
 import { Avatar, Skeleton, askConfirm, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
+import { Icon } from "../icons";
 import AdminPlatform from "./AdminPlatform";
 import PlanCard, { Locked } from "./Plan";
 import { TrackingSettingsCard } from "./Tracking";
@@ -30,12 +31,14 @@ export default function AdminView() {
   const { me, profiles, company, plan, reload } = useChat();
   const [stats, setStats] = useState<Stats | null>(null);
   const [retention, setRetention] = useState(company?.retention_days?.toString() ?? "");
-  const [notice, setNotice] = useState("");
+  // Errors look like errors (red, announced at once, up longer); before, both used the blue info style
+  const [notice, setNoticeState] = useState<{ text: string; error: boolean } | null>(null);
+  const setNotice = useCallback((text: string, error = false) => setNoticeState(text ? { text, error } : null), []);
   const [now] = useState(() => Date.now());
   // The notice floats over the page, so it is seen wherever the page is scrolled, and fades after a while
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(""), 6000);
+    const t = setTimeout(() => setNoticeState(null), notice.error ? 10000 : 6000);
     return () => clearTimeout(t);
   }, [notice]);
 
@@ -60,32 +63,36 @@ export default function AdminView() {
 
   const setRole = async (p: Profile, role: string) => {
     const { error } = await supabase.rpc("set_member_role", { p_user: p.id, p_role: role });
-    setNotice(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : role === "guest" ? "a guest" : "a member"}`);
+    setNotice(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : role === "guest" ? "a guest" : "a member"}`, !!error);
   };
 
   const saveRetention = async () => {
     const days = retention.trim() ? Math.max(1, Math.floor(Number(retention))) : null;
     if (!company) return;
     const { error } = await supabase.from("companies").update({ retention_days: days }).eq("id", company.id);
-    setNotice(error ? friendlyError(error) : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever");
+    setNotice(error ? friendlyError(error) : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever", !!error);
     if (!error) reload();
   };
 
   const runRetention = async () => {
     // apply_retention uses the saved period, not what is typed in the field
     const days = company?.retention_days;
-    if (!days || String(days) !== retention.trim()) return setNotice("Save the retention period first, then run it");
+    if (!days || String(days) !== retention.trim()) return setNotice("Save the retention period first, then run it", true);
     // Deletes messages for good, so it is confirmed like every other destructive action
     if (!(await askConfirm(`Delete every message older than ${plural(days, "day")} now? Pinned messages are kept. This can't be undone.`, { confirmLabel: "Delete messages", danger: true }))) return;
     const { data, error } = await supabase.rpc("apply_retention");
-    setNotice(error ? friendlyError(error) : `${plural(Number(data) || 0, "message")} deleted`);
+    setNotice(error ? friendlyError(error) : `${plural(Number(data) || 0, "message")} deleted`, !!error);
   };
 
   return (
     <ViewShell icon="wrench" title="Admin" subtitle="Plan, analytics, members, retention, activity tracking, workflows, DLP and events">
       {notice && (
-        <div role="status" className="tm-fade fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark shadow-lg md:bottom-4">
-          {notice}
+        <div
+          role={notice.error ? "alert" : "status"}
+          className={`tm-fade fixed bottom-20 left-1/2 z-50 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2 text-sm shadow-lg md:bottom-4 ${notice.error ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-tm-blue-light text-tm-blue-dark"}`}
+        >
+          {notice.error && <Icon name="x" size={14} className="shrink-0" />}
+          {notice.text}
         </div>
       )}
       <PlanCard notify={setNotice} />

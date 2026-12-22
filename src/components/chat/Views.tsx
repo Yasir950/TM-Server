@@ -432,14 +432,22 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
   type Option = { key: string; label: string; icon: React.ReactNode; hint?: string; go: () => void };
   const options = useMemo<Option[]>(() => {
     const term = q.toLowerCase();
+    const news = (id: string) => (memberships[id]?.muted ? (unread[id]?.mentions ?? 0) : (unread[id]?.unread ?? 0));
     const convs: Option[] = Object.values(channels)
       .filter((c) => memberships[c.id] && !c.archived && channelTitle(c).toLowerCase().includes(term))
-      .sort((a, b) => (unread[b.id]?.unread ?? 0) - (unread[a.id]?.unread ?? 0))
+      // Muted conversations count only their mentions, as in the sidebar: their plain unread don't rank or show here
+      .sort((a, b) => news(b.id) - news(a.id))
       .map((c) => ({
         key: c.id,
         label: channelTitle(c),
         icon: <ChannelIcon kind={c.kind} size={15} />,
-        hint: unread[c.id]?.unread ? `${unread[c.id].unread} unread` : undefined,
+        hint: memberships[c.id].muted
+          ? unread[c.id]?.mentions
+            ? `${unread[c.id].mentions} ${unread[c.id].mentions === 1 ? "mention" : "mentions"} · muted`
+            : "Muted"
+          : unread[c.id]?.unread
+            ? `${unread[c.id].unread} unread`
+            : undefined,
         go: () => setActive(c.id),
       }));
     const people: Option[] = term

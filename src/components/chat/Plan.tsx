@@ -67,7 +67,7 @@ export function Locked({ title, children }: { title: string; children: React.Rea
 export const usageChanged = () => window.dispatchEvent(new Event("tm-usage-changed"));
 
 // Admin > Plan: the company's plan, how much of it is used, and a way to ask for an upgrade
-export default function PlanCard({ notify }: { notify: (s: string) => void }) {
+export default function PlanCard({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const { company, plan, reload } = useChat();
   const [usage, setUsage] = useState<Usage | null>(null);
   // Came from "Start on Pro" (PlanIntent): the request form starts open, and the card is brought into view, once
@@ -102,7 +102,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
     });
     const out = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) return notify(out.error ?? "The request could not be sent");
+    if (!res.ok) return notify(out.error ?? "The request could not be sent", true);
     setAsking(false);
     setNote("");
     notify(next === "pro" ? "Upgrade requested. We'll confirm by email and switch your company to Pro." : "Thanks! Our team will contact you about Enterprise.");

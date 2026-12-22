@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { supabase, displayName, type Channel, type Message, type Reaction } from "@/lib/supabase";
+import { supabase, displayName, meetingLive, type Channel, type Message, type Reaction } from "@/lib/supabase";
 import { dayLabel, plainText, plural } from "@/lib/format";
 import { useChat } from "./store";
 import { useMessages, toggleReaction } from "./useMessages";
@@ -9,7 +9,7 @@ import MessageItem, { editLastMessage } from "./MessageItem";
 import Composer from "./Composer";
 import Canvas from "./Canvas";
 import { MobileBack } from "./Views";
-import { MeetingBanner, ScheduleMeeting } from "./Meetings";
+import { MeetingBanner, ScheduleMeeting, useNow } from "./Meetings";
 import { Avatar, MessageSkeleton, StatusBadge, btn, showAlert } from "../ui";
 import { ChannelIcon, Icon } from "../icons";
 import { CALL, call } from "@/lib/brand";
@@ -765,7 +765,10 @@ function PinnedBar({ channelId }: { channelId: string }) {
 
 // Strip under the header while a call is running in this conversation: who's in it, and a way to join
 function CallBanner({ channelId }: { channelId: string }) {
-  const { me, profiles, huddle, huddles, setHuddle } = useChat();
+  const { me, profiles, huddle, huddles, setHuddle, meetings } = useChat();
+  const now = useNow(15_000);
+  // A meeting happening now in this conversation names the call (its own banner steps aside while the call runs)
+  const meeting = meetings.find((m) => m.channel_id === channelId && !m.cancelled_at && meetingLive(m, now));
   const huddlers = (huddles[channelId] ?? []).filter((id) => profiles[id]);
   if (!huddlers.length) return null;
   const inHuddle = huddle === channelId;
@@ -793,7 +796,7 @@ function CallBanner({ channelId }: { channelId: string }) {
         )}
       </span>
       <span className="min-w-0 flex-1 truncate">
-        <span className="font-semibold">{CALL} in progress</span>
+        <span className="font-semibold">{meeting ? meeting.title : `${CALL} in progress`}</span>
         <span className="text-zinc-600"> · {inHuddle ? "you're in" : huddlers.length === 1 && huddlers[0] === me.id ? "you're in on another tab or device" : `${who} ${huddlers.length === 1 ? "is" : "are"} in`}</span>
       </span>
       {!inHuddle && (

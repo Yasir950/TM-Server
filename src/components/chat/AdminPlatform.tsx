@@ -25,7 +25,7 @@ const Card = ({ title, hint, children }: { title: string; hint?: string; childre
 
 // Phase 3 admin cards: Workflow Builder, DLP, Events API, audit log
 // DLP, Events API and the audit log need a plan that includes them (Admin > Plan)
-export default function AdminPlatform({ notify }: { notify: (s: string) => void }) {
+export default function AdminPlatform({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const { plan } = useChat();
   return (
     <>
@@ -45,7 +45,7 @@ export default function AdminPlatform({ notify }: { notify: (s: string) => void 
   );
 }
 
-function Workflows({ notify }: { notify: (s: string) => void }) {
+function Workflows({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const { channels, memberships } = useChat();
   const rooms = Object.values(channels).filter((c) => c.kind !== "dm" && !c.archived && memberships[c.id]);
   const [list, setList] = useState<Workflow[]>([]);
@@ -59,7 +59,7 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
   const add = async () => {
     const channel_id = f.channel_id || rooms[0]?.id;
     const { error } = await supabase.from("workflows").insert({ ...f, channel_id, keyword: f.trigger === "keyword" ? f.keyword.trim() : null });
-    notify(error ? error.message : `Workflow “${f.name}” created`);
+    notify(error ? error.message : `Workflow “${f.name}” created`, !!error);
     if (!error) setF({ ...f, name: "", keyword: "", reply: "" });
     load();
     usageChanged();
@@ -117,7 +117,7 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-function Dlp({ notify }: { notify: (s: string) => void }) {
+function Dlp({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const [rules, setRules] = useState<DlpRule[]>([]);
   const [f, setF] = useState({ name: "", pattern: "", action: "block" });
   const load = () => supabase.from("dlp_rules").select("*").order("created_at").then(({ data }) => setRules(data ?? []));
@@ -127,7 +127,7 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
 
   const add = async () => {
     const { error } = await supabase.from("dlp_rules").insert(f);
-    notify(error ? error.message : `DLP rule “${f.name}” added`);
+    notify(error ? error.message : `DLP rule “${f.name}” added`, !!error);
     if (!error) setF({ name: "", pattern: "", action: "block" });
     load();
   };
@@ -164,7 +164,7 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-function Events({ notify }: { notify: (s: string) => void }) {
+function Events({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const [subs, setSubs] = useState<Sub[]>([]);
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState<string[]>(["message.posted"]);
@@ -176,7 +176,7 @@ function Events({ notify }: { notify: (s: string) => void }) {
 
   const add = async () => {
     const { error } = await supabase.from("event_subscriptions").insert({ url: url.trim(), events });
-    notify(error ? error.message : "Event subscription added");
+    notify(error ? error.message : "Event subscription added", !!error);
     if (!error) setUrl("");
     load();
   };

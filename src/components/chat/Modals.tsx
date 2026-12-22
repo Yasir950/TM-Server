@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, displayName, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
+import { supabase, displayName, friendlyError, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
 import { timeOf, fileSize, plural } from "@/lib/format";
 import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -142,12 +142,19 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
   }, [me.current_company_id, archived]);
 
   const [error, setError] = useState("");
+  // The channel being joined: its button shows "Joining…" and every Join is disabled, so a double click is one insert
+  const [joining, setJoining] = useState<string | null>(null);
   async function open(c: Channel) {
+    if (joining) return;
     // An archived channel opens read-only; joining it would add nothing but a sidebar entry that stays hidden
     if (!memberships[c.id] && !c.archived) {
       setError("");
+      setJoining(c.id);
       const { error } = await supabase.from("channel_members").insert({ channel_id: c.id, user_id: me.id });
-      if (error) return setError(error.message);
+      if (error) {
+        setJoining(null);
+        return setError(friendlyError(error));
+      }
       await reload();
     }
     setActive(c.id);
@@ -175,8 +182,8 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
                 {c.topic && ` · ${c.topic}`}
               </div>
             </div>
-            <button className={memberships[c.id] || c.archived ? btnGhost : btn} onClick={() => open(c)}>
-              {memberships[c.id] ? "Open" : c.archived ? "View" : "Join"}
+            <button className={memberships[c.id] || c.archived ? btnGhost : btn} onClick={() => open(c)} disabled={!!joining} aria-busy={joining === c.id}>
+              {joining === c.id ? "Joining…" : memberships[c.id] ? "Open" : c.archived ? "View" : "Join"}
             </button>
           </li>
         ))}

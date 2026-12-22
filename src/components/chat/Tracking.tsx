@@ -148,7 +148,7 @@ async function fetchTracking(cid: string): Promise<[Settings | null, string[]]> 
 }
 
 // Admin > Activity tracking: on/off, how often, how long screenshots are kept, the daily email, and who is tracked
-export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }) {
+export function TrackingSettingsCard({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const { company, plan, profiles, members } = useChat();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [tracked, setTracked] = useState<Set<string> | null>(null);
@@ -187,7 +187,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     const { error } = await supabase
       .from("tracking_settings")
       .upsert({ company_id: cid, enabled: next.enabled, interval_min: next.interval_min, retention_days: next.retention_days, daily_email: next.daily_email, updated_by: u.user?.id, updated_at: new Date().toISOString() });
-    notify(error ? friendlyError(error) : message);
+    notify(error ? friendlyError(error) : message, !!error);
     if (error) load();
   };
 
@@ -201,7 +201,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     const { error } = on
       ? await supabase.from("tracked_members").insert({ company_id: cid, user_id: p.id, added_by: u.user?.id })
       : await supabase.from("tracked_members").delete().eq("company_id", cid).eq("user_id", p.id);
-    notify(error ? friendlyError(error) : on ? `${displayName(p)} will be tracked` : `${displayName(p)} is no longer tracked`);
+    notify(error ? friendlyError(error) : on ? `${displayName(p)} will be tracked` : `${displayName(p)} is no longer tracked`, !!error);
     if (error) load();
   };
 
@@ -213,7 +213,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     if (!cid || !untracked.length) return;
     const { data: u } = await supabase.auth.getUser();
     const { error } = await supabase.from("tracked_members").insert(untracked.map((p) => ({ company_id: cid, user_id: p.id, added_by: u.user?.id })));
-    notify(error ? friendlyError(error) : `${plural(untracked.length, "member")} will be tracked`);
+    notify(error ? friendlyError(error) : `${plural(untracked.length, "member")} will be tracked`, !!error);
     load();
   };
 

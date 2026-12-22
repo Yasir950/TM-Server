@@ -1189,6 +1189,13 @@ function Item({ id, icon, label, status, onClose }: { id: string; icon: React.Re
           </span>
         </span>
         <span className={trailing}>
+          {/* Muted shows as an icon too, not only as a faded row */}
+          {muted && (
+            <span className="flex shrink-0 text-zinc-400" title="Muted">
+              <Icon name="bell-off" size={13} />
+              <span className="sr-only">Muted</span>
+            </span>
+          )}
           {huddlers > 0 && (
             <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-zinc-500" title={`${CALL} in progress · ${huddlers} ${huddlers === 1 ? "person" : "people"}`}>
               <Icon name="headphones" size={13} />

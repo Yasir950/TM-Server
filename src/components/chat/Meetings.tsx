@@ -345,12 +345,15 @@ export function MeetingsView() {
 
 // Strip under a conversation's header while one of its meetings is live or about to start
 export function MeetingBanner({ channelId }: { channelId: string }) {
-  const { meetings, huddle } = useChat();
+  const { meetings, huddle, huddles } = useChat();
   const join = useJoin();
   const now = useNow(15_000);
   const m = meetings.find((x) => x.channel_id === channelId && !x.cancelled_at && Date.parse(x.starts_at) - SOON <= now && now < meetingEnd(x));
   if (!m || huddle === channelId) return null;
   const live = meetingLive(m, now);
+  // Once people are in the meeting's call, the call banner takes over (with the meeting's name), so the channel doesn't
+  // show two banners with two Join buttons
+  if (live && (huddles[channelId]?.length ?? 0) > 0) return null;
   return (
     <div className="tm-fade flex shrink-0 items-center gap-2 border-b border-tm-line bg-tm-blue-light px-3 py-2 text-sm md:px-5">
       <Icon name="calendar" size={16} className="shrink-0 text-tm-blue" />
