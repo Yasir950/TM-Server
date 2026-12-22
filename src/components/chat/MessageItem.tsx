@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { supabase, displayName, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
 import { renderBody, timeOf, fileSize, toMrkdwn, callLength } from "@/lib/format";
 import BlockKit, { normalizeBlocks } from "./BlockKit";
-import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, mentionUsers, showAlert, useSignedUrl } from "../ui";
+import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { InCallIcon } from "./InCall";
@@ -25,10 +26,12 @@ type Props = {
   grouped?: boolean;
   inThread?: boolean;
   highlight?: boolean;
+  // The message list's one tab stop (the others are reached with the arrow keys)
+  tabStop?: boolean;
   onReact: (emoji: string) => void;
 };
 
-export default function MessageItem({ msg, reactions, grouped, inThread, highlight, onReact }: Props) {
+export default function MessageItem({ msg, reactions, grouped, inThread, highlight, tabStop, onReact }: Props) {
   const { me, profiles, channels, setThread, markUnread, showMember } = useChat();
   const savedIds = useSavedIds();
   const [editing, setEditing] = useState(false);
@@ -39,8 +42,12 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   // The whole hover toolbar: a tap inside it (a quick reaction, Reply) must not close a menu a long-press opened
   const toolbarRef = useRef<HTMLDivElement>(null);
   const longPress = useRef<number | null>(null);
-  // Menus open upward from messages in the lower half of the view, so the list's edge doesn't cut them off
-  const [up, setUp] = useState(false);
+  // The touch "⋯" button: a tap on it toggles the menu, so it doesn't count as a tap outside
+  const touchMoreRef = useRef<HTMLButtonElement>(null);
+  // The menu and the reaction picker float over the page (portaled, fixed), placed under the toolbar or flipped
+  // above it to stay on screen, so the message list's edges can't cut them off
+  const popRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const author = profiles[msg.user_id];
   const mine = msg.user_id === me.id && !msg.bot_name;
   const blocks = useMemo(() => normalizeBlocks(msg.blocks), [msg.blocks]);
@@ -56,18 +63,41 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   const saved = savedIds?.has(msg.id);
 
   useLayoutEffect(() => {
-    const bar = toolbarRef.current;
-    if (!(menu || picker) || !bar) return;
-    const scroller = bar.closest<HTMLElement>(".overflow-y-auto") ?? bar.ownerDocument.documentElement;
-    const box = scroller.getBoundingClientRect();
-    setUp(bar.getBoundingClientRect().top > box.top + box.height / 2);
+    if (!(menu || picker)) return;
+    const place = () => {
+      const bar = toolbarRef.current;
+      const pop = popRef.current?.firstElementChild as HTMLElement | null | undefined;
+      if (!bar || !pop) return;
+      const b = bar.getBoundingClientRect();
+      const w = pop.offsetWidth;
+      const h = pop.offsetHeight;
+      const vh = window.innerHeight;
+      let top = b.bottom + 4;
+      if (top + h > vh - 8) top = b.top - 4 - h >= 8 ? b.top - 4 - h : Math.max(8, vh - 8 - h);
+      setPos({ top, left: Math.max(8, Math.min(b.right - w, window.innerWidth - 8 - w)) });
+    };
+    place();
+    // Follows the message as the list scrolls (scrolling inside the picker itself doesn't count)
+    const onScroll = (e: Event) => !popRef.current?.contains(e.target as Node) && place();
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", place);
+    };
   }, [menu, picker]);
 
   useEffect(() => {
     if (!menu) return;
-    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && !toolbarRef.current?.contains(e.target as Node) && setMenu(false);
+    const close = (e: MouseEvent) =>
+      !menuRef.current?.contains(e.target as Node) && !toolbarRef.current?.contains(e.target as Node) && !touchMoreRef.current?.contains(e.target as Node) && setMenu(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
     window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
   }, [menu]);
 
   const html = useMemo(() => {
@@ -77,7 +107,8 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   const byEmoji = useMemo(() => {
     const m = new Map<string, string[]>();
-    for (const r of reactions) m.set(r.emoji, [...(m.get(r.emoji) ?? []), r.user_id]);
+    // Each person counts once per emoji, whatever the reaction list holds
+    for (const r of reactions) if (!m.get(r.emoji)?.includes(r.user_id)) m.set(r.emoji, [...(m.get(r.emoji) ?? []), r.user_id]);
     return [...m.entries()];
   }, [reactions]);
 
@@ -86,6 +117,9 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   async function remove() {
     setMenu(false);
     if (!(await askConfirm("Delete this message? This can't be undone.", { title: "Delete message", confirmLabel: "Delete", danger: true }))) return;
+    // The files go too, removed while the row still lists them (the messages_delete_files trigger is the fallback)
+    const paths = (Array.isArray(msg.attachments) ? msg.attachments : []).map((f) => f.path).filter(Boolean);
+    if (paths.length) await supabase.storage.from("attachments").remove(paths);
     const { error } = await supabase.from("messages").update({ deleted_at: new Date().toISOString(), body: "", attachments: [] }).eq("id", msg.id);
     if (error) showAlert(`Couldn't delete this message: ${error.message}`);
   }
@@ -126,9 +160,23 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   };
   useEffect(() => cancelPress, []);
 
+  const float = (node: React.ReactNode) =>
+    createPortal(
+      <div ref={popRef} className="fixed z-40" style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }}>
+        {node}
+      </div>,
+      document.body,
+    );
+
   if (msg.deleted_at)
     return (
-      <div id={`msg-${msg.id}`} className="flex gap-3 px-4 py-1 text-sm md:px-6 text-zinc-400 italic">
+      <div
+        id={`msg-${msg.id}`}
+        data-msg={msg.id}
+        role="article"
+        tabIndex={tabStop ? 0 : -1}
+        className="flex gap-3 px-4 py-1 text-sm outline-none md:px-6 text-zinc-400 italic focus-visible:bg-tm-surface/80 focus-visible:shadow-[inset_0_0_0_2px_var(--tm-blue)]"
+      >
         <span className="w-9 shrink-0" />
         This message was deleted.
         {msg.reply_count > 0 && !inThread && <ReplyLink msg={msg} onOpen={openThread} />}
@@ -138,10 +186,13 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   return (
     <div
       id={`msg-${msg.id}`}
-      className={`group relative flex gap-3 px-4 transition-colors md:px-6 duration-300 hover:bg-tm-surface/80 ${grouped ? "py-0.5" : "pt-2.5 pb-1"} ${
+      data-msg={msg.id}
+      role="article"
+      aria-label={`${msg.bot_name ?? displayName(author)}, ${timeOf(msg.created_at)}`}
+      tabIndex={tabStop ? 0 : -1}
+      className={`group relative flex gap-3 px-4 outline-none transition-colors md:px-6 duration-300 hover:bg-tm-surface/80 focus-visible:bg-tm-surface/80 focus-visible:shadow-[inset_0_0_0_2px_var(--tm-blue)] ${grouped ? "py-0.5" : "pt-2.5 pb-1"} ${
         mentionsMe(msg, me.id) && !mine ? "bg-tm-me/60 shadow-[inset_3px_0_0_var(--tm-mention-me-fg)]" : ""
       } ${highlight ? "bg-tm-blue-light" : msg.pinned_at ? "bg-amber-50/60" : ""}`}
-      onMouseLeave={() => setPicker(false)}
       onTouchStart={startPress}
       onTouchMove={cancelPress}
       onTouchEnd={cancelPress}
@@ -168,7 +219,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           <Avatar profile={author} />
         )}
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 pointer-coarse:pr-7">
         {msg.pinned_at && (
           <div className="mb-0.5 flex items-center gap-1 text-xs text-zinc-500">
             <Icon name="pin" size={12} /> Pinned by {displayName(profiles[msg.pinned_by ?? ""])}
@@ -234,7 +285,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
       </div>
 
       {!editing && (
-        <div ref={toolbarRef} className={`tm-raised absolute -top-4 right-4 z-10 items-center md:right-6 rounded-xl border border-tm-line bg-tm-card p-0.5 ${menu || picker ? "flex" : "hidden group-focus-within:flex group-hover:flex"}`}>
+        <div ref={toolbarRef} data-actions className={`tm-raised absolute -top-4 right-4 z-10 items-center md:right-6 rounded-xl border border-tm-line bg-tm-card p-0.5 ${menu || picker ? "flex" : "hidden group-focus-within:flex group-hover:flex"}`}>
           {QUICK_EMOJI.slice(0, 3).map((e) => (
             <ToolBtn key={e} onClick={() => { onReact(e); setMenu(false); }} title={`React ${e}`}>
               {e}
@@ -251,12 +302,12 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           <ToolBtn onClick={() => { toggleSaved(msg.id); setMenu(false); }} title={saved ? "Remove from saved" : "Save for later"}>
             <Icon name="bookmark" size={16} filled={saved} />
           </ToolBtn>
-          <div className="relative" ref={menuRef}>
+          <div className="relative">
             <ToolBtn onClick={() => setMenu(!menu)} title="More actions">
               <Icon name="more" size={16} />
             </ToolBtn>
-            {menu && (
-              <div className={`tm-pop tm-float absolute right-0 z-30 w-52 rounded-xl ${up ? "bottom-9" : "top-9"} bg-tm-card p-1 text-sm`}>
+            {menu && float(
+              <div ref={menuRef} className="tm-pop tm-float absolute top-0 left-0 w-52 rounded-xl bg-tm-card p-1 text-sm">
                 <MenuBtn icon="link" onClick={copyLink}>Copy link</MenuBtn>
                 <MenuBtn icon="unread" onClick={() => { markUnread(msg); setMenu(false); }}>Mark unread</MenuBtn>
                 <MenuBtn icon="pin" onClick={togglePin}>{msg.pinned_at ? "Unpin from channel" : "Pin to channel"}</MenuBtn>
@@ -267,11 +318,23 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                     <MenuBtn icon="trash" onClick={remove} danger>Delete message</MenuBtn>
                   </>
                 )}
-              </div>
+              </div>,
             )}
           </div>
-          {picker && <EmojiPopover className={`right-0 ${up ? "bottom-10" : "top-10"}`} onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); setMenu(false); }} />}
+          {picker && float(<EmojiPopover className="top-0 left-0" onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); setMenu(false); }} />)}
         </div>
+      )}
+      {/* Touch screens have no hover: a visible way to the same actions (holding the message works too) */}
+      {!editing && (
+        <button
+          ref={touchMoreRef}
+          onClick={() => { setPicker(false); setMenu(!menu); }}
+          aria-label="Message actions"
+          title="Message actions"
+          className="absolute top-1 right-2 hidden h-7 w-7 items-center justify-center rounded-lg text-zinc-400 active:bg-tm-surface pointer-coarse:flex md:right-4"
+        >
+          <Icon name="more" size={16} />
+        </button>
       )}
       {copied && <span className="tm-pop absolute top-1 right-4 rounded-lg md:right-6 bg-tm-ink px-2 py-1 text-xs text-tm-card">Link copied</span>}
     </div>
@@ -416,13 +479,20 @@ function Unfurl({ url }: { url: string }) {
 
 function AttachmentView({ a }: { a: Attachment }) {
   const media = /^(audio|video|image)\//.test(a.type);
-  const url = useSignedUrl(a.path, media ? undefined : a.name);
+  // A signed URL lasts an hour; media that fails to load (the URL ran out while the page was open) gets a new one
+  const [url, resign] = useSignedUrl(a.path, media ? undefined : a.name);
   const [open, setOpen] = useState(false);
   if (a.type.startsWith("audio/"))
-    return url ? <AudioPlayer src={url} duration={a.duration} peaks={a.peaks} /> : <div className="h-[54px] w-80 max-w-full animate-pulse rounded-xl bg-tm-surface" />;
+    return url ? (
+      <OnMediaError onError={resign}>
+        <AudioPlayer src={url} duration={a.duration} peaks={a.peaks} />
+      </OnMediaError>
+    ) : (
+      <div className="h-[54px] w-80 max-w-full animate-pulse rounded-xl bg-tm-surface" />
+    );
   if (a.type.startsWith("video/"))
     return url ? (
-      <video src={url} controls playsInline preload="metadata" onLoadedMetadata={(e) => fixDuration(e.currentTarget)} className="max-h-80 w-full max-w-md rounded-xl border border-tm-line bg-black" />
+      <video src={url} controls playsInline preload="metadata" onError={resign} onLoadedMetadata={(e) => fixDuration(e.currentTarget)} className="max-h-80 w-full max-w-md rounded-xl border border-tm-line bg-black" />
     ) : (
       <div className="aspect-video w-96 max-w-full animate-pulse rounded-xl bg-tm-surface" />
     );
@@ -431,13 +501,24 @@ function AttachmentView({ a }: { a: Attachment }) {
       <>
         <button onClick={() => url && setOpen(true)} className="max-w-full overflow-hidden rounded-xl">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {url ? <img src={url} alt={a.name} className="max-h-72 max-w-[min(24rem,100%)] rounded-xl border border-tm-line object-contain transition hover:brightness-95" /> : <div className="h-40 w-60 animate-pulse rounded-xl bg-tm-surface" />}
+          {url ? <img src={url} alt={a.name} onError={resign} className="max-h-72 max-w-[min(24rem,100%)] rounded-xl border border-tm-line object-contain transition hover:brightness-95" /> : <div className="h-40 w-60 animate-pulse rounded-xl bg-tm-surface" />}
         </button>
-        {open && url && <ImageViewer url={url} name={a.name} onClose={() => setOpen(false)} />}
+        {open && url && <ImageViewer url={url} path={a.path} name={a.name} onError={resign} onClose={() => setOpen(false)} />}
       </>
     );
+  // A plain click signs a fresh link, so a card left open past the hour still downloads
   return (
-    <a href={url ?? undefined} target="_blank" rel="noopener noreferrer" download={a.name} className="flex w-72 items-center gap-3 rounded-xl border border-tm-line bg-tm-card p-2.5 transition hover:bg-tm-surface">
+    <a
+      href={url ?? undefined}
+      target="_blank"
+      rel="noopener noreferrer"
+      download={a.name}
+      onClick={(e) => {
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        downloadAttachment(a.path, a.name);
+      }}
+      className="flex w-72 items-center gap-3 rounded-xl border border-tm-line bg-tm-card p-2.5 transition hover:bg-tm-surface">
       <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br from-tm-blue to-tm-blue-dark text-[10px] font-bold text-white uppercase">
         {a.name.split(".").pop()?.slice(0, 4)}
       </span>
@@ -449,7 +530,22 @@ function AttachmentView({ a }: { a: Attachment }) {
   );
 }
 
-function ImageViewer({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
+// Media errors don't bubble, but a capturing listener on a wrapper still sees the <audio> inside fail
+function OnMediaError({ onError, children }: { onError: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    el?.addEventListener("error", onError, true);
+    return () => el?.removeEventListener("error", onError, true);
+  }, [onError]);
+  return (
+    <div ref={ref} className="contents">
+      {children}
+    </div>
+  );
+}
+
+function ImageViewer({ url, path, name, onError, onClose }: { url: string; path: string; name: string; onError: () => void; onClose: () => void }) {
   const [zoom, setZoom] = useState(false);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -461,9 +557,9 @@ function ImageViewer({ url, name, onClose }: { url: string; name: string; onClos
       <div className="flex items-center justify-between px-5 py-3 text-sm text-white/80" onClick={(e) => e.stopPropagation()}>
         <span className="truncate">{name}</span>
         <div className="flex gap-2">
-          <a href={url} download={name} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
+          <button onClick={() => downloadAttachment(path, name)} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
             Download
-          </a>
+          </button>
           <button onClick={onClose} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
             ✕
           </button>
@@ -474,6 +570,7 @@ function ImageViewer({ url, name, onClose }: { url: string; name: string; onClos
         <img
           src={url}
           alt={name}
+          onError={onError}
           onClick={(e) => {
             e.stopPropagation();
             setZoom(!zoom);

@@ -12,6 +12,7 @@ signalling, presence and rings, and no media server is involved. Calls work in t
   opens a DM and calls it) or from a meeting ([Meetings](meetings.md)).
 - **Ringing.** Starting a call that is not already running rings everyone else in the conversation: the DM members, or all
   `channel_members` of a channel. The caller hears a ringback tone for up to 30 seconds; after that the call stays open but stops ringing.
+  If everyone rung declines before anyone answers, the ringback stops at once and the call shows "Declined".
   If a scheduled meeting in that channel is live, the meeting's own ring is used instead.
 - **Incoming call dialog** (`IncomingHuddle`): avatar, "X is calling you" / channel name / "Scheduled Meet starting", with
   Answer and Decline. Rings for 30 seconds, plays a ringtone (silent in DND), flashes the tab title, and stops at once if the
@@ -24,7 +25,10 @@ signalling, presence and rings, and no media server is involved. Calls work in t
 - **In-call indicator:** a green headphones icon next to anyone currently in any call in the workspace
   ([InCall.tsx](../src/components/chat/InCall.tsx)); it never reveals which call.
 - **Call summary:** when the last person leaves, a message with a `call` block is posted: "Call ended · <length>" or
-  "Missed call" if nobody else joined.
+  "Missed call" if nobody else joined. If the last person closed the tab (or every client crashed), the server posts the
+  same card once nobody has been back for 90 seconds (`close_stale_calls`, below).
+- **Reconnecting.** A dropped realtime connection or a peer whose presence vanished shows "Reconnecting…" in the status and
+  an amber banner ("Connection lost. Reconnecting…" / "Someone's connection dropped. Reconnecting…") until it recovers.
 - **One call per person.** Joining in another tab hands the call over quietly; the other tab shows a "Meet open elsewhere"
   bar (`HuddleElsewhere`) with *Move the call to this tab* and *Leave*. Joining on another device moves the call there with
   a "Meet moved" toast. A reload within 60 seconds rejoins the same call with the same mute state.
@@ -32,7 +36,9 @@ signalling, presence and rings, and no media server is involved. Calls work in t
 ### Plan limits
 
 `plans.max_call_participants` caps people per call. `setHuddle` refuses to join a full call with "This call is full. The
-<plan> plan allows up to N people…" (plus an upgrade hint on Free).
+<plan> plan allows up to N people…" (plus an upgrade hint on Free). The server enforces the same cap: `join_call` raises the
+same message when the call has no room (the call closes with an alert), and Realtime authorization refuses the call's
+`huddle:<channel>` room to anyone `call_has_room` rejects.
 
 | Plan | max_call_participants |
 | --- | --- |
@@ -59,9 +65,16 @@ Values from [20261104010000_plans.sql](../supabase/migrations/20261104010000_pla
 3. Each `RTCPeerConnection` gets three fixed transceivers `[audio (mic), video (screen), video (camera)]`. Mute, camera and
    screen share swap tracks with `replaceTrack`, so the connection is negotiated once and never mid-call.
 4. Signalling steps per peer run on a promise chain so they stay ordered. When `connectionState` becomes `failed`, the offering
-   side restarts ICE.
-5. A presence `leave` drops a peer only when the key has no presences left (re-tracking state shows up as leave+join).
+   side restarts ICE (at most every 5 seconds); a connection found `failed`/`disconnected` on the next presence sync is restarted too.
+   Each connection carries a random `cid` in its signals, so a fresh connection from a peer (after a drop) replaces the old one;
+   a `reset` signal asks the other side to drop its connection and have the lower key dial again. Older clients and mobile send neither.
+5. A presence `leave` drops a peer only when the key has no presences left (re-tracking state shows up as leave+join). Peers that
+   send a `cid` are kept for a 15-second grace period (a short realtime outage looks like leaving); a deliberate leave broadcasts
+   `bye` so others drop the peer at once. Peers without a `cid` (older clients, mobile) are dropped immediately.
 6. The earliest `since` across presence is the call start; `people` accumulates attendees so the last person out can log them all.
+7. Before subscribing, the web client calls `join_call(p_channel, p_key)` (key = its presence key) and repeats it every 20 seconds
+   as a heartbeat. Leaving calls `leave_call`; on `pagehide` the tab broadcasts `bye` and sends `leave_call` with a `keepalive`
+   fetch (`p_alone = true` when it was the last one in), so the server can log the call if nobody returns.
 
 ### Rings
 
@@ -85,7 +98,8 @@ and "Back to chats" shrinks it to the floating box. See [Desktop app](desktop-ap
 ### Mobile
 
 [calls-impl.tsx](../mobile/lib/calls-impl.tsx) reimplements the same protocol with `react-native-webrtc` (same rooms, same
-three transceivers, same lower-key-offers rule, same `logCall` message shape) and `react-native-incall-manager` for ringtone and
+three transceivers, same lower-key-offers rule, same `logCall` message shape; it does not call `join_call`, so mobile
+participants are not counted toward the server-side cap and don't get the server-posted summary) and `react-native-incall-manager` for ringtone and
 speakerphone. Extra controls: speaker toggle and flip camera. [calls.tsx](../mobile/lib/calls.tsx) loads it only when
 `supportsNativeCalls` (not Expo Go, native WebRTC module present); otherwise a no-op call state is returned and
 [app/call/[id].tsx](../mobile/app/call/[id].tsx) shows "Calls are unavailable in Expo Go".
@@ -107,12 +121,20 @@ Push delivery (Web Push, Expo, APNs VoIP) is documented in [Notifications](notif
 
 ## Data model
 
-Calls have no table. State lives in Realtime presence; the only persisted output is the summary row in `messages`
+Live call state (media, mute, hands) lives in Realtime presence. The server keeps a small record of who is in each call,
+written only by the RPCs below (RLS on, no direct grants). The summary is a row in `messages`
 (`blocks: [{ type: "call", duration, people }]`).
 
 | Object | Purpose | Migration |
 | --- | --- | --- |
 | `plans.max_call_participants` | Per-call participant cap | [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql) |
+| `call_participants` (`channel_id`, `key`, `user_id`, `joined_at`, `seen_at`) | One row per joined web tab, kept fresh by heartbeats; rows older than 45 s don't count | [20261223050000_p2_meetings_calls.sql](../supabase/migrations/20261223050000_p2_meetings_calls.sql) |
+| `call_sessions` (`channel_id` PK, `started_at`, `people`, `last_user`, `closed_at`) | The running call per conversation: start, attendees, who left last | same |
+| `call_has_room(p_channel)` | True when the caller is already in the call or fewer other people than the plan allows are | same |
+| `join_call(p_channel, p_key)` | Join / 20-second heartbeat. Requires `can_read`, key must start with `<uid>:`; takes an advisory lock per call so two people can't take the last place; runs `close_stale_calls`, raises "This call is full…" when `call_has_room` is false | same |
+| `leave_call(p_channel, p_key, p_alone)` | Removes the tab; `p_alone` marks the session closed for `close_stale_calls` to log | same |
+| `close_stale_calls()` | Posts "Call ended · <length>" / "Missed call" for calls nobody has been in for 90 s, unless a call card was already posted since the call started; run from `fire_meetings()` (clients poll it every 30 s, pg_cron every minute). Not callable by clients | same |
+| `can_use_topic` (`huddle:<channel>`) | Realtime authorization for the call room: `can_read(channel) and call_has_room(channel)` | same |
 | `push_ring(p_channel, p_to)` | Push a ring to closed apps | [20261103000000_push_notifications.sql](../supabase/migrations/20261103000000_push_notifications.sql) |
 | `push_cancel_ring(p_channel, p_to)` | Caller hung up: replace ring with missed call (same tag `huddle:<channel>`). Requires membership; only active company members, not the caller | [20261103010000_cancel_ring.sql](../supabase/migrations/20261103010000_cancel_ring.sql) |
 | `push_ring_handled(p_channel, p_answered)` | Answered/declined: push only to the caller's own devices | [20261110000000_ring_handled.sql](../supabase/migrations/20261110000000_ring_handled.sql) |
@@ -155,6 +177,7 @@ Without any TURN, calls between users behind strict NATs/firewalls will fail to 
 ## Code map
 
 - [Huddle.tsx](../src/components/chat/Huddle.tsx): call UI, WebRTC mesh, call window, `HuddleElsewhere`, `InvitePeople`, `IncomingHuddle`, tones, `logCall`.
+- [20261223050000_p2_meetings_calls.sql](../supabase/migrations/20261223050000_p2_meetings_calls.sql): `call_participants`, `call_sessions`, `join_call`, `leave_call`, `close_stale_calls`, `can_use_topic`.
 - [store.tsx](../src/components/chat/store.tsx): `huddles` room, rings, `setHuddle` (plan cap, cancel, auto-ring), `inviteToHuddle`, `dismissRing`, tab handoff, `RESUME_KEY`.
 - [InCall.tsx](../src/components/chat/InCall.tsx): headphones indicator.
 - [public/call.html](../public/call.html): blank page for the desktop call window.
@@ -167,7 +190,9 @@ Without any TURN, calls between users behind strict NATs/firewalls will fail to 
 ## Limitations and notes
 
 - Mesh topology: each participant uploads its media to every other one, which is why the cap is 10. There is no SFU and no recording.
-- The participant cap is checked only on the client (`setHuddle`) from presence; nothing on the server enforces it.
-- The call summary message is written by whichever client sees itself last in presence; if that client crashes, no summary is posted.
+- The participant cap is enforced on the server (`join_call`, `call_has_room` in Realtime authorization) for web clients. The mobile
+  app doesn't register with `join_call`, so mobile participants aren't counted toward the cap.
+- The call summary message is written by whichever client sees itself last in presence; if that client closes or crashes, the server
+  posts it after 90 seconds (web calls only).
 - Rings to a channel go to all channel members, including those who may be offline; the 30-second window is client-side.
 - Mobile calls require a development or EAS build; in Expo Go they are disabled entirely.

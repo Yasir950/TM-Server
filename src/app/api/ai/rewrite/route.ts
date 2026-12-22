@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { generateText } from "@/lib/ai";
+import { checkAiAccess, generateText, readJsonObject, UUID_RE } from "@/lib/ai";
 
 // How each option changes the draft
 const MODES = {
@@ -22,19 +22,24 @@ const MAX_CHARS = 8000;
 export async function POST(req: NextRequest) {
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return Response.json({ error: "not_authenticated" }, { status: 401 });
-  const { channelId, text, mode } = (await req.json().catch(() => ({}))) as { channelId?: string; text?: string; mode?: string };
-  if (!channelId) return Response.json({ error: "channel_required" }, { status: 400 });
+  const body = await readJsonObject(req);
+  if (body instanceof Response) return body;
+  const { channelId, text, mode } = body;
+  if (channelId === undefined || channelId === null || channelId === "") return Response.json({ error: "channel_required" }, { status: 400 });
+  if (typeof channelId !== "string" || !UUID_RE.test(channelId)) return Response.json({ error: "channelId must be a conversation id" }, { status: 400 });
+  if (text !== undefined && text !== null && typeof text !== "string") return Response.json({ error: "text must be a string" }, { status: 400 });
+  if (mode !== undefined && mode !== null && typeof mode !== "string") return Response.json({ error: "mode must be a string" }, { status: 400 });
   if (!text?.trim()) return Response.json({ error: "Write a message first" }, { status: 400 });
   if (text.length > MAX_CHARS) return Response.json({ error: "This message is too long to rewrite" }, { status: 400 });
-  const how = MODES[mode as RewriteMode] ?? MODES.improve;
+  const how = (typeof mode === "string" && Object.hasOwn(MODES, mode) ? MODES[mode as RewriteMode] : undefined) ?? MODES.improve;
 
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
   // Same paid-plan gate as summaries
-  const { data: allowed } = await supabase.rpc("channel_has_feature", { p_channel: channelId, p_feature: "ai_summaries" });
-  if (!allowed) return Response.json({ error: "AI writing help is available on the Pro plan. Ask an admin to upgrade." }, { status: 402 });
+  const denied = await checkAiAccess(supabase, channelId, "ai_summaries", "AI writing help is available on the Pro plan. Ask an admin to upgrade.");
+  if (denied) return denied;
 
   const out = await generateText({ system: SYSTEM_PROMPT, prompt: `Instruction: ${how}\n\n<message>\n${text}\n</message>`, maxTokens: 2000 });
   if ("error" in out) return Response.json({ error: out.error }, { status: out.status });

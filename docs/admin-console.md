@@ -2,8 +2,7 @@
 
 The Admin console is the company-level settings page for owners and admins. It shows the company's plan and
 usage, activity analytics, the member list with role controls, message retention, activity tracking settings, and
-the platform tools: Workflow Builder, data loss prevention (DLP), the outgoing Events API and (for super admins
-only) the audit log. It exists on the web/desktop app ([Admin.tsx](../src/components/chat/Admin.tsx),
+the platform tools: Workflow Builder, data loss prevention (DLP), the outgoing Events API and the audit log. It exists on the web/desktop app ([Admin.tsx](../src/components/chat/Admin.tsx),
 [AdminPlatform.tsx](../src/components/chat/AdminPlatform.tsx)) and as a port in the mobile app
 ([mobile/app/admin.tsx](../mobile/app/admin.tsx)).
 
@@ -38,10 +37,10 @@ policies based on `is_admin()` / `is_company_admin()`), so a non-admin who reach
    documented in [Employee tracking](employee-tracking.md)).
 6. **Workflow Builder**.
 7. **Data loss prevention** and **Events API** side by side (Pro and Enterprise only).
-8. **Audit log** (super admins only, and only on plans with `audit_log`).
+8. **Audit log** (plans with `audit_log`; a locked card otherwise).
 
-Results of every action are shown in a single blue notice banner at the top of the page (the `notice` state); there
-are no toasts or confirm dialogs in this view.
+Results of every action are shown in a single notice (the `notice` state) floating at the bottom of the window, so
+it is visible wherever the page is scrolled; it fades after a few seconds.
 
 ### Plan gating
 
@@ -178,9 +177,9 @@ Payload shapes, signing and delivery are documented in [Integrations](integratio
 
 ### Audit log
 
-Rendered only when the viewer is a super admin (`superAdmin` from the store), and then only if the plan has
-`audit_log`; a comment in both clients says it "is for platform operators only, not company admins". Company admins
-see neither the log nor a locked card.
+Shown to the company's owners and admins when the plan has `audit_log` (Pro and Enterprise, as the pricing page
+says); other plans see a locked card. The query is filtered to the company being viewed, since super admins pass the
+`audit_log` select policy for every company. The mobile app still shows it to super admins only.
 
 - Shows 50 entries at a time, newest first; "Load older" pages by `created_at`.
 - Filter by action prefix: `channel`, `member`, `role`, `message`, `settings`, `workflows`, `dlp_rules`,
@@ -362,8 +361,8 @@ The desktop app loads the web app, so it behaves like web (see [Desktop app](des
 - **`role.changed` audit entries are no longer produced for company role changes.** The `profiles_audit` trigger
   watches `profiles.role`, but `set_member_role` updates `company_members.role` and there is no audit trigger on
   `company_members`. The "role" filter therefore only shows legacy entries.
-- **Audit log visibility mismatch.** RLS lets any company admin on a plan with `audit_log` read their company's log,
-  but both clients only render it for super admins. A company admin can still read it through the Supabase API.
+- **Audit log on mobile.** The web app shows the audit log to company admins on plans with `audit_log` (what RLS
+  allows); the mobile port still renders it for super admins only.
 - **Workflows are not admin-only in the database.** RLS lets any member of a channel create, edit or delete that
   channel's workflows; the UI just happens to live in the Admin console. The Admin list only shows workflows in
   channels the viewer has joined.

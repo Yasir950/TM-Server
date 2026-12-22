@@ -23,6 +23,10 @@ const merge = (list: Message[], incoming: Message[]) => {
   return [...map.values()].sort(byTime);
 };
 const reactionKey = (r: Reaction) => `${r.message_id}|${r.user_id}|${r.emoji}`;
+// Each subscription gets its own topic. supabase.channel() hands back an existing channel with the same topic, so
+// when an effect re-ran before the old channel finished leaving (React StrictMode mounts twice in development),
+// the new handlers were bound onto the channel being torn down, next to the old ones.
+let topicSeq = 0;
 
 // Loads a channel's top-level messages (parentId null) or one thread (parent + replies), kept live via Realtime
 export function useMessages(channelId: string, parentId: string | null) {
@@ -119,7 +123,7 @@ export function useMessages(channelId: string, parentId: string | null) {
     const belongs = (m: Message) => (parentId ? m.id === parentId || m.parent_id === parentId : !m.parent_id || m.also_in_channel);
     let dropped = false;
     const rt = supabase
-      .channel(`msgs:${channelId}:${parentId ?? "root"}`)
+      .channel(`msgs:${channelId}:${parentId ?? "root"}:${++topicSeq}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `channel_id=eq.${channelId}` }, ({ new: m }) => {
         if (belongs(m as Message)) upsert(m as Message);
       })
@@ -213,7 +217,7 @@ export async function toggleReaction(
     setReactions((list) => list.filter((x) => !same(x, r)));
     await supabase.from("reactions").delete().match({ message_id: msg.id, user_id: me, emoji });
   } else {
-    setReactions((list) => [...list, r]);
+    setReactions((list) => [...list.filter((x) => !same(x, r)), r]);
     await supabase.from("reactions").insert(r);
   }
 }

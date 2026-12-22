@@ -20,12 +20,14 @@ Super admins can also read every conversation of the company they are viewing, i
 - Mobile: tap the `+` in the Home header, then **Create a channel** (`new-channel.tsx`). The screen shows a `#slug` preview of the name.
 - Both call the `create_channel(p_name, p_kind, p_topic)` RPC. The server trims the name, turns runs of whitespace into `-` and lowercases it. The channel is created in the caller's current company and the caller becomes its first member.
 - Guests cannot create channels: the RPC raises `guests cannot create channels`.
+- A name is required. The web modal disables **Create** until the name has a non-space character, the RPC raises `channel name is required`, and the `channels_name_not_blank` check constraint keeps every non-DM channel's trimmed name non-empty (also for renames) ([p2_channels_search](../supabase/migrations/20261223010000_p2_channels_search.sql)).
 - If the name is taken in the company, the unique index `channels_name_key` fails and the UI shows "That name is already taken."
-- When a person joins a company (anyone except a guest), `add_company_member` puts them in that company's `#general`, creating `#general` if it does not exist yet.
+- When a person joins a company (anyone except a guest), `add_company_member` puts them in that company's `#general` (the public channel named `general`), creating `#general` if it does not exist yet. `#general` can't be left, renamed, made private or archived: the `leave` policy and the `channels_guard_general` trigger refuse it, and the web hides those controls.
 
 ### Browsing and joining channels
 
-- Web: **+ Browse channels** under the Channels section opens `BrowseChannels`. It lists the company's non-archived, non-DM channels with member counts and topics. The search box filters by name only. **Join** inserts the user's own `channel_members` row and opens the channel. **Open** appears for channels you are already in.
+- Web: **+ Browse channels** under the Channels section opens `BrowseChannels`. It lists the company's non-archived, non-DM channels with member counts and topics. The search box filters by name only. **Join** inserts the user's own `channel_members` row and opens the channel. **Open** appears for channels you are already in. **Show archived channels** lists the archived ones instead; **View** opens one read-only without joining, and members can unarchive it from the archived banner or details.
+- Web: opening a public channel you are not in (a permalink `?c=`, a search result or an archived channel) shows its history read-only with a **Join channel** button. A conversation you can't read (private, another workspace, missing) shows "This conversation isn't available".
 - Mobile: `+` → **Browse channels** (`browse.tsx`). Search matches name and topic. Tapping a channel joins it (when you are not a member) and opens it.
 - Only public channels can be self-joined (RLS policy "join or add"). The list query does not filter by kind, but RLS only returns private channels the user is already in.
 
@@ -50,7 +52,7 @@ The channel header (web: the title button or the member-faces button; mobile: th
 | Tab | Contents |
 | --- | --- |
 | About | Channel name and topic (channels only; saved on blur), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), Archive/Unarchive and Leave (channels only). Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
-| Members | Member list with presence and status. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link only appears for private channels; on mobile it appears for every non-DM channel. |
+| Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link only appears for private channels; on mobile it appears for every non-DM channel. |
 | Pinned | Pinned messages, newest pin first. Click one to jump to it. |
 | Files | Attachments from the last 100 messages that have files. Click one to jump to its message. |
 | Integrations (web) / Hooks (mobile) | Incoming webhooks. Only shown to super admins, and only for channels. See [Integrations](integrations.md). |
@@ -60,14 +62,14 @@ The channel header (web: the title button or the member-faces button; mobile: th
 - Any member of a channel can rename it, change the topic or archive it. The RLS policy "members update channel" allows updates by any member when `kind <> 'dm'`. There is no owner or admin check.
 - The topic is shown in the channel header on large screens. It can also be set with `/topic` (see [Slash commands](slash-commands.md)), which truncates it to 250 characters.
 - Archiving sets `channels.archived = true`. Web asks for confirmation before archiving; mobile asks for both archive and unarchive. An archived channel:
-  - disappears from the sidebar, the quick switcher and Browse;
+  - disappears from the sidebar and the quick switcher, and moves to Browse's **Show archived channels** list;
   - keeps its history readable;
   - refuses new messages: the composer is replaced by "This channel is archived…" and the "members post" RLS policy rejects inserts. Webhook posts raise `channel_archived`.
 - Channels cannot be deleted from the UI. The audit trigger still records `channel.deleted` if a row is deleted in SQL.
 
 ### Leaving
 
-- **Leave channel** in details, or `/leave`, deletes your own `channel_members` row. Mobile asks for confirmation; web does not.
+- **Leave channel** in details, or `/leave`, deletes your own `channel_members` row. Mobile asks for confirmation; web does not. `#general` can't be left.
 - The "leave" RLS policy only allows deleting your own row and only for non-DM conversations, so DMs cannot be left.
 - Leaving a private channel means you need someone to add you back.
 
@@ -254,7 +256,7 @@ Opening a thread calls `markThreadRead`, which upserts `thread_reads`. Followed-
 | channel_members "members readable" (select) | `can_read(channel_id)` |
 | channel_members "join or add" (insert) | Either you add yourself to a public channel of a company where you are owner/admin/member, or you are a member of a non-DM channel and the added user is an active member of its company ([phase4_companies](../supabase/migrations/20261102050000_phase4_companies.sql)) |
 | channel_members "own membership update" (update) | `user_id = auth.uid()` |
-| channel_members "leave" (delete) | Your own row, non-DM only |
+| channel_members "leave" (delete) | Your own row, non-DM only, never `#general` ([p2_channels_search](../supabase/migrations/20261223010000_p2_channels_search.sql)) |
 
 There are no insert or delete policies on `channels`. Channels are created only through the security-definer RPCs.
 

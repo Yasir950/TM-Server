@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, activeStatus, type Message, type Reminder } from "@/lib/supabase";
 import { dayLabel, plural, timeOf } from "@/lib/format";
-import { Avatar, CardSkeleton, EmojiPopover, Modal, btn, btnGhost, input } from "../ui";
+import { Avatar, CardSkeleton, EmojiPopover, Modal, btn, btnGhost, input, useDialogFocus } from "../ui";
 import { useChat } from "./store";
-import { useSavedIds } from "./useMessages";
+import { toggleSaved, useSavedIds } from "./useMessages";
 import { ChannelIcon, Icon, type IconName } from "../icons";
 
 // Phones show one pane at a time; this returns from a conversation or view to the sidebar list
@@ -43,6 +43,8 @@ export const EmptyState = ({ icon, text }: { icon: IconName; text: string }) => 
 function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
   const { profiles, channels, channelTitle, setActive, setThread } = useChat();
   const ch = channels[m.channel_id];
+  // Search results also come from public channels this person isn't in, which the store doesn't hold
+  const joined = (m as Message & { channels?: { name: string | null } }).channels;
   const open = () => {
     setActive(m.channel_id, m.parent_id && !m.also_in_channel ? null : m.id);
     if (m.parent_id) setThread({ id: m.parent_id, channelId: m.channel_id });
@@ -54,7 +56,7 @@ function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
         <div className="flex min-w-0 items-baseline gap-2 text-sm">
           <span className="max-w-[60%] shrink-0 truncate font-semibold">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
           <span className="min-w-0 truncate text-xs text-zinc-400">
-            {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : "channel"} · {dayLabel(m.created_at)} {timeOf(m.created_at)}
+            {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : joined?.name ? `#${joined.name}` : "channel"} · {dayLabel(m.created_at)} {timeOf(m.created_at)}
           </span>
         </div>
         <div className="mt-0.5 line-clamp-3 text-[15px] text-zinc-700">{m.deleted_at ? <i className="text-zinc-400">Deleted</i> : m.body || "Attachment"}</div>
@@ -98,36 +100,67 @@ export function ThreadsView() {
 
 export function SavedView() {
   const savedIds = useSavedIds();
-  const [items, setItems] = useState<Message[] | null>(null);
+  // message is null when it can no longer be read (left a private channel, past the plan's history window)
+  const [items, setItems] = useState<{ message_id: string; message: Message | null }[] | null>(null);
   useEffect(() => {
     supabase
       .from("saved_items")
-      .select("created_at, messages(*)")
+      .select("message_id, created_at, messages(*)")
       .order("created_at", { ascending: false })
-      .then(({ data }) => setItems(((data ?? []) as unknown as { messages: Message }[]).map((r) => r.messages).filter(Boolean)));
+      .then(({ data }) =>
+        setItems(((data ?? []) as unknown as { message_id: string; messages: Message | null }[]).map((r) => ({ message_id: r.message_id, message: r.messages }))),
+      );
   }, []);
-  const shown = items?.filter((m) => savedIds?.has(m.id) ?? true);
+  const shown = items?.filter((r) => savedIds?.has(r.message_id) ?? true);
   return (
     <ViewShell icon="bookmark" title="Saved" subtitle="Messages you saved for later">
       {!shown && <CardSkeleton />}
       {shown?.length === 0 && <EmptyState icon="bookmark" text="Nothing saved yet. Hover a message and click the bookmark to keep it here." />}
-      {shown?.map((m) => <ResultCard key={m.id} m={m} />)}
+      {shown?.map(({ message_id, message: m }) =>
+        // A deleted message has no row to open (the timeline drops it unless it has replies), and its bookmark
+        // button went with it, so it shows a placeholder here with its own Remove
+        m && (!m.deleted_at || m.reply_count > 0) ? (
+          <ResultCard key={message_id} m={m} />
+        ) : (
+          <div key={message_id} className="tm-fade-up flex items-center gap-3 rounded-2xl border border-tm-line bg-tm-card p-4">
+            <Icon name="bookmark" size={20} className="text-zinc-300" />
+            <i className="min-w-0 flex-1 text-[15px] text-zinc-400">{m ? "This message was deleted." : "This message is no longer available."}</i>
+            <button onClick={() => toggleSaved(message_id)} className={btnGhost}>
+              Remove
+            </button>
+          </div>
+        ),
+      )}
     </ViewShell>
   );
 }
 
 // Prefix match on every word ("check" finds "checklist"), all words required. Plain websearch only matched whole
-// words, so new messages worded slightly differently from the search never showed. Text splits on anything but
-// letters and digits, as Postgres' parser does ("re-test" -> re, test), so nothing typed can break the tsquery syntax.
-const prefixQuery = (text: string) =>
-  text
-    .split(/[^\p{L}\p{N}_]+/u)
-    .filter(Boolean)
-    .map((w) => `${w}:*`)
-    .join(" & ");
+// words, so new messages worded slightly differently from the search never showed. As in websearch syntax,
+// "quoted words" must appear together in that order and -word leaves out messages containing that word.
+// Text splits on anything but letters and digits, as Postgres' parser does ("re-test" -> re, test), so nothing typed
+// can break the tsquery syntax.
+const words = (s: string) => s.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+const searchQuery = (text: string) => {
+  const parts: string[] = [];
+  for (const [, phrase, token] of text.matchAll(/"([^"]*)"?|(\S+)/g)) {
+    if (phrase !== undefined) {
+      const w = words(phrase);
+      if (w.length) parts.push(w.length === 1 ? `${w[0]}:*` : `(${w.join(" <-> ")})`);
+    } else if (token.length > 1 && token.startsWith("-")) parts.push(...words(token).map((w) => `!${w}`));
+    else parts.push(...words(token).map((w) => `${w}:*`));
+  }
+  return parts.join(" & ");
+};
+// Midnight starting a YYYY-MM-DD day (plus `add` days) in the user's own time zone, as an instant. A bare date
+// compared with created_at meant midnight UTC, so on:/before:/after: were off by the user's UTC offset.
+const dayStart = (d: string, add = 0) => {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(y, m - 1, day + add).toISOString();
+};
 
 export function SearchView() {
-  const { query, searchRun, profiles, channels, setView } = useChat();
+  const { me, query, searchRun, profiles, setView } = useChat();
   const [results, setResults] = useState<Message[] | null>(null);
   const toggle = (f: string) => {
     const has = query.split(/\s+/).includes(f);
@@ -138,7 +171,13 @@ export function SearchView() {
     let live = true;
     (async () => {
       let text = query;
-      let q = supabase.from("messages").select("*").is("deleted_at", null);
+      // Only the current workspace: RLS also lets through public channels of the person's other companies.
+      // Public channels here that they aren't in are included (they open as a preview with a Join button).
+      let q = supabase
+        .from("messages")
+        .select("*, channels!inner(company_id, name)")
+        .eq("channels.company_id", me.current_company_id ?? "00000000-0000-0000-0000-000000000000")
+        .is("deleted_at", null);
       const take = (re: RegExp) => {
         const m = text.match(re);
         if (m) text = text.replace(m[0], " ");
@@ -150,31 +189,28 @@ export function SearchView() {
         q = q.eq("user_id", p?.id ?? "00000000-0000-0000-0000-000000000000");
       }
       const inCh = take(/\bin:#?([\w-]+)/i);
-      if (inCh) {
-        const c = Object.values(channels).find((x) => x.name?.toLowerCase() === inCh.toLowerCase());
-        q = q.eq("channel_id", c?.id ?? "00000000-0000-0000-0000-000000000000");
-      }
-      const nextDay = (d: string) => new Date(Date.parse(d) + 86400_000).toISOString().slice(0, 10);
+      // Any channel of the workspace the person can read, not only those in their sidebar (names are stored lowercase)
+      if (inCh) q = q.eq("channels.name", inCh.toLowerCase());
       const before = take(/\bbefore:(\d{4}-\d{2}-\d{2})\b/i);
-      if (before) q = q.lt("created_at", before);
+      if (before) q = q.lt("created_at", dayStart(before));
       const after = take(/\bafter:(\d{4}-\d{2}-\d{2})\b/i);
-      if (after) q = q.gte("created_at", nextDay(after));
+      if (after) q = q.gte("created_at", dayStart(after, 1));
       const on = take(/\bon:(\d{4}-\d{2}-\d{2})\b/i);
-      if (on) q = q.gte("created_at", on).lt("created_at", nextDay(on));
+      if (on) q = q.gte("created_at", dayStart(on)).lt("created_at", dayStart(on, 1));
       if (take(/\bhas:file\b()/i) !== undefined) q = q.neq("attachments", "[]");
       if (take(/\bhas:link\b()/i) !== undefined) q = q.ilike("body", "%http%");
       if (take(/\bhas:pin\b()/i) !== undefined) q = q.not("pinned_at", "is", null);
       if (take(/\bis:thread\b()/i) !== undefined) q = q.not("parent_id", "is", null);
-      const words = prefixQuery(text);
-      if (words) q = q.textSearch("fts", words, { config: "simple" });
+      const tsquery = searchQuery(text);
+      if (tsquery) q = q.textSearch("fts", tsquery, { config: "simple" });
       const { data } = await q.order("created_at", { ascending: false }).limit(50);
-      if (live) setResults((data as Message[]) ?? []);
+      if (live) setResults((data as unknown as Message[]) ?? []);
     })();
     return () => {
       live = false;
     };
     // searchRun: searching the same words again (say, after new messages arrived) runs the search again
-  }, [query, searchRun, profiles, channels]);
+  }, [query, searchRun, profiles, me.current_company_id]);
 
   return (
     <ViewShell icon="search" title={`Results for “${query}”`} subtitle={results ? (results.length === 50 ? "50+ messages" : plural(results.length, "message")) : undefined}>
@@ -188,7 +224,7 @@ export function SearchView() {
             {f}
           </button>
         ))}
-        <span className="self-center text-xs text-zinc-400">also: from:@name in:#channel before:/after:/on:YYYY-MM-DD</span>
+        <span className="self-center text-xs text-zinc-400">also: from:@name in:#channel before:/after:/on:YYYY-MM-DD &quot;exact phrase&quot; -exclude</span>
       </div>
       {!results && <CardSkeleton />}
       {results?.length === 0 &&<EmptyState icon="search" text="No messages matched. Try fewer words, or modifiers like from:@name, in:#channel, has:link." />}
@@ -245,6 +281,10 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
   const { me, channels, memberships, profiles, channelTitle, setActive, reload, unread } = useChat();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
+  // Focus stays inside while open and goes back to whatever had it before (read before the autoFocus input takes it)
+  const box = useRef<HTMLDivElement>(null);
+  const [opener] = useState(() => (typeof document === "undefined" ? null : document.activeElement));
+  useDialogFocus(box, opener);
 
   type Option = { key: string; label: string; icon: React.ReactNode; hint?: string; go: () => void };
   const options = useMemo<Option[]>(() => {
@@ -285,7 +325,22 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="tm-fade fixed inset-0 z-50 flex items-start justify-center bg-slate-900/25 p-4 pt-[14vh] backdrop-blur-[2px]" onMouseDown={onClose}>
-      <div className="tm-pop tm-float w-full max-w-xl overflow-hidden rounded-2xl bg-tm-card" onMouseDown={(e) => e.stopPropagation()}>
+      <div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Jump to a conversation"
+        tabIndex={-1}
+        className="tm-pop tm-float w-full max-w-xl overflow-hidden rounded-2xl bg-tm-card focus:outline-none"
+        onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          // Esc closes from anywhere in the dialog, not only the search field
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      >
         <input
           autoFocus
           value={q}
@@ -294,7 +349,6 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
             setSel(0);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") onClose();
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
               e.preventDefault();
               setSel((s) => (s + (e.key === "ArrowDown" ? 1 : options.length - 1)) % Math.max(options.length, 1));
@@ -338,21 +392,28 @@ const CLEAR_AFTER: [string, number | null][] = [
   ["30 minutes", 0.5],
   ["1 hour", 1],
   ["4 hours", 4],
+  ["8 hours", 8],
+  ["24 hours", 24],
   ["Today", -1],
 ];
+// "Clear after" value that keeps the expiry the status already has
+const KEEP_EXPIRY = -2;
 
 export function StatusModal({ onClose }: { onClose: () => void }) {
   const { me } = useChat();
   const current = activeStatus(me);
   const [emoji, setEmoji] = useState(current?.emoji ?? "");
   const [text, setText] = useState(current?.text ?? "");
-  const [clear, setClear] = useState<number | null>(null);
+  // An expiring status opens with its own expiry selected, so saving (say, a new emoji) doesn't make it permanent
+  const savedExpiry = current && me.status_expires_at ? me.status_expires_at : null;
+  const [clear, setClear] = useState<number | null>(savedExpiry ? KEEP_EXPIRY : null);
   const [picker, setPicker] = useState(false);
 
   async function save(e?: React.FormEvent, reset = false) {
     e?.preventDefault();
     let expires: string | null = null;
-    if (clear === -1) {
+    if (clear === KEEP_EXPIRY) expires = savedExpiry;
+    else if (clear === -1) {
       const d = new Date();
       d.setHours(23, 59, 59, 999);
       expires = d.toISOString();
@@ -396,6 +457,13 @@ export function StatusModal({ onClose }: { onClose: () => void }) {
         <label className="block text-sm font-medium">
           Clear after
           <select className={`${input} mt-1.5`} value={clear ?? ""} onChange={(e) => setClear(e.target.value === "" ? null : Number(e.target.value))}>
+            {savedExpiry && (
+              <option value={KEEP_EXPIRY}>
+                {new Date(savedExpiry).toDateString() === new Date().toDateString()
+                  ? `Keep: until ${new Date(savedExpiry).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+                  : `Keep: until ${new Date(savedExpiry).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`}
+              </option>
+            )}
             {CLEAR_AFTER.map(([label, v]) => (
               <option key={label} value={v ?? ""}>
                 {label}

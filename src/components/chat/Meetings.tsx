@@ -23,10 +23,6 @@ function nextSlot() {
   return d;
 }
 
-// The start as the organizer sees it, with their time zone so others can convert
-const whenLabel = (d: Date) =>
-  d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-
 function dayOf(iso: string) {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -121,7 +117,8 @@ export function ScheduleMeeting({ channelId, onClose }: { channelId?: string; on
         p_duration: duration,
         p_invitees: chosen,
         p_description: description.trim(),
-        p_when_label: `${whenLabel(at)} (${duration} min)`,
+        // The announcement's time is written by the server, in the organizer's time zone
+        p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       if (error) throw error;
       await reloadMeetings();

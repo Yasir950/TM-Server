@@ -20,7 +20,11 @@ few extra fields on the message's attachment entry.
 1. Click the video button ("Record a video clip"). A "Record a video clip" modal opens with a live preview.
 2. Choose **Camera** or **Screen**. Screen uses `getDisplayMedia` (30 fps, with system audio when offered) and mixes in the
    microphone when available. Closing the screen picker drops back to the camera; the browser's own "Stop sharing" ends the clip.
-3. Record, stop, then **Retake** or attach ("Ready to attach"). Clips can be up to 5 minutes long.
+   On a plan whose file limit can't hold 5 minutes at full quality (Free), the camera records at 640x360 instead of 1280x720
+   and the screen at 15 fps.
+3. Record, stop, then **Retake** or attach ("Ready to attach"). Clips can be up to 5 minutes long; on a small-limit plan the hint
+   adds "and <size> on the <plan> plan". A clip stopped by the size limit says "Stopped at <size>, the largest file the <plan>
+   plan allows. Ready to attach".
 
 ### Playback
 
@@ -34,13 +38,17 @@ few extra fields on the message's attachment entry.
 | Limit | Value | Source |
 | --- | --- | --- |
 | Clip length | 300 seconds (`MAX_CLIP_SECONDS`); recording stops and keeps the clip at the limit | [Clips.tsx](../src/components/chat/Clips.tsx) |
+| Clip size | Recording (voice and video) stops and keeps the clip once it reaches 95% of the plan's `max_file_bytes` | [Clips.tsx](../src/components/chat/Clips.tsx) |
 | Mobile video length | 300 seconds (`videoMaxDuration`) | [mobile Composer.tsx](../mobile/components/Composer.tsx) |
 | File size | The plan's `max_file_bytes` per file, and the company storage quota | See [Plans and billing](plans-and-billing.md) and [Messaging](messaging.md) |
 
 ## How it works
 
-- `useClipRecorder(kind, onDone)` opens the stream, picks the first supported MIME type, and records with `MediaRecorder`
-  (`audioBitsPerSecond: 64_000`, plus `videoBitsPerSecond: 1_000_000` for video), emitting data every second.
+- `useClipRecorder(kind, onDone, maxBytes)` opens the stream, picks the first supported MIME type, and records with `MediaRecorder`
+  (`audioBitsPerSecond: 64_000`, plus a video bitrate for video), emitting data every second. `maxBytes` is the plan's
+  `max_file_bytes`. `videoBitrate(maxBytes)` picks a rate low enough for a full 5-minute clip to fit the limit
+  (85% of it, minus audio), clamped to 150 kbps-1 Mbps: about 175 kbps on Free (10 MB), 1 Mbps when there is no limit.
+  Because encoders overshoot, the recorder also counts bytes and stops at 95% of `maxBytes` (`full` flag).
 
   | Kind | MIME preference order |
   | --- | --- |
@@ -57,6 +65,10 @@ few extra fields on the message's attachment entry.
   attachments using a signed URL.
 - Errors: no `getUserMedia` gives "Recording needs a secure (https) connection."; no `getDisplayMedia` gives "Screen recording
   isn't supported in this browser."; permission errors are translated by `mediaError`.
+
+- Deleting a clip message removes its file: the client removes a message's files before deleting it, and the
+  `messages_delete_files` trigger ([20261223030000_p2_files_notifications.sql](../supabase/migrations/20261223030000_p2_files_notifications.sql))
+  drops the storage objects for any other path (soft delete via `deleted_at`, hard delete, retention, mobile).
 
 ## Data model
 
@@ -94,6 +106,8 @@ screen recording goes through the desktop screen picker (see [Desktop app](deskt
 
 - No transcription, no server-side transcoding: recipients need a player that supports the recorder's format (WebM from
   Chrome/Firefox, MP4 from Safari).
-- The 5-minute cap is enforced only in the client; the server sees an ordinary attachment.
+- The 5-minute cap and the 95%-of-file-limit stop are enforced only in the client; the server sees an ordinary attachment
+  (the plan's per-file limit still applies on upload).
+- On Free the low video bitrate (~175 kbps) gives noticeably soft video, especially for screen recordings.
 - Uploaded audio files (not recorded in the app) show a placeholder waveform.
 - Mobile voice clips are added to the draft with `size: 0` (the recorder does not report a file size).

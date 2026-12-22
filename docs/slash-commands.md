@@ -14,7 +14,7 @@ Typing `/` followed by letters (with nothing else in the box) opens a picker of 
 | `/dnd` | `/dnd 30m` · `/dnd 2h` · `/dnd off` (no argument means 1h) | Sets `profiles.dnd_until` or clears it | Anywhere |
 | `/topic` | `/topic <text>` (empty clears it) | Updates `channels.topic` (truncated to 250 chars) | Channels only |
 | `/invite` | `/invite @user [@user ...]` | Upserts `channel_members` rows for matching usernames | Channels only |
-| `/leave` | `/leave` | Deletes your `channel_members` row and reloads the sidebar | Channels only |
+| `/leave` | `/leave` | Deletes your `channel_members` row and reloads the sidebar. Refused in `#general` | Channels only |
 | `/me` | `/me <action>` | Posts `_<action>_` (italic) | Anywhere |
 | `/shrug` | `/shrug <text>` | Posts `<text> ¯\_(ツ)_/¯` | Anywhere |
 | `/summarize` | `/summarize` | Shows an AI summary as a notice only you can see ([AI features](ai-features.md)) | Any conversation, paid plans |
@@ -27,7 +27,7 @@ Notices returned by commands appear under the composer with "· only visible to 
 - **Durations** (`parseDuration`): a number (decimals allowed) followed by `m|min|mins|minute(s)|h|hr|hrs|hour(s)|d|day(s)`, for example `20m`, `1.5 hours`, `3 days`.
 - **Reminder times** (`parseWhen`, after removing a leading `me `):
   - `in <duration> <text>`: now plus the duration.
-  - `at HH:MM <text>`: today at that local time, or tomorrow if that time has already passed.
+  - `at HH:MM <text>`: today at that local time (24-hour, `00:00` to `23:59`), or tomorrow if that time has already passed. Impossible times such as `25:99` are refused (web).
   - `tomorrow <text>`: tomorrow at 09:00 local time.
   - A leading `to ` in the reminder text is dropped (`/remind me in 1h to call Sam`).
 - **/status:** the emoji is the first word only if it contains an `Extended_Pictographic` character. Without an emoji, the whole argument is the text.
@@ -72,5 +72,5 @@ Reminders are delivered by `fire_reminders()` ([20261102020000_phase2_collaborat
 - The two implementations are maintained by hand and can drift. Keep them in sync.
 - Reminder times use the client device's local time zone.
 - `/status` and `/dnd` do not check the result of the update for errors. They always report success.
-- `/leave` does not check for errors either. It also works for private channels, which you cannot rejoin without an invite.
+- `/leave` works for private channels, which you cannot rejoin without an invite. It refuses `#general` (web; the database's leave policy refuses it on every platform).
 - `/invite` can only add people whose profiles are loaded in the client store.

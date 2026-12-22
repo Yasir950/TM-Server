@@ -41,6 +41,7 @@ The route ([route.ts](../src/app/api/webhooks/[token]/route.ts)) calls the `post
 | --- | --- | --- |
 | 200 | `{"ok":true,"id":"<message uuid>"}` | Posted |
 | 400 | `{"ok":false,"error":"invalid_json"}` | Body is not JSON |
+| 400 | `invalid_payload`, `invalid_text`, `invalid_username`, `invalid_blocks` | JSON of the wrong shape: not an object, `text`/`username` not a string, `blocks` not an array |
 | 404 | `{"ok":false,"error":"invalid_token"}` | Unknown token (deleted webhook) |
 | 400 | `text_required`, `text_too_long`, `invalid_blocks`, `channel_archived` | Validation in `post_webhook` |
 | 500 | `server_error` | Any other database error |

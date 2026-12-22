@@ -68,7 +68,10 @@ function Home() {
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
       if (e === "PASSWORD_RECOVERY") setRecovering(true);
       if (e === "SIGNED_OUT") setRecovering(false);
-      setSession(s);
+      // The hourly token refresh (and the SIGNED_IN that tabs fire when they regain focus) is the same person: keep
+      // the session object, so the app below doesn't re-render from the top or reset anything. The app reads
+      // fresh tokens from supabase.auth.getSession() when it calls the API.
+      setSession((prev) => (s && prev && prev.user.id === s.user.id && (e === "TOKEN_REFRESHED" || e === "SIGNED_IN") ? prev : s));
     });
     return () => data.subscription.unsubscribe();
   }, []);

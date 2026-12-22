@@ -26,7 +26,7 @@ Workchime has two AI features: **conversation summaries** (a whole channel/DM, o
 - The menu items are disabled while the draft is empty, and the button is disabled while a voice or video clip is being recorded.
 
 ### Plan gating
-Both routes call `channel_has_feature(channel, 'ai_summaries')`. If it returns false, the route responds **402** with "AI summaries are available on the Pro plan..." or "AI writing help is available on the Pro plan...". The flag is `false` on Free and `true` on Pro and Enterprise. See [Plans and billing](plans-and-billing.md).
+Both routes call `channel_feature_access(channel, 'ai_summaries')` ([20261223000000_p2_onboarding_admin.sql](../supabase/migrations/20261223000000_p2_onboarding_admin.sql)): a bad or expired token is **401**, an unknown conversation **404**, one the caller can't read **403**, and only a plan without the feature is **402**, with "AI summaries are available on the Pro plan..." or "AI writing help is available on the Pro plan...". The flag is `false` on Free and `true` on Pro and Enterprise. See [Plans and billing](plans-and-billing.md).
 
 ## How it works
 
@@ -76,8 +76,8 @@ No tables of its own. It uses:
 
 | Method / path | Body | Success | Errors |
 |---|---|---|---|
-| `POST /api/ai/summarize` | `{ channelId, threadId? }` | `{ summary }` | 401 `not_authenticated`, 400 `channel_required` or DB error, 402 plan, provider errors above |
-| `POST /api/ai/rewrite` | `{ channelId, text, mode }` | `{ text }` | 401, 400 `channel_required` / "Write a message first" / text longer than **8000 chars**, 402 plan, provider errors |
+| `POST /api/ai/summarize` | `{ channelId, threadId? }` | `{ summary }` | 401 missing/bad token, 400 non-object body, `channel_required`, non-id `channelId`/`threadId`, 404/403 conversation, 402 plan, 502 read failure, provider errors above |
+| `POST /api/ai/rewrite` | `{ channelId, text, mode }` | `{ text }` | 401, 400 non-object body / `channel_required` / wrong types / "Write a message first" / text longer than **8000 chars**, 404/403 conversation, 402 plan, provider errors |
 
 Both require `Authorization: Bearer <Supabase access token>`. An unknown `mode` falls back to `improve`.
 

@@ -26,6 +26,9 @@ export const COMMANDS: [string, string][] = [
   ["/summarize", "AI summary of recent messages here"],
 ];
 
+// The company-wide channel every member is put in (add_company_member in the database); it can't be left or renamed
+export const isGeneral = (c?: Channel) => c?.kind === "public" && c.name?.toLowerCase() === "general";
+
 const fail = (notice: string): never => {
   throw new Error(notice);
 };
@@ -46,6 +49,7 @@ function parseWhen(s: string): { at: Date; rest: string } | null {
   }
   m = /^at\s+(\d{1,2}):(\d{2})\s+([\s\S]+)$/i.exec(s);
   if (m) {
+    if (+m[1] > 23 || +m[2] > 59) fail(`${m[1]}:${m[2]} isn't a valid time. Use 24-hour HH:MM, from 00:00 to 23:59.`);
     const at = new Date();
     at.setHours(+m[1], +m[2], 0, 0);
     if (at <= new Date()) at.setDate(at.getDate() + 1);
@@ -124,7 +128,9 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     }
     case "leave": {
       const c = room();
-      await supabase.from("channel_members").delete().match({ channel_id: c.id, user_id: me.id });
+      if (isGeneral(c)) fail("Everyone stays in #general, so it can't be left");
+      const { error } = await supabase.from("channel_members").delete().match({ channel_id: c.id, user_id: me.id });
+      if (error) throw error;
       await ctx.reload();
       return {};
     }

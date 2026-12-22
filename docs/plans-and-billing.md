@@ -63,7 +63,7 @@ sequenceDiagram
 - **Plan columns are guarded.** The `companies_plan_guard` trigger rejects user edits to `plan`, `plan_changed_at` or `upgrade_requested_at` unless the edit comes through an RPC that sets `app.company_rpc`. Only `set_company_plan` (super admins) and `request_upgrade` (admins) do that.
 - **History**: the restrictive RLS policy "plan history" on `messages` hides rows older than `history_days` (`in_history`). Hidden messages come back if the company upgrades.
 - **Retention**: `apply_retention()` deletes unpinned messages older than `least(retention_days if custom_retention, purge_days)`. The pg_cron job `tm-retention` runs it daily at 03:17 for every company (scheduled in [phase2_collaboration](../supabase/migrations/20261102020000_phase2_collaboration.sql)). Admins can also call it for their own company.
-- **Storage**: `storage_used(cid)` adds up the sizes of `attachments` objects under the company's channel folders. The bucket's `file_size_limit` is 250 MB, the largest plan's limit. Lower per-plan limits are checked only in the client.
+- **Storage**: `storage_used(cid)` adds up the sizes of `attachments` objects under the company's channel folders. The bucket's `file_size_limit` is 250 MB, the largest plan's limit. Lower per-plan limits are checked in the client and by the `attachments_size_limit` trigger on `storage.objects`.
 - **Feature flags**: `has_feature(cid, f)` reads a boolean column from the company's plan. `channel_has_feature(channel, f)` also checks `can_read`. The AI routes use it ([AI features](ai-features.md)). DLP, the Events API and the audit log are scoped to a company and depend on the plan (`apply_dlp`, `emit_event`, `audit` in the plans migration).
 - When the plans migration ran, every existing company was moved to `pro`.
 
@@ -118,6 +118,6 @@ sequenceDiagram
 
 - There is no payment processing, invoicing or seat-based billing. Prices are for display only, and the plan is switched by hand. Yearly billing is a note in the upgrade request ("Mention yearly billing in the note").
 - The plans migration's header comment still describes Pro as "$100/month per company". Since `pro_per_user`, `price_cents = 100` means $1 per user per month.
-- Per-plan file size and call size are checked only in the client. The storage bucket allows 250 MB for every company.
+- Per-plan call size is checked only in the client. The storage bucket allows 250 MB for every company; the per-plan file size comes from a trigger, which runs after the bytes are uploaded.
 - The storage quota is soft: the last upload may push the company over it.
 - The pricing FAQ in `plans.ts` says one person can belong to several companies. Since [one_company_per_user](../supabase/migrations/20261112010000_one_company_per_user.sql) that is not true; see [Companies and members](companies-and-members.md).

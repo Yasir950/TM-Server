@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase, displayName, activeStatus, inDnd, isAdmin, uploadImage, type Company, type Profile, type Role } from "@/lib/supabase";
+import { supabase, displayName, activeStatus, inDnd, isAdmin, uploadImage, friendlyError, type Company, type Profile, type Role } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
 import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnGhost, input, showAlert, inputBase } from "../ui";
 import { plural } from "@/lib/format";
@@ -14,7 +14,8 @@ import { appHref, appPath } from "@/lib/domains";
 import { useResolvedTheme } from "@/lib/theme";
 
 const INVITE_KEY = "tm-invite";
-export const inviteUrl = (token: string) => appHref(`/?invite=${encodeURIComponent(token)}`);
+// Always absolute: without NEXT_PUBLIC_APP_URL appHref gives a bare path, which is useless pasted into an email or chat
+export const inviteUrl = (token: string) => new URL(appHref(`/?invite=${encodeURIComponent(token)}`), window.location.origin).toString();
 const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
 const roleTag: Record<Role, string> = {
   owner: "bg-tm-blue text-tm-on-blue",
@@ -108,6 +109,21 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
   const [found, setFound] = useState<{ id: string; name: string; logo_url: string | null; member_count: number } | null | undefined>();
   const [requests, setRequests] = useState<{ company_id: string; status: string; created_at: string }[]>([]);
   const [error, setError] = useState("");
+  // Deactivated in the company this account was using: the app lands here once that change arrives (realtime or
+  // the next reload), and says why instead of leaving the person in a workspace where every request fails
+  const [deactivated, setDeactivated] = useState(false);
+  const meId = me?.id;
+  const lastCompany = me?.current_company_id;
+  useEffect(() => {
+    if (onClose || !meId || !lastCompany) return;
+    supabase
+      .from("company_members")
+      .select("status")
+      .eq("user_id", meId)
+      .eq("company_id", lastCompany)
+      .maybeSingle()
+      .then(({ data }) => setDeactivated(data?.status === "deactivated"));
+  }, [onClose, meId, lastCompany]);
 
   useEffect(() => {
     if (!superAdmin) return;
@@ -117,7 +133,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
   const run = async (p: PromiseLike<{ error: { message: string } | null }>) => {
     setError("");
     const { error } = await p;
-    if (error) return setError(error.message), false;
+    if (error) return setError(friendlyError(error)), false;
     await reload();
     onClose?.();
     return true;
@@ -177,7 +193,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
                 className={btn}
                 onClick={async () => {
                   const { error } = await supabase.rpc("request_join", { p_company: found.id });
-                  setError(error ? error.message : "");
+                  setError(error ? friendlyError(error) : "");
                   if (!error) setRequests((r) => [...r.filter((x) => x.company_id !== found.id), { company_id: found.id, status: "pending", created_at: new Date().toISOString() }]);
                 }}
               >
@@ -201,7 +217,13 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
     <div className="tm-screen flex flex-col items-center justify-center-safe bg-tm-surface px-4 py-12">
       <Logo height={48} light={dark} />
       <h1 className="mt-8 text-center text-3xl font-bold">Welcome{me ? `, ${displayName(me).split(" ")[0]}` : ""}</h1>
-      <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">Create a company for your team, or join one you&apos;ve been invited to.</p>
+      {deactivated ? (
+        <p role="alert" className="mt-2 max-w-sm text-center text-sm text-red-600">
+          Your account in your company&apos;s workspace was deactivated by an admin, so you no longer have access to it. Ask an admin to reactivate it, or sign out.
+        </p>
+      ) : (
+        <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">Create a company for your team, or join one you&apos;ve been invited to.</p>
+      )}
       <div className="tm-raised mt-8 w-full max-w-md rounded-2xl bg-tm-card p-6">{body}</div>
       <p className="mt-6 text-sm text-zinc-500">
         Not you?{" "}
@@ -244,7 +266,7 @@ export function InviteFromUrl() {
               className={btn}
               onClick={async () => {
                 const { error } = await supabase.rpc("accept_invite", { p_token: token });
-                if (error) return setError(error.message);
+                if (error) return setError(friendlyError(error));
                 close();
                 await reload();
               }}
@@ -338,7 +360,7 @@ export function MembersView() {
   const revoke = async (i: PendingInvite) => {
     if (!(await askConfirm(`Revoke the invitation for ${i.email}? Its link stops working.`, { confirmLabel: "Revoke", danger: true }))) return;
     const { error } = await supabase.rpc("revoke_invite", { p_id: i.id });
-    setPendingNote(error ? error.message : `Invitation for ${i.email} revoked`);
+    setPendingNote(error ? friendlyError(error) : `Invitation for ${i.email} revoked`);
     loadPending();
   };
   const depts = [...new Set(Object.values(members).map((m) => m.department).filter(Boolean))].sort();
@@ -467,7 +489,7 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
     if (!list.length) return setError("Enter at least one email address");
     setBusy(true);
     const { data, error } = await supabase.rpc("invite_members", { p_emails: list, p_role: role });
-    setError(error?.message ?? "");
+    setError(friendlyError(error));
     if (data) {
       const created = data as { email: string; token: string; existing: boolean }[];
       setLinks(created);
@@ -548,13 +570,13 @@ export function MemberCard() {
   const close = () => showMember(null);
   const rpc = async (fn: string, args: object) => {
     const { error } = await supabase.rpc(fn, args);
-    setError(error?.message ?? "");
+    setError(friendlyError(error));
     if (!error) await reload();
   };
   // Opens (creating if needed) the DM with this person and returns its id
   const openDm = async () => {
     const { data, error } = await supabase.rpc("get_or_create_dm", { p_user_ids: [m.user_id] });
-    if (error) return setError(error.message), null;
+    if (error) return setError(friendlyError(error)), null;
     await reload();
     close();
     setActive(data);
@@ -642,7 +664,7 @@ export function MemberCard() {
                 className={btnGhost}
                 onClick={async () => {
                   const { error } = await supabase.from("company_members").update({ designation, department }).eq("company_id", me.current_company_id).eq("user_id", m.user_id);
-                  setError(error?.message ?? "");
+                  setError(friendlyError(error));
                   if (!error) await reload();
                 }}
               >
@@ -666,7 +688,7 @@ export function MemberCard() {
                 onClick={async () => {
                   if (!(await askConfirm(`Remove ${displayName(p)} from the company? They lose access to its channels and projects. Their messages stay.`, { confirmLabel: "Remove", danger: true }))) return;
                   const { error } = await supabase.rpc("remove_member", { p_user: m.user_id });
-                  setError(error?.message ?? "");
+                  setError(friendlyError(error));
                   if (error) return;
                   close();
                   await reload();
@@ -728,7 +750,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
     const profileErr = profileRes.error ?? memberRes.error;
     if (profileErr) {
       setBusy(false);
-      return setNotice(profileErr.message);
+      return setNotice(friendlyError(profileErr));
     }
 
     let emailMsg = "";
@@ -793,17 +815,36 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
 
 type Invite = { id: string; email: string | null; role: Role; token: string; uses: number; max_uses: number | null; expires_at: string; revoked_at: string | null; invited_by: string | null };
 
+// The company profile fields an admin edits in the form below
+const PROFILE_FIELDS = ["name", "handle", "email", "phone", "industry", "size", "website", "address", "description"] as const;
+type ProfileField = (typeof PROFILE_FIELDS)[number];
+const profileValue = (form: Company, k: ProfileField) => (k === "handle" ? form.handle.trim().toLowerCase() : form[k]);
+
 export function CompanyView() {
   const { me, company, members, profiles, reload, showMember } = useChat();
   const admin = isAdmin(me);
   const owner = me.role === "owner";
   const [form, setForm] = useState<Company>(company!);
+  // The company as it was when the form last took it in. A save sends only the fields changed since then, and only
+  // if they still hold these values, so two admins editing at once don't silently undo each other's changes.
+  const [base, setBase] = useState<Company>(company!);
+  // Another admin's saved change (arriving over Realtime) fills the fields this admin hasn't touched
+  if (company && company !== base) {
+    setBase(company);
+    setForm((f) => ({ ...company, ...Object.fromEntries(PROFILE_FIELDS.filter((k) => f[k] !== base[k]).map((k) => [k, f[k]])) }));
+  }
   const [invites, setInvites] = useState<Invite[]>([]);
   const [requests, setRequests] = useState<{ user_id: string; full_name: string; username: string; email: string; created_at: string }[]>([]);
   const [domains, setDomains] = useState<string[]>([]);
   const [domain, setDomain] = useState("");
   const [link, setLink] = useState({ role: "member", days: "7", max: "" });
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  // The notice floats over the page (it used to sit at the top, scrolled out of sight) and fades after a while
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), notice.error ? 10_000 : 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   // Bumped after each change so the admin lists below refetch
   const [tick, setTick] = useState(0);
@@ -823,8 +864,8 @@ export function CompanyView() {
   }, [companyId, admin, tick]);
 
   if (!company) return null;
-  const done = async (error: { message: string } | null, ok: string) => {
-    setNotice(error ? error.message : ok);
+  const done = async (error: { message: string; code?: string } | null, ok: string) => {
+    setNotice(error ? { text: friendlyError(error), error: true } : { text: ok });
     if (!error) {
       await reload();
       setTick((t) => t + 1);
@@ -837,7 +878,14 @@ export function CompanyView() {
   return (
     <ViewShell icon="users" title="Company" subtitle={company.name}>
       <div className="mx-auto max-w-3xl space-y-3 md:p-6">
-        {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
+        {notice && (
+          <div
+            role={notice.error ? "alert" : "status"}
+            className={`tm-fade fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl px-4 py-2 text-sm shadow-lg md:bottom-4 ${notice.error ? "bg-red-50 text-red-700" : "bg-tm-blue-light text-tm-blue-dark"}`}
+          >
+            {notice.text}
+          </div>
+        )}
         <Card title="Company details">
           <div className="flex items-center gap-4">
             <CompanyLogo company={company} size={64} />
@@ -900,8 +948,16 @@ export function CompanyView() {
             <button
               className={btn}
               onClick={async () => {
-                const { name, handle, email, phone, industry, size, website, address, description } = form;
-                const { error } = await supabase.from("companies").update({ name, handle: handle.toLowerCase(), email, phone, industry, size, website, address, description }).eq("id", company.id);
+                const changed = PROFILE_FIELDS.filter((k) => profileValue(form, k) !== base[k]);
+                if (!changed.length) return setNotice({ text: "No changes to save" });
+                // Only the changed fields, and only while they still hold the values this form started from
+                let q = supabase.from("companies").update(Object.fromEntries(changed.map((k) => [k, profileValue(form, k)]))).eq("id", company.id);
+                for (const k of changed) q = q.eq(k, base[k]);
+                const { data, error } = await q.select("id");
+                if (!error && !data?.length) {
+                  await reload();
+                  return setNotice({ text: "Another admin changed this profile while you were editing. Your edits are still in the form: check them and save again.", error: true });
+                }
                 await done(error, "Company profile saved");
               }}
             >

@@ -35,10 +35,17 @@ function inline(s: string, usernames: MentionUsers, channels: Set<string>, edito
     .replace(/(^|[\s(>*_~\u0002])\*([^*\n]+)\*/g, "$1<strong>$2</strong>")
     .replace(/(^|[\s(>*_~\u0002])_([^_\n]+)_/g, "$1<em>$2</em>")
     .replace(/(^|[\s(>*_~\u0002])~([^~\n]+)~/g, "$1<s>$2</s>")
-    .replace(/(^|\s)@([a-z0-9_.-]+)/gi, (m, pre, name) => {
-      const u = usernames.get(name.toLowerCase());
-      if (u && !editor) return pre + mentionChip(name, u);
-      return u || name === "channel" || name === "here" ? `${pre}<span class="tm-mention">@${name}</span>` : m;
+    .replace(/(^|\s)@([a-z0-9_.-]+)/gi, (m, pre, token: string) => {
+      // Read the way the notifications are (resolveMentions, the @channel/@here check in the database): a trailing
+      // "." or "-" is punctuation unless it is part of a real username, and @channel/@here end at a word boundary
+      let name = token;
+      while (name && !usernames.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
+      const u = name ? usernames.get(name.toLowerCase()) : undefined;
+      if (!u) name = /^(channel|here)(?![a-z0-9_])/i.exec(token)?.[1] ?? "";
+      if (!u && name !== "channel" && name !== "here") return m;
+      const rest = token.slice(name.length);
+      if (u && !editor) return pre + mentionChip(name, u) + rest;
+      return `${pre}<span class="tm-mention">@${name}</span>${rest}`;
     })
     .replace(/(^|\s)#([a-z0-9_-]+)/gi, (m, pre, name) =>
       channels.has(name.toLowerCase()) ? `${pre}<span class="tm-mention" data-channel="${name}">#${name}</span>` : m,

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { supabase, displayName, activeStatus, inDnd, isAdmin, meetingLive, type Channel, type Message, type Profile } from "@/lib/supabase";
+import { supabase, displayName, activeStatus, inDnd, isAdmin, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
 import { dayLabel, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -734,13 +734,15 @@ function ActivityList() {
       .select("*")
       .is("deleted_at", null)
       .neq("user_id", me.id)
-      .or(`mentions.cs.{${me.id}},body.ilike.%@channel%,body.ilike.%@here%`)
+      // Same test as notifications (`(^|\s)@(channel|here)\M`), so "me@channel.io" or "@channels" isn't a mention
+      .or(`mentions.cs.{${me.id}},body.match."(^|[[:space:]])@(channel|here)([^[:alnum:]_]|$)"`)
       .order("created_at", { ascending: false })
       .limit(50)
       .then(({ data }) => setItems((data as Message[]) ?? []));
   }, [me.id, mentionKey]);
 
-  const shown = items?.filter((m) => memberships[m.channel_id]);
+  // @channel/@here only mean something in channels; the picker doesn't offer them in DMs
+  const shown = items?.filter((m) => memberships[m.channel_id] && (m.mentions.includes(me.id) || (channels[m.channel_id]?.kind !== "dm" && mentionsMe(m, me.id))));
   const open = (m: Message) => {
     setActive(m.channel_id, m.parent_id && !m.also_in_channel ? null : m.id);
     if (m.parent_id) setThread({ id: m.parent_id, channelId: m.channel_id });

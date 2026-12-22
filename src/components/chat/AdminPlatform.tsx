@@ -26,7 +26,7 @@ const Card = ({ title, hint, children }: { title: string; hint?: string; childre
 // Phase 3 admin cards: Workflow Builder, DLP, Events API, audit log
 // DLP, Events API and the audit log need a plan that includes them (Admin > Plan)
 export default function AdminPlatform({ notify }: { notify: (s: string) => void }) {
-  const { plan, superAdmin } = useChat();
+  const { plan } = useChat();
   return (
     <>
       <Workflows notify={notify} />
@@ -38,8 +38,9 @@ export default function AdminPlatform({ notify }: { notify: (s: string) => void 
           <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>
         )}
       </div>
-      {/* The audit log is for platform operators only, not company admins */}
-      {superAdmin && (plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>)}
+      {/* Company owners and admins on a plan with the audit log (Pro and up) read their own company's record: RLS
+          "admins read audit" allows exactly that (is_company_admin + has_feature 'audit_log') */}
+      {plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>}
     </>
   );
 }
@@ -218,17 +219,20 @@ function Events({ notify }: { notify: (s: string) => void }) {
 }
 
 function AuditLog() {
-  const { profiles } = useChat();
+  const { profiles, company } = useChat();
+  const companyId = company?.id;
   const [rows, setRows] = useState<Audit[]>([]);
   const [filter, setFilter] = useState("");
   const [before, setBefore] = useState<string | null>(null);
 
   useEffect(() => {
-    let q = supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(50);
+    if (!companyId) return;
+    // Super admins pass RLS for every company, so the query names the one being viewed
+    let q = supabase.from("audit_log").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(50);
     if (filter) q = q.like("action", `${filter}%`);
     if (before) q = q.lt("created_at", before);
     q.then(({ data }) => setRows((r) => (before ? [...r, ...(data ?? [])] : (data ?? []))));
-  }, [filter, before]);
+  }, [filter, before, companyId]);
 
   const download = () => {
     const blob = new Blob([rows.map((r) => JSON.stringify(r)).join("\n")], { type: "application/x-ndjson" });

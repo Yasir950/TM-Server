@@ -6,7 +6,7 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase, displayName, inDnd, type Profile } from "@/lib/supabase";
 import { CALL, call } from "@/lib/brand";
 import { callLength } from "@/lib/format";
-import { Avatar, Modal, input } from "../ui";
+import { Avatar, Modal, input, showAlert } from "../ui";
 import { Icon } from "../icons";
 import { useChat, huddleHandoff, RESUME_KEY, type Ring } from "./store";
 
@@ -109,8 +109,10 @@ const SCREEN = 1;
 const CAMERA = 2;
 
 type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean };
-type Signal = { from: string; to: string; sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit };
-type Peer = { pc: RTCPeerConnection; chain: Promise<void> };
+// cid names the sender's connection, so a fresh one (after a drop) is told apart from the old one; reset asks the
+// other side to drop its connection and call again. Older clients and the mobile app send neither.
+type Signal = { from: string; to: string; sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit; cid?: string; reset?: boolean };
+type Peer = { pc: RTCPeerConnection; chain: Promise<void>; cid: string; remote?: string; restarted?: number };
 type Reaction = { emoji: string; id: number };
 type Person = { key: string; user: string; state: State; streams: (MediaStream | null | undefined)[]; self?: boolean; reaction?: Reaction };
 // What the call shows: a person, or (with screen set) the screen they share
@@ -403,7 +405,18 @@ export default function Huddle({
     huddleName,
     huddleNotice,
     huddleResume,
+    ringing,
   } = useChat();
+  const leave = useRef(onLeave);
+  useEffect(() => {
+    leave.current = onLeave;
+  });
+  // Lost the realtime connection (signalling): shown until the room is joined again
+  const [linkDown, setLinkDown] = useState(false);
+  // Someone else's connection dropped; they stay in the call for a moment in case they come back
+  const [peerLost, setPeerLost] = useState(false);
+  // Everyone called declined before anyone answered
+  const [declined, setDeclined] = useState(false);
   // When someone else first joined, for the call timer
   const [connectedAt, setConnectedAt] = useState<number | null>(null);
   // Rejoining after a reload: keep the mute, and don't play ringback as if calling anew
@@ -475,11 +488,22 @@ export default function Huddle({
     selfKey.current = self;
     const conns = peers.current;
     const sending = tracks.current;
-    // A private topic: the database only lets people who can read this conversation join it (can_use_topic)
+    // A private topic: the database only lets people who can read this conversation join it (can_use_topic),
+    // and only while the call has room for them under the plan (call_has_room)
     const ch = supabase.channel(`huddle:${channelId}`, { config: { private: true, presence: { key: self }, broadcast: { self: false } } });
     const trusted = (key: unknown): key is string => typeof key === "string" && !!known.current[key.split(":")[0]];
     room.current = ch;
     const send = (s: Omit<Signal, "from">) => ch.send({ type: "broadcast", event: "signal", payload: { ...s, from: self } });
+
+    // The server keeps a list of who is in the call (join_call): it enforces the plan's call size and logs
+    // the call if the last person closes the tab. The access token is kept for leaving as the page unloads.
+    let token: string | undefined;
+    const heartbeat = () => {
+      supabase.auth.getSession().then(({ data }) => (token = data.session?.access_token));
+      return supabase.rpc("join_call", { p_channel: channelId, p_key: self });
+    };
+    const admitted = heartbeat().then((r) => r);
+    let beat: ReturnType<typeof setInterval> | undefined;
 
     // Signaling steps for one peer run strictly in order
     const run = (key: string, step: (pc: RTCPeerConnection) => Promise<void>) => {
@@ -490,8 +514,16 @@ export default function Huddle({
     const offer = (key: string, iceRestart = false) =>
       run(key, async (pc) => {
         await pc.setLocalDescription(await pc.createOffer({ iceRestart }));
-        send({ to: key, sdp: pc.localDescription!.toJSON() });
+        send({ to: key, sdp: pc.localDescription!.toJSON(), cid: conns.get(key)?.cid });
       });
+
+    // A new ICE negotiation over the same connection, at most every 5 seconds
+    const restart = (key: string) => {
+      const peer = conns.get(key);
+      if (!peer || Date.now() - (peer.restarted ?? 0) < 5000) return;
+      peer.restarted = Date.now();
+      offer(key, true);
+    };
 
     // Our current mic, screen and camera go out on their slots; theirs come back on the same ones
     const attach = (pc: RTCPeerConnection) =>
@@ -503,8 +535,9 @@ export default function Huddle({
     let ice = STATIC_ICE;
     const connect = (key: string) => {
       const pc = new RTCPeerConnection({ iceServers: ice });
-      conns.set(key, { pc, chain: Promise.resolve() });
-      pc.onicecandidate = (e) => e.candidate && send({ to: key, ice: e.candidate.toJSON() });
+      const cid = Math.random().toString(36).slice(2, 10);
+      conns.set(key, { pc, chain: Promise.resolve(), cid });
+      pc.onicecandidate = (e) => e.candidate && send({ to: key, ice: e.candidate.toJSON(), cid });
       pc.ontrack = ({ track, transceiver }) => {
         const slot = pc.getTransceivers().indexOf(transceiver);
         setRemotes((r) => {
@@ -515,9 +548,17 @@ export default function Huddle({
       };
       // The side that made the offer restarts ICE when the network path breaks
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed" && self < key) offer(key, true);
+        if (pc.connectionState === "failed" && self < key) restart(key);
       };
       return pc;
+    };
+
+    // A fresh connection to someone, offered by us
+    const dial = (key: string) => {
+      const pc = connect(key);
+      SLOTS.forEach((kind) => pc.addTransceiver(kind));
+      attach(pc);
+      offer(key);
     };
 
     const drop = (key: string) => {
@@ -526,19 +567,41 @@ export default function Huddle({
       setRemotes((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== key)));
     };
 
-    const onSignal = ({ from, to, sdp, ice }: Signal) => {
+    // Their connections seen so far: an ICE restart for one we no longer have means they kept theirs through a drop
+    const theirs = new Set<string>();
+    const onSignal = ({ from, to, sdp, ice, cid, reset }: Signal) => {
       if (to !== self || closed || !trusted(from)) return;
-      if (!conns.has(from)) {
-        if (sdp?.type !== "offer") return;
-        connect(from);
+      // They want to start over: drop ours, and the lower key calls again
+      if (reset) {
+        drop(from);
+        if (self < from && ch.presenceState()[from]?.length) dial(from);
+        return;
       }
+      let peer = conns.get(from);
+      // A new connection from them (they dropped the old one): replace ours
+      if (peer && cid && peer.remote && cid !== peer.remote) {
+        if (sdp?.type !== "offer") return;
+        drop(from);
+        peer = undefined;
+      }
+      if (!peer) {
+        if (sdp?.type !== "offer") return;
+        if (cid && theirs.has(cid)) return send({ to: from, reset: true });
+        connect(from);
+        peer = conns.get(from)!;
+      }
+      if (cid) {
+        peer.remote = cid;
+        theirs.add(cid);
+      }
+      const mine = peer.cid;
       run(from, async (pc) => {
         if (sdp) {
           await pc.setRemoteDescription(sdp);
           if (sdp.type !== "offer") return;
           attach(pc);
           await pc.setLocalDescription(await pc.createAnswer());
-          send({ to: from, sdp: pc.localDescription!.toJSON() });
+          send({ to: from, sdp: pc.localDescription!.toJSON(), cid: mine });
         } else if (ice && pc.remoteDescription) await pc.addIceCandidate(ice);
       });
     };
@@ -546,6 +609,66 @@ export default function Huddle({
     let sharers = new Set<string>();
     let hands = new Set<string>();
     let seen = new Set<string>();
+    // Whoever's presence went away without saying goodbye: kept for a moment, since a short realtime outage
+    // looks the same as leaving and the media connection may well have survived it
+    const lost = new Map<string, ReturnType<typeof setTimeout>>();
+    let shown: Record<string, State> = {};
+    const sync = () => {
+      if (closed) return;
+      const others: Record<string, State> = {};
+      const before = attended.size;
+      for (const [key, [m]] of Object.entries(ch.presenceState<State & { since?: number; people?: string[] }>())) {
+        if (key !== self && !trusted(key)) continue;
+        if (typeof m?.since === "number") start = Math.min(start, m.since);
+        attended.add(key.split(":")[0]);
+        if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);
+        if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand };
+      }
+      for (const [key, t] of lost) {
+        if (others[key]) {
+          clearTimeout(t);
+          lost.delete(key);
+        } else if (shown[key]) others[key] = shown[key];
+      }
+      shown = others;
+      setPeerLost(lost.size > 0);
+      if (attended.size > before) ch.track({ ...state.current, since, people: [...attended] });
+      setPresent(others);
+      if (Object.keys(others).length) setConnectedAt((t) => t ?? Date.now());
+      const keys = Object.keys(others);
+      if (keys.some((k) => !seen.has(k))) joinSound();
+      else if ([...seen].some((k) => !others[k])) leaveSound();
+      else if (keys.some((k) => others[k].hand && !hands.has(k))) handSound();
+      seen = new Set(keys);
+      hands = new Set(keys.filter((k) => others[k].hand));
+      // Bring the stage up when someone starts sharing their screen
+      const started = Object.keys(others).find((k) => others[k].sharing && !sharers.has(k));
+      sharers = new Set(Object.keys(others).filter((k) => others[k].sharing));
+      if (started) {
+        setExpanded(true);
+        setFocus(screenKey(started));
+      }
+      // Only the lower key offers, so two peers never offer to each other at once. A connection that broke
+      // while signalling was down (or someone back from a drop) gets a new ICE negotiation.
+      for (const key of Object.keys(others)) {
+        if (self > key || lost.has(key)) continue;
+        const peer = conns.get(key);
+        if (!peer) dial(key);
+        else if (peer.pc.connectionState === "failed" || peer.pc.connectionState === "disconnected") restart(key);
+      }
+    };
+    const gone = (key: string) => {
+      clearTimeout(lost.get(key));
+      lost.delete(key);
+      drop(key);
+      sync();
+    };
+
+    const offline = () => setLinkDown(true);
+    const online = () => ch.state === "joined" && setLinkDown(false);
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
+
     (async () => {
       // Relay credentials load while the mic permission prompt is up
       const servers = iceServers().then((s) => (ice = s));
@@ -560,73 +683,80 @@ export default function Huddle({
       }
       await servers;
       if (closed) return;
-      ch.on("presence", { event: "sync" }, () => {
-        const others: Record<string, State> = {};
-        const before = attended.size;
-        for (const [key, [m]] of Object.entries(ch.presenceState<State & { since?: number; people?: string[] }>())) {
-          if (key !== self && !trusted(key)) continue;
-          if (typeof m?.since === "number") start = Math.min(start, m.since);
-          attended.add(key.split(":")[0]);
-          if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);
-          if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand };
-        }
-        if (attended.size > before) ch.track({ ...state.current, since, people: [...attended] });
-        setPresent(others);
-        if (Object.keys(others).length) setConnectedAt((t) => t ?? Date.now());
-        const keys = Object.keys(others);
-        if (keys.some((k) => !seen.has(k))) joinSound();
-        else if ([...seen].some((k) => !others[k])) leaveSound();
-        else if (keys.some((k) => others[k].hand && !hands.has(k))) handSound();
-        seen = new Set(keys);
-        hands = new Set(keys.filter((k) => others[k].hand));
-        // Bring the stage up when someone starts sharing their screen
-        const started = Object.keys(others).find((k) => others[k].sharing && !sharers.has(k));
-        sharers = new Set(Object.keys(others).filter((k) => others[k].sharing));
-        if (started) {
-          setExpanded(true);
-          setFocus(screenKey(started));
-        }
-        // Only the lower key offers, so two peers never offer to each other at once
-        for (const key of Object.keys(others))
-          if (!conns.has(key) && self < key) {
-            const pc = connect(key);
-            SLOTS.forEach((kind) => pc.addTransceiver(kind));
-            attach(pc);
-            offer(key);
-          }
-      })
+      // The server refuses a call that is already full for the plan
+      const { error: refused } = await admitted;
+      if (closed) return;
+      if (refused?.message.startsWith("This call is full")) {
+        showAlert(refused.message, "This call is full");
+        return leave.current();
+      }
+      beat = setInterval(() => heartbeat().then(), 20_000);
+      ch.on("presence", { event: "sync" }, sync)
         // Re-tracking (mute, camera, share, hand, a new attendee) arrives as a leave of the old entry
-        // alongside a join of the new one; only drop the connection once the key has no entries left
+        // alongside a join of the new one; only a key with no entries left has gone
         .on("presence", { event: "leave" }, ({ key, currentPresences }) => {
-          if (!currentPresences?.length) drop(key);
+          if (currentPresences?.length || lost.has(key)) return;
+          // Clients that don't say goodbye (older ones, the mobile app: no cid) are dropped at once, as before
+          if (!conns.get(key)?.remote) return drop(key);
+          lost.set(key, setTimeout(() => (ch.presenceState()[key]?.length ? lost.delete(key) : gone(key)), 15_000));
+        })
+        // Left on purpose: no need to wait for them
+        .on("broadcast", { event: "bye" }, ({ payload }) => {
+          if (trusted(payload?.from) && payload.from !== self) gone(payload.from);
         })
         .on("broadcast", { event: "signal" }, ({ payload }) => onSignal(payload as Signal))
         .on("broadcast", { event: "react" }, ({ payload }) => {
           if (typeof payload?.from === "string" && REACTIONS.includes(payload.emoji)) flash(setReactions, payload.from, payload.emoji);
         })
+        // Realtime rejoins by itself after a drop (SUBSCRIBED again); until then this side is warned
         .subscribe((status) => {
-          if (status !== "SUBSCRIBED") return;
+          if (closed) return;
+          if (status !== "SUBSCRIBED") return setLinkDown(true);
+          setLinkDown(false);
           joined = true;
           ch.track({ ...state.current, since, people: [...attended] });
         });
     })();
 
-    // A reload rejoins the call (see RESUME_KEY in store); tab close leaves it for good after the window
-    const save = () => {
+    const alone = () => Object.keys(ch.presenceState()).every((k) => k === self);
+    const bye = () => ch.send({ type: "broadcast", event: "bye", payload: { from: self } });
+
+    // A reload rejoins the call (see RESUME_KEY in store); tab close leaves it for good after the window.
+    // Either way the server hears it (keepalive outlives the page): if this was the last person in the call,
+    // the server posts the call card unless they are back within the minute.
+    const unload = () => {
       try {
         sessionStorage.setItem(RESUME_KEY, JSON.stringify({ channelId, muted: state.current.muted, at: Date.now() }));
       } catch {}
+      if (closed) return;
+      if (joined) bye();
+      fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/rpc/leave_call`, {
+        method: "POST",
+        keepalive: true,
+        headers: {
+          apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+          Authorization: `Bearer ${token ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ p_channel: channelId, p_key: self, p_alone: joined && alone() }),
+      }).catch(() => {});
     };
-    window.addEventListener("pagehide", save);
+    window.addEventListener("pagehide", unload);
 
     return () => {
       closed = true;
-      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pagehide", unload);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", online);
+      clearInterval(beat);
+      lost.forEach((t) => clearTimeout(t));
       // Handing the call to another tab of this browser isn't the call ending
       const handoff = huddleHandoff.current;
       huddleHandoff.current = false;
       // The last one out logs the call, whether or not anyone picked up
-      if (!handoff && joined && Object.keys(ch.presenceState()).every((k) => k === self)) logCall(channelId, me.id, (Date.now() - start) / 1000, [...attended]);
+      if (!handoff && joined && alone()) logCall(channelId, me.id, (Date.now() - start) / 1000, [...attended]);
+      if (joined) bye();
+      supabase.rpc("leave_call", { p_channel: channelId, p_key: self, p_alone: false }).then();
       conns.forEach((p) => p.pc.close());
       conns.clear();
       sending.forEach((t) => t?.stop());
@@ -638,7 +768,13 @@ export default function Huddle({
 
   // Calling the conversation: ringback until someone picks up, for up to 30 seconds
   // Only before anyone has answered: someone leaving later doesn't start the ringback again
-  const calling = !!channels[channelId] && Object.keys(present).length === 0 && !unanswered && !resumed && !connectedAt;
+  const calling = !!channels[channelId] && Object.keys(present).length === 0 && !unanswered && !declined && !resumed && !connectedAt;
+  // Everyone rung declined (each decline takes them off `ringing` and sets the "X declined" notice): stop at once
+  const rang = useRef(false);
+  useEffect(() => {
+    if (ringing.size) rang.current = true;
+    else if (rang.current && !connectedAt && huddleNotice?.endsWith(" declined")) setDeclined(true);
+  }, [ringing, huddleNotice, connectedAt]);
   useEffect(() => {
     if (!calling) return;
     ringback();
@@ -883,11 +1019,16 @@ export default function Huddle({
   const title = huddleName(channelId);
   const cols = people.length === 1 ? 1 : portrait ? (people.length <= 3 ? 1 : 2) : people.length <= 4 ? 2 : 3;
   const rows = Math.ceil(people.length / cols);
+  // "Declined" and "No answer" are about the first call out; a call that was connected never shows them
   const status = calling
     ? "Calling…"
-    : unanswered && people.length === 1
-      ? "No answer"
-      : `${people.length} ${people.length === 1 ? "person" : "people"}`;
+    : declined && people.length === 1 && !connectedAt
+      ? "Declined"
+      : unanswered && people.length === 1 && !connectedAt
+        ? "No answer"
+        : linkDown || peerLost
+          ? "Reconnecting…"
+          : `${people.length} ${people.length === 1 ? "person" : "people"}`;
 
   // mini: the floating panel, whose header holds expand, with an icon-only Leave
   const controls = (mini: boolean, dark = false) => (
@@ -1090,9 +1231,13 @@ export default function Huddle({
               <div className={`mt-0.5 text-zinc-500 ${mini ? "text-xs" : "text-sm"}`}>
                 {calling
                   ? "Calling…"
-                  : unanswered
-                    ? "No answer"
-                    : "Waiting for others to join"}
+                  : declined && !connectedAt
+                    ? "Declined"
+                    : unanswered && !connectedAt
+                      ? "No answer"
+                      : linkDown
+                        ? "Reconnecting…"
+                        : "Waiting for others to join"}
               </div>
             </div>
             {/* Your camera, while there's no one else to show */}
@@ -1123,6 +1268,11 @@ export default function Huddle({
         )}
 
         {error && <p className="text-center text-xs text-amber-600">{error}</p>}
+        {(linkDown || peerLost) && (
+          <p role="status" className="text-center text-xs font-medium text-amber-600">
+            {linkDown ? "Connection lost. Reconnecting…" : "Someone's connection dropped. Reconnecting…"}
+          </p>
+        )}
         <div className="flex justify-center">
           <div className={`rounded-2xl bg-tm-card shadow-md ring-2 ring-tm-green/35 ${mini ? "p-1" : "p-1.5"}`}>
             {controls(mini)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { supabase, displayName, activeStatus, type Profile } from "@/lib/supabase";
@@ -160,18 +160,40 @@ export function Modal(props: { title: React.ReactNode; onClose: () => void; chil
   );
 }
 
+// Dialogs open right now, newest last
+const openDialogs: HTMLElement[] = [];
+
 function ModalBox({ title, onClose, children, wide, opener }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean | "xl"; opener: Element | null }) {
   const box = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useDialogFocus(box, opener);
+  const close = useRef(onClose);
+  useLayoutEffect(() => {
+    close.current = onClose;
+  });
   useEffect(() => {
-    const win = box.current?.ownerDocument.defaultView ?? window;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const el = box.current;
+    if (!el) return;
+    openDialogs.push(el);
+    const win = el.ownerDocument.defaultView ?? window;
+    // Escape closes only the dialog on top: a confirm over a form closes the confirm, not both
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && openDialogs[openDialogs.length - 1] === el && close.current();
     win.addEventListener("keydown", onKey);
-    return () => win.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    return () => {
+      win.removeEventListener("keydown", onKey);
+      openDialogs.splice(openDialogs.indexOf(el), 1);
+    };
+  }, []);
   return (
-    <div className="tm-fade fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/25 p-3 pt-[max(6vh,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] md:p-4 md:pt-[10vh]" onMouseDown={onClose}>
+    // React passes events from a portal up to the component that rendered it, so clicks and keys in a dialog opened
+    // from a list row, the main view or the profile pane reached their handlers (and page shortcuts) underneath.
+    // Escape still goes through, to the listener above.
+    <div
+      className="tm-fade fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/25 p-3 pt-[max(6vh,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] md:p-4 md:pt-[10vh]"
+      onMouseDown={onClose}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}
+    >
       <div
         ref={box}
         role="dialog"
@@ -422,23 +444,70 @@ export function EmojiPopover({ onPick, onClose, className = "" }: { onPick: (emo
   );
 }
 
-const urlCache = new Map<string, string>();
+// Signed URLs last an hour; a cached one is reused until 5 minutes before it runs out, then signed again
+const SIGNED_TTL = 3600;
+const urlCache = new Map<string, { url: string; exp: number }>();
+const freshUrl = (key: string) => {
+  const hit = urlCache.get(key);
+  return hit && hit.exp - Date.now() > 5 * 60_000 ? hit : undefined;
+};
 
-// With download set, the link saves the file under that name (object keys only carry a sanitized one)
+// With download set, the link saves the file under that name (object keys only carry a sanitized one).
+// Returns the URL and `resign`, for an <img> or <video> whose URL failed to load (expired while the page was open).
 export function useSignedUrl(path: string, download?: string) {
   const key = download ? `${path}\n${download}` : path;
-  const [url, setUrl] = useState(urlCache.get(key) ?? null);
+  const [url, setUrl] = useState(() => freshUrl(key)?.url ?? null);
+  const [attempt, setAttempt] = useState(0);
+  const retried = useRef<string | null>(null);
   useEffect(() => {
-    if (urlCache.has(key)) return;
-    supabase.storage
-      .from("attachments")
-      .createSignedUrl(path, 3600, download ? { download } : undefined)
-      .then(({ data }) => {
-        if (data) {
-          urlCache.set(key, data.signedUrl);
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // File links get a new URL before the old one expires. Media keeps the URL it loaded with (a new src would
+    // restart playback) and calls resign if it later fails.
+    const schedule = (exp: number) => {
+      if (download) timer = setTimeout(load, Math.max(exp - Date.now() - 5 * 60_000, 1000));
+    };
+    function load() {
+      const hit = freshUrl(key);
+      if (hit) {
+        setUrl(hit.url);
+        schedule(hit.exp);
+        return;
+      }
+      supabase.storage
+        .from("attachments")
+        .createSignedUrl(path, SIGNED_TTL, download ? { download } : undefined)
+        .then(({ data }) => {
+          if (!live || !data) return;
+          const exp = Date.now() + SIGNED_TTL * 1000;
+          urlCache.set(key, { url: data.signedUrl, exp });
           setUrl(data.signedUrl);
-        }
-      });
-  }, [key, path, download]);
-  return url;
+          schedule(exp);
+        });
+    }
+    load();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [key, path, download, attempt]);
+  // One retry per URL, so a file that is really gone doesn't loop
+  const resign = useCallback(() => {
+    if (!url || retried.current === url) return;
+    retried.current = url;
+    if (urlCache.get(key)?.url === url) urlCache.delete(key);
+    setAttempt((a) => a + 1);
+  }, [key, url]);
+  return [url, resign] as const;
+}
+
+// Saves an attachment without leaving the app: a fresh short-lived URL whose response says "attachment"
+// (a cross-origin <a download> is ignored by browsers and would open the file in this tab instead)
+export async function downloadAttachment(path: string, name: string) {
+  const { data, error } = await supabase.storage.from("attachments").createSignedUrl(path, 60, { download: name });
+  if (error || !data) return showAlert(`Couldn't download ${name}: ${error?.message ?? "unknown error"}`);
+  const a = Object.assign(document.createElement("a"), { href: data.signedUrl, rel: "noopener" });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
 }

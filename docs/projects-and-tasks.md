@@ -25,7 +25,7 @@ Notes:
 
 ### Projects
 
-- **Browse projects** (web: the *Projects* view, `ProjectList`): active projects are shown as cards, with archived projects in a separate section below. Each card shows the key badge, name, lead, description, a progress bar (done/total), "N open · N done · N assigned to you", and up to 5 member avatars. Company admins also see projects they are not in, marked "You're not in this project".
+- **Browse projects** (web: the *Projects* view, `ProjectList`): active projects are shown as cards, with archived projects in a separate section below. Each card shows the key badge, name, lead, description, a progress bar (done/total), "N open · N done · N assigned to you" ("Loading tasks…" until the first load), and up to 5 member avatars. The counts update live: any task change (Realtime, limited by RLS) reloads them, debounced by 400 ms. Company admins also see projects they are not in, marked "You're not in this project".
 - **Create a project** (`CreateProject` modal, or the "+" on the sidebar *Projects* section):
   - Name: required, up to 80 characters.
   - Key: 2-10 characters, uppercase letters and digits, starting with a letter. It is suggested from the name: the initials of a multi-word name (up to 5) or the first 4 characters of a single word. The key **cannot be changed later**.
@@ -34,7 +34,7 @@ Notes:
   - The creator becomes the project's admin and lead. The people they picked join as members.
 - **Sidebar** (`SidebarProjects`): lists the non-archived projects the user is in as quick links, plus "All projects", or "+ Browse projects" when the user is in none.
 - **Project settings** (gear icon for managers, people icon for others). On the web it has two tabs:
-  - *People*: lists members with their role. Managers can add people (from the company's active members who are not in the project yet), switch each person's role between Admin and Member, and remove people. Anyone can leave (the "x" on their own row). Removing someone unassigns their **open** tasks in that project. The last project admin cannot leave or be removed unless they are a company admin ("a project needs at least one admin; make someone else admin first").
+  - *People*: lists members with their role. Managers can add people (from the company's active members who are not in the project yet), switch each person's role between Admin and Member, and remove people. Anyone can leave (the "x" on their own row). Removing someone unassigns their **open** tasks in that project. The last project admin cannot leave, be removed or be demoted to Member unless a company admin does it ("a project needs at least one admin; make someone else admin first"); for non-company-admins the role picker of the last admin is disabled with that hint, and the `project_members_keep_admin` trigger enforces it in the database.
   - *Details*: name, description, project lead (must be a project member), key and creation info. Managers can save changes, **Archive / Restore** the project, and **Delete** it. Deleting asks the user to type the project key and deletes all its tasks for everyone. Non-managers see these fields disabled.
 - **Archived projects**: shown dimmed under "Archived". The "Create" buttons and quick-add are hidden for archived projects, and they are excluded from the project picker when creating a task. The database does not block writes to an archived project's tasks (see Limitations).
 
@@ -77,14 +77,14 @@ The status is "To do", or the column the modal was opened from. A user who is in
 `TaskDialog` opens as a wide modal when a task is clicked anywhere: a board, the list, My tasks, the Activity feed, a toast, a push notification, or a `/?task=<id>` link. It shows:
 
 - **Header**: the project name (click it to open the board), the type icon and the key.
-- **Title**: edited inline. Enter or blur saves, Esc reverts, and an empty title is not saved.
-- **Description**: click to edit, then Save or Cancel. It is plain text, shown with line breaks preserved.
+- **Title**: edited inline. Enter or blur saves, Esc reverts, and an empty title is not saved. A title someone else saves while you are typing doesn't overwrite your draft; otherwise it follows their change.
+- **Description**: click to edit, then Save or Cancel. It is plain text, shown with line breaks preserved. On Save the stored description is re-read; if someone else changed it since editing began, an amber warning appears ("Someone else changed this description while you were editing…") with **Save anyway** (replaces theirs) or **use theirs** (discards the draft).
 - **Sidebar**:
   - Status dropdown.
   - Assignee: project members only. An "Assign to me" shortcut appears when the user is in the project.
   - Reporter (read-only).
   - Priority and type.
-  - Due date (red when overdue).
+  - Due date (red when overdue). Saved on blur, Enter or when the dialog closes, not on every keystroke, and only when it is a whole valid date (year 1900 or later); a half-typed date is reverted.
   - Story points (a number of 0 or more, step 0.5, saved on blur).
   - Labels: Enter or comma adds a label, up to 30 characters, lowercased and de-duplicated.
   - Created / Updated / Done timestamps.
@@ -120,7 +120,7 @@ The assignee pickers also say "Project members only" up front. `CreateTask` drop
 | `in_review` | In review |
 | `done` | Done |
 
-Moving a task into `done` sets `completed_at`. Moving it out clears that field again.
+Moving a task into `done` sets `completed_at`. Moving it out clears that field again. The server owns this field: any value a client sends is ignored (`tasks_before`).
 
 | Priority | Icon / color (web) |
 | --- | --- |
@@ -246,7 +246,7 @@ All tables and functions below are defined in [20261104020000_projects_tasks.sql
 | `labels` | `text[]`, normalised to distinct, lowercased, trimmed, non-empty |
 | `estimate` | numeric ≥ 0 (story points) |
 | `position` | double; order within a status column (lower first); default is the epoch seconds at insert |
-| `completed_at` | set when entering `done`, cleared when leaving |
+| `completed_at` | server-controlled: set when entering `done`, cleared when leaving, client values ignored |
 | `created_at`, `updated_at` | `updated_at` set on every update |
 
 Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'done'`.
@@ -290,7 +290,8 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 
 | Trigger | Table | Does |
 | --- | --- | --- |
-| `tasks_before` | tasks (before insert/update) | Numbers new tasks, sets the reporter, pins `number`/`project_id`/`created_at` on update, bumps `updated_at`, checks that the assignee is a project member, maintains `completed_at`, normalises labels |
+| `tasks_before` | tasks (before insert/update) | Numbers new tasks, sets the reporter, pins `number`/`project_id`/`created_at` on update, bumps `updated_at`, checks that the assignee is a project member, maintains `completed_at` (set on entering `done`, cleared on leaving, otherwise the stored value is kept so clients can't forge it; redefined in [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql)), normalises labels |
+| `project_members_keep_admin` | project_members (before update) | Refuses to demote the project's last admin unless the caller is a company admin; locks the project row so concurrent demotions serialise. [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql) |
 | `tasks_after` | tasks (after insert/update) | Writes `task_activity` (created, or one row per changed `status`, `priority`, `type`, `assignee`, `title`, `due_date`). On a new assignee, inserts a `notifications` row, calls `push_to` (unless DND) and `email_to`. Replaced in `20261104030000_task_notifications.sql` |
 | `task_comments_after` | task_comments (after insert) | Pushes to the assignee and reporter |
 | `task_comments_before_update` | task_comments | Pins `task_id`/`user_id`/`created_at`, stamps `edited_at` |
@@ -347,8 +348,8 @@ Projects and tasks are included on every plan; [src/lib/plans.ts](../src/lib/pla
 | List view | Sortable table | Not available; rows only |
 | Filters | Search, assignee avatars, Unassigned, Only my tasks, type | Search, assignee avatars, Unassigned, type chips; no "Only my tasks" |
 | My tasks | Table or cross-project board | Open rows plus a collapsible Done section; no board |
-| Task detail | Modal; description edited with Save/Cancel | Full screen; title and description save on blur; status, priority, type and assignee via `Choice` pickers |
-| Due date | `<input type="date">`; any date | `WhenPicker` (native date picker) with `minimumDate = today`, so past dates can't be picked. "Add due date" defaults to 7 days from now |
+| Task detail | Modal; description edited with Save/Cancel, with a conflict warning if someone else saved meanwhile | Full screen; title and description save on blur; status, priority, type and assignee via `Choice` pickers |
+| Due date | `<input type="date">`; any valid date, saved on blur/Enter/close | `WhenPicker` (native date picker) with `minimumDate = today`, so past dates can't be picked. "Add due date" defaults to 7 days from now |
 | Labels | Lowercased; spaces kept | Lowercased; spaces replaced by `-` |
 | Story points | Number input, min 0 (DB check) | Decimal pad; negative or invalid values are clamped to 0 |
 | Project settings | People and Details tabs; Details visible but disabled for non-managers | Details tab only shown to managers; delete requires typing the key into a field |
@@ -367,6 +368,7 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [20261104020000_projects_tasks.sql](../supabase/migrations/20261104020000_projects_tasks.sql): tables, RLS, RPCs and triggers.
 - [20261104030000_task_notifications.sql](../supabase/migrations/20261104030000_task_notifications.sql): the `notifications` table, `email_to`, and the updated `tasks_after`.
 - [20261104040000_remove_users.sql](../supabase/migrations/20261104040000_remove_users.sql): removing a company member also removes their project memberships.
+- [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql): server-owned `completed_at` in `tasks_before`, the `project_members_keep_admin` trigger.
 - [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.
 - [mobile/app/projects.tsx](../mobile/app/projects.tsx): the project list.
 - [mobile/app/project/[id].tsx](../mobile/app/project/[id].tsx): a project's board (one status tab at a time).
@@ -390,7 +392,7 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - **Removing someone from the company** (`remove_member`) deletes their project memberships but, unlike `remove_project_member`, does **not** unassign their open tasks. Those tasks stay assigned to someone who can no longer see them.
 - Task descriptions and comments are plain text. Mentions, markdown and attachments are not supported.
 - Type is a label only; there is no epic → story hierarchy, no sprints and no custom statuses.
-- Project list counts (`ProjectList`, mobile `projects.tsx`) fetch every task row of every visible project with no limit. Large companies could hit the PostgREST row cap, and the counts would then be incomplete.
+- Project list counts (`ProjectList`, mobile `projects.tsx`) fetch every task row of every visible project with no limit (and the web list refetches them on every task change). Large companies could hit the PostgREST row cap, and the counts would then be incomplete.
 - My tasks shows at most 500 tasks per tab.
 - Board drag and drop uses HTML5 drag events, which don't work with touch on mobile browsers. The mobile app uses status chips instead.
 - Optimistic board/list updates are not rolled back on error (only the task dialog rolls back). The next realtime refresh corrects the view.

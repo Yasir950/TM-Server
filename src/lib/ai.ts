@@ -1,4 +1,34 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Parses a JSON object body. Anything else (bad JSON, null, an array, a string) is a 400, not a crash later on.
+export async function readJsonObject(req: Request): Promise<Record<string, unknown> | Response> {
+  const body: unknown = await req.json().catch(() => undefined);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return Response.json({ error: "The request body must be a JSON object" }, { status: 400 });
+  return body as Record<string, unknown>;
+}
+
+// Who may use an AI feature in a conversation. Returns an error Response, or null when the caller may go ahead.
+// Bad tokens are 401, unknown conversations 404, ones the caller can't read 403; only a real plan limit is a 402.
+export async function checkAiAccess(supabase: SupabaseClient, channelId: string, feature: string, planMessage: string): Promise<Response | null> {
+  const { data, error, status } = await supabase.rpc("channel_feature_access", { p_channel: channelId, p_feature: feature });
+  // 42501: the anon key used as a token may not call the function at all
+  if (status === 401 || data === "not_authenticated" || error?.code === "42501") return Response.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+  if (error) {
+    // Database not migrated yet (20261223000000): fall back to the old yes/no check
+    if (error.code === "PGRST202" || error.code === "42883") {
+      const { data: allowed } = await supabase.rpc("channel_has_feature", { p_channel: channelId, p_feature: feature });
+      return allowed ? null : Response.json({ error: planMessage }, { status: 402 });
+    }
+    return Response.json({ error: "Could not check access to this conversation. Try again." }, { status: 502 });
+  }
+  if (data === "not_found") return Response.json({ error: "Conversation not found" }, { status: 404 });
+  if (data === "forbidden") return Response.json({ error: "You don't have access to this conversation" }, { status: 403 });
+  if (data === "plan_required") return Response.json({ error: planMessage }, { status: 402 });
+  return data === "ok" ? null : Response.json({ error: "Could not check access to this conversation. Try again." }, { status: 502 });
+}
 
 // One text-generation call shared by the AI routes. Google Gemini is used when GOOGLE_API_KEY is set
 // (model from GEMINI_MODEL), otherwise Anthropic. Errors come back as a readable message and an HTTP status.

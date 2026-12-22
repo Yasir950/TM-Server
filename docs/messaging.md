@@ -33,7 +33,7 @@ All input is HTML-escaped before markup is added, so the rendered HTML is safe t
 - Mentions drive notifications and thread following ([Notifications](notifications.md)).
 
 ### Edit, delete, pin, other actions
-Hovering a message (web) or long-pressing it (mobile) offers:
+Hovering or focusing a message (web), right-clicking it, long-pressing it or tapping its "⋯" button (touch screens), or long-pressing it (mobile) offers the actions below. On the web the menu and reaction picker float over the page and flip above the message when there is no room below.
 - Quick reactions (👍 ✅ 😂 on hover, plus a full picker), **Save for later**, reply in thread.
 - **Copy link** (`/?c=<channel>&m=<id>`; thread replies link to their parent unless also sent to the channel), **Mark unread**, **Pin/Unpin** (any member, through the `toggle_pin` RPC). Mobile also has **Copy text**.
 - Own messages only: **Edit** (inline rich editor; Esc cancels, Enter saves; sets `edited_at` and shows "(edited)"). Call-log messages cannot be edited. **Delete** asks for confirmation, then soft-deletes: `deleted_at` is set, and `body` and `attachments` are cleared. The message then shows "This message was deleted."
@@ -43,9 +43,9 @@ Clicking an emoji toggles your reaction. Reactions are grouped by emoji with the
 
 ### Threads
 - Replying to a message opens the thread panel (web: right-hand side panel; mobile: `t/` screen). The parent shows "N replies" with the unread count.
-- `reply_count` and `last_reply_at` on the parent are kept up to date by the `bump_reply_count` trigger.
+- `reply_count` and `last_reply_at` on the parent are kept up to date by the `bump_reply_count` trigger on insert, and recounted from the live replies by `reply_deleted` when a reply is deleted or restored ([p2_messaging](../supabase/migrations/20261223020000_p2_messaging.sql)).
 - **Following:** you follow a thread if you wrote the parent, replied to it, or are mentioned in it (`follows_thread`). The **Threads** view lists up to 50 followed threads that have replies (`my_threads`).
-- **Thread unreads:** `thread_unreads()` counts replies from others (or bots) that are newer than your `thread_reads.last_read_at`. Without a read cursor, it counts replies newer than your own last post in the thread. The thread panel marks the thread read whenever it is visible. The panel also has a [Summarize](ai-features.md) button.
+- **Thread unreads:** `thread_unreads()` counts replies from others (or bots) that are newer than your `thread_reads.last_read_at`. Without a read cursor, it counts replies newer than your own last post in the thread. The thread panel marks the thread read whenever it is visible. `thread_reads` is in the Realtime publication, so the badge also clears in the user's other tabs and devices. The panel also has a [Summarize](ai-features.md) button.
 - The thread composer is hidden if the parent message is deleted or you are not a member.
 
 ### Attachments
@@ -57,9 +57,9 @@ Clicking an emoji toggles your reaction. Reactions are grouped by emoji with the
 | Enterprise | 250 MB | unlimited |
 
 (Values from the seed in [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql). See [Plans and billing](plans-and-billing.md).)
-- The client checks `plan.max_file_bytes` before uploading. The bucket itself allows 250 MB for everyone.
+- The client checks `plan.max_file_bytes` before uploading, and the `attachments_size_limit` trigger on `storage.objects` enforces it in the database ([p2_files_notifications](../supabase/migrations/20261223030000_p2_files_notifications.sql)). The bucket itself allows 250 MB for everyone.
 - Uploads go to the private `attachments` bucket at `<channel_id>/<uuid>/<filename>`. Uploads are refused once the company's storage is used up (`can_upload`), and the client turns that RLS error into a readable message.
-- Each attachment is stored in `messages.attachments` as `{name, path, size, type}`, plus clip metadata (`duration`, `peaks`) for recordings. The files are displayed through signed URLs valid for 1 hour, which are cached per path.
+- Each attachment is stored in `messages.attachments` as `{name, path, size, type}`, plus clip metadata (`duration`, `peaks`) for recordings. The files are displayed through signed URLs valid for 1 hour, cached per path until 5 minutes before they expire; media that fails to load is signed again, and Download (file cards and the image viewer) always signs a fresh link that saves the file.
 - Mobile can pick images and videos from the library, take a photo or video (max 300 s), or pick documents.
 
 ### Link previews (unfurls)
@@ -73,28 +73,37 @@ The first `http(s)` URL in a message is unfurled through `GET /api/unfurl` (titl
 Unsent text is saved per conversation and thread under the key `tm:draft:<channelId>:<parentId|''>`. The web uses `localStorage` and mobile uses `AsyncStorage`. The draft is removed when the composer is emptied or the message is sent. Attachments are not kept in drafts.
 
 ### Saved items
-The bookmark action toggles a row in `saved_items`. The **Saved** view (web) and `saved` screen (mobile) list saved messages. Saved ids are loaded once into a module-level store that all message rows share.
+The bookmark action toggles a row in `saved_items`. The **Saved** view (web) and `saved` screen (mobile) list saved messages. Saved ids are loaded once into a module-level store that all message rows share. On the web, a saved message that was deleted (and has no replies), or that can no longer be read, shows as "This message was deleted." / "This message is no longer available." with a **Remove** button, since there is no message row left to unsave it from.
 
 ### Reminders
 - Created with `/remind` ([Slash commands](slash-commands.md)). The **Reminders** view (web) and `reminders` screen (mobile) list upcoming and done reminders, and reminders can be deleted there.
 - `fire_reminders()` posts "⏰ Reminder: <text>" with `bot_name = 'Reminders'` into the user's self-DM (creating it if needed) and sets `done_at`. It runs every minute through `pg_cron` when that extension is available, and every signed-in client also calls it every 30 s for its own reminders.
 
 ### Search
-Opened from the search box. It returns the 50 newest matches (Postgres full-text search on the `fts` column with the `simple` config and `websearch` syntax), skipping deleted messages. RLS and the plan's history window apply.
+Opened from the search box. It returns the 50 newest matches (Postgres full-text search on the `fts` column with the `simple` config), skipping deleted messages. RLS and the plan's history window apply. Results come from the current workspace only: every conversation you are in, plus its public channels you have not joined (opening one of those shows it read-only with a **Join channel** button).
+
+On the web, the words are turned into a `to_tsquery` (`searchQuery` in `Views.tsx`):
+
+- Every word is a prefix and all words are required: `check list` finds "checklist items". Text splits on anything but letters, digits and `_`, so `re-test` searches for `re` and `test`.
+- `"exact phrase"`: those words next to each other, in that order (whole words).
+- `-word`: leaves out messages containing that whole word.
+- `OR` is not supported; it is searched as a word.
 
 | Modifier | Meaning |
 |---|---|
-| `from:@user` | Author by username |
-| `in:#channel` | Channel by name |
-| `before:` / `after:` / `on:YYYY-MM-DD` | Date filters (`after:` starts the next day) |
+| `from:@user` | Author by username (people in the current workspace) |
+| `in:#channel` | Channel by name, including public channels you have not joined. DMs have no name and can't be picked. |
+| `before:` / `after:` / `on:YYYY-MM-DD` | Date filters on your local calendar day (`before:` ends at the start of that day; `after:` starts the next day) |
 | `has:file` / `has:link` / `has:pin` | Has attachments / body contains `http` / pinned |
 | `is:thread` | Thread replies only |
 
-The web results page has toggle chips for `has:link`, `has:file`, `has:pin` and `is:thread`. Mobile has the same parser in [search.tsx](../mobile/app/search.tsx).
+The web results page has toggle chips for `has:link`, `has:file`, `has:pin` and `is:thread`. Mobile has its own parser in [search.tsx](../mobile/app/search.tsx), which still uses `websearch` syntax (whole words, so no prefix matching), UTC dates, does not limit results to the current workspace, and resolves `in:` only against conversations you are in.
 
 ## How it works
 - **Loading:** `useMessages(channelId, parentId)` loads pages of 50 top-level messages (`parent_id is null or also_in_channel`) and older pages on demand. For a thread it loads the parent plus all replies. Reactions are fetched for each page.
-- **Realtime:** the channel `msgs:<channelId>:<parentId|root>` subscribes to INSERT/UPDATE on `messages` and INSERT on `reactions` filtered by `channel_id`, and to DELETE on `reactions` (unfiltered). Edits and soft-deletes arrive as UPDATEs.
+- **Scrolling (web):** the list stays at the bottom while you are there, including while images and previews load. Only a new message of your own pulls you down from further up; edits, reactions and deletions never move the list. Scrolled up, a "N new messages" / "Jump to latest" button appears.
+- **Keyboard (web):** the message list is one tab stop (`role="feed"`). Up/Down/Home/End move between messages, Enter moves into the focused message's actions, Tab past its last control and Esc go to the message box. Each conversation also has a "Skip to message box" link.
+- **Realtime:** the channel `msgs:<channelId>:<parentId|root>:<n>` subscribes to INSERT/UPDATE on `messages` and INSERT on `reactions` filtered by `channel_id`, and to DELETE on `reactions` (unfiltered). Edits and soft-deletes arrive as UPDATEs.
 - **Sending (web):** convert the editor content to mrkdwn (`toMrkdwn`) → run a slash command if the text is one → check sizes and upload files → `resolveMentions` → `insert` into `messages` → clear the draft. Mobile follows the same steps in [mobile/components/Composer.tsx](../mobile/components/Composer.tsx).
 - **History limit:** the restrictive RLS policy `plan history` (`in_history`) hides messages older than the plan's `history_days` (90 on Free). `apply_retention()` deletes unpinned messages after `purge_days` or the company's custom retention.
 
@@ -142,7 +151,7 @@ The unfurl route resolves the hostname and refuses loopback, private, link-local
 
 ## Limitations and notes
 - **There are no scheduled messages.** `mobile/app/schedule.tsx` schedules meetings ([Meetings](meetings.md)), not messages.
-- Deleting a message clears `attachments` in the row but does not remove the files from Storage, so they still count toward the company quota.
+- Deleting a message removes its files: the web client deletes them through the Storage API first (policy `uploaders delete own attachments`), and the `messages_delete_files` trigger drops any object rows left when a message is soft- or hard-deleted. Rows dropped by the trigger leave their bytes in the backing store.
 - `edit own` lets an author update any column of their own message. Pinning and soft-deleting go through plain updates or RPCs, and admins cannot delete other people's messages from the UI.
 - The reaction DELETE subscription is not filtered by channel. Each open conversation receives every reaction removal it is allowed to see.
 - `has:link` is a substring match on `http`, and the result count is capped at 50.

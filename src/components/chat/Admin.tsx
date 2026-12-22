@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, displayName, type Profile } from "@/lib/supabase";
+import { supabase, displayName, friendlyError, type Profile } from "@/lib/supabase";
 import { Avatar, Skeleton, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { useChat } from "./store";
@@ -32,6 +32,12 @@ export default function AdminView() {
   const [retention, setRetention] = useState(company?.retention_days?.toString() ?? "");
   const [notice, setNotice] = useState("");
   const [now] = useState(() => Date.now());
+  // The notice floats over the page, so it is seen wherever the page is scrolled, and fades after a while
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   useEffect(() => {
     supabase.rpc("admin_stats").then(({ data }) => setStats(data as Stats));
@@ -46,25 +52,29 @@ export default function AdminView() {
 
   const setRole = async (p: Profile, role: string) => {
     const { error } = await supabase.rpc("set_member_role", { p_user: p.id, p_role: role });
-    setNotice(error ? error.message : `${displayName(p)} is now ${role === "admin" ? "an admin" : "a member"}`);
+    setNotice(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : "a member"}`);
   };
 
   const saveRetention = async () => {
     const days = retention.trim() ? Math.max(1, Math.floor(Number(retention))) : null;
     if (!company) return;
     const { error } = await supabase.from("companies").update({ retention_days: days }).eq("id", company.id);
-    setNotice(error ? error.message : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever");
+    setNotice(error ? friendlyError(error) : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever");
     if (!error) reload();
   };
 
   const runRetention = async () => {
     const { data, error } = await supabase.rpc("apply_retention");
-    setNotice(error ? error.message : `${plural(Number(data) || 0, "message")} deleted`);
+    setNotice(error ? friendlyError(error) : `${plural(Number(data) || 0, "message")} deleted`);
   };
 
   return (
     <ViewShell icon="wrench" title="Admin" subtitle="Plan, analytics, members, retention, activity tracking, workflows, DLP and events">
-      {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
+      {notice && (
+        <div role="status" className="tm-fade fixed bottom-20 left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark shadow-lg md:bottom-4">
+          {notice}
+        </div>
+      )}
       <PlanCard notify={setNotice} />
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(

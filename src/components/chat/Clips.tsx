@@ -2,12 +2,22 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clock } from "@/lib/format";
+import { fmtBytes } from "@/lib/supabase";
 import { Icon } from "../icons";
 import { Modal, btn, btnGhost } from "../ui";
+import { useChat } from "./store";
 
 // Voice and video clips: recorded in the browser with MediaRecorder and sent as ordinary attachments
 
 export const MAX_CLIP_SECONDS = 300;
+const AUDIO_BPS = 64_000;
+
+// A video bitrate low enough for a full-length clip to fit the plan's file limit (Free: 10 MB), 150 kbps to 1 Mbps.
+// The recorder also stops at the limit itself, since encoders don't keep exactly to the bitrate.
+function videoBitrate(maxBytes: number | null | undefined) {
+  if (!maxBytes) return 1_000_000;
+  return Math.max(150_000, Math.min(1_000_000, Math.floor((maxBytes * 8 * 0.85) / MAX_CLIP_SECONDS) - AUDIO_BPS));
+}
 
 // Recorded File -> its length and waveform; the composer copies these onto the attachment when it uploads
 export const clipMeta = new WeakMap<File, { duration: number; peaks?: number[] }>();
@@ -54,8 +64,10 @@ const stamp = () => {
 
 type Recording = { mr: MediaRecorder; timer: number; keep: boolean; started: number; duration: number; ctx?: AudioContext };
 
-function useClipRecorder(kind: "audio" | "video", onDone: (f: File) => void) {
+// maxBytes: the plan's largest file; the clip is stopped and kept just before it would outgrow it
+function useClipRecorder(kind: "audio" | "video", onDone: (f: File) => void, maxBytes?: number | null) {
   const [recording, setRecording] = useState(false);
+  const [full, setFull] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [levels, setLevels] = useState<number[]>([]);
   const done = useRef(onDone);
@@ -79,9 +91,10 @@ function useClipRecorder(kind: "audio" | "video", onDone: (f: File) => void) {
   const start = useCallback(
     (stream: MediaStream) => {
       const mimeType = (kind === "audio" ? AUDIO_TYPES : VIDEO_TYPES).find((t) => MediaRecorder.isTypeSupported(t));
-      const mr = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 64_000, ...(kind === "video" && { videoBitsPerSecond: 1_000_000 }) });
+      const mr = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BPS, ...(kind === "video" && { videoBitsPerSecond: videoBitrate(maxBytes) }) });
       const r: Recording = { mr, timer: 0, keep: true, started: performance.now(), duration: 0 };
       const chunks: Blob[] = [];
+      let bytes = 0;
       const peaks: number[] = [];
 
       let sample: (() => number) | undefined;
@@ -101,6 +114,12 @@ function useClipRecorder(kind: "audio" | "video", onDone: (f: File) => void) {
 
       mr.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data);
+        bytes += e.data.size;
+        // Room is left for the last second of data, which arrives as the recorder stops
+        if (maxBytes && bytes >= maxBytes * 0.95 && cur.current === r) {
+          setFull(true);
+          finish(true);
+        }
       };
       mr.onstop = () => {
         if (!r.keep || !chunks.length) return;
@@ -125,21 +144,23 @@ function useClipRecorder(kind: "audio" | "video", onDone: (f: File) => void) {
       cur.current = r;
       setElapsed(0);
       setLevels([]);
+      setFull(false);
       setRecording(true);
     },
-    [kind, finish],
+    [kind, finish, maxBytes],
   );
 
   useEffect(() => () => finish(false), [finish]);
-  return { recording, elapsed, levels, start, stop: () => finish(true), cancel: () => finish(false) };
+  return { recording, elapsed, levels, full, start, stop: () => finish(true), cancel: () => finish(false) };
 }
 
 const roundBtn = "flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition active:scale-95";
 
 // Takes over the composer while recording; hands back an audio File when stopped
 export function VoiceRecorder({ onDone, onCancel }: { onDone: (f: File) => void; onCancel: () => void }) {
+  const { plan } = useChat();
   const [error, setError] = useState("");
-  const rec = useClipRecorder("audio", onDone);
+  const rec = useClipRecorder("audio", onDone, plan?.max_file_bytes);
   const { start, cancel } = rec;
 
   useEffect(() => {
@@ -209,13 +230,14 @@ export function VoiceRecorder({ onDone, onCancel }: { onDone: (f: File) => void;
 
 type Source = "camera" | "screen";
 
-async function openStream(src: Source) {
+// small: a lower resolution / frame rate, for the low bitrate of a small file limit
+async function openStream(src: Source, small: boolean) {
   if (src === "camera") {
-    const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const video = small ? { width: { ideal: 640 }, height: { ideal: 360 } } : { width: { ideal: 1280 }, height: { ideal: 720 } };
     return getMedia({ video, audio: true }).catch((e) => getMedia({ video }).catch(() => Promise.reject(e)));
   }
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("Screen recording isn't supported in this browser.");
-  const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: true });
+  const screen = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: small ? 15 : 30 }, audio: true });
   // Narrate over the screen with the microphone when there is one
   const mic = await getMedia({ audio: true }).catch(() => null);
   if (!mic) return screen;
@@ -224,12 +246,16 @@ async function openStream(src: Source) {
 }
 
 export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; onClose: () => void }) {
+  const { plan } = useChat();
+  const maxBytes = plan?.max_file_bytes;
+  // A plan whose file limit can't hold 5 minutes at full quality records smaller (Free: 10 MB)
+  const small = videoBitrate(maxBytes) < 1_000_000;
   const [source, setSource] = useState<Source>("camera");
   const [preview, setPreview] = useState<{ stream: MediaStream; source: Source } | null>(null);
   const [clip, setClip] = useState<File | null>(null);
   const [error, setError] = useState("");
   const onEnded = useRef(() => {});
-  const rec = useClipRecorder("video", setClip);
+  const rec = useClipRecorder("video", setClip, maxBytes);
   const switchTo = useCallback((s: Source) => {
     setPreview(null);
     setSource(s);
@@ -245,7 +271,7 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
     if (clip) return;
     let live = true;
     let stream: MediaStream | undefined;
-    openStream(source).then(
+    openStream(source, small).then(
       (s) => {
         stream = s;
         if (!live) return s.getTracks().forEach((t) => t.stop());
@@ -264,7 +290,7 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
       live = false;
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [source, clip, switchTo]);
+  }, [source, clip, switchTo, small]);
 
   const clipUrl = useMemo(() => (clip ? URL.createObjectURL(clip) : null), [clip]);
   useEffect(
@@ -327,7 +353,9 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
       <div className="mt-4 flex items-center justify-end gap-2">
         {clip ? (
           <>
-            <span className="mr-auto text-sm text-zinc-500">Ready to attach</span>
+            <span className="mr-auto text-sm text-zinc-500">
+              {rec.full && maxBytes ? `Stopped at ${fmtBytes(maxBytes)}, the largest file the ${plan?.name} plan allows. Ready to attach` : "Ready to attach"}
+            </span>
             <button
               className={btnGhost}
               onClick={() => {
@@ -358,7 +386,9 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
           </>
         ) : (
           <>
-            <span className="mr-auto text-xs text-zinc-400">Clips can be up to {MAX_CLIP_SECONDS / 60} minutes long.</span>
+            <span className="mr-auto text-xs text-zinc-400">
+              Clips can be up to {MAX_CLIP_SECONDS / 60} minutes long{small && maxBytes ? ` and ${fmtBytes(maxBytes)} on the ${plan?.name} plan` : ""}.
+            </span>
             <button
               disabled={!stream}
               onClick={() => stream && rec.start(stream)}

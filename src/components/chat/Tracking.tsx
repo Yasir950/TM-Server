@@ -6,7 +6,7 @@
 // Capture: desktop/main.js (configureTracker, takeScreenshot), bridged by desktop/preload.js as window.workchime.tracker.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { supabase, displayName, isAdmin, type Profile } from "@/lib/supabase";
+import { supabase, displayName, isAdmin, friendlyError, type Profile } from "@/lib/supabase";
 import { Avatar, Modal, askConfirm, showAlert, Skeleton, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { Icon } from "../icons";
@@ -119,7 +119,8 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
     setAckedNow(ackKey);
   };
   return (
-    <div className="flex flex-wrap items-center gap-3 bg-sky-50 px-4 py-2 text-sm text-sky-950">
+    // zinc-900 flips to near-white in dark mode, where sky-50 becomes a dark well; sky-950 stayed dark on it (1.09:1)
+    <div className="flex flex-wrap items-center gap-3 bg-sky-50 px-4 py-2 text-sm text-zinc-900">
       <Icon name="eye" size={16} className="shrink-0" />
       <span className="min-w-0 flex-1">
         {denied
@@ -130,7 +131,7 @@ export function ActivityTracker({ onTracked }: { onTracked: (tracked: boolean) =
         See my screenshots
       </button>
       {!denied && (
-        <button onClick={dismiss} className="rounded-lg p-1 hover:bg-sky-100" aria-label="Got it">
+        <button onClick={dismiss} className="rounded-lg p-1 hover:bg-zinc-900/10" aria-label="Got it">
           <Icon name="x" size={14} />
         </button>
       )}
@@ -186,7 +187,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     const { error } = await supabase
       .from("tracking_settings")
       .upsert({ company_id: cid, enabled: next.enabled, interval_min: next.interval_min, retention_days: next.retention_days, daily_email: next.daily_email, updated_by: u.user?.id, updated_at: new Date().toISOString() });
-    notify(error ? error.message : message);
+    notify(error ? friendlyError(error) : message);
     if (error) load();
   };
 
@@ -200,7 +201,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     const { error } = on
       ? await supabase.from("tracked_members").insert({ company_id: cid, user_id: p.id, added_by: u.user?.id })
       : await supabase.from("tracked_members").delete().eq("company_id", cid).eq("user_id", p.id);
-    notify(error ? error.message : on ? `${displayName(p)} will be tracked` : `${displayName(p)} is no longer tracked`);
+    notify(error ? friendlyError(error) : on ? `${displayName(p)} will be tracked` : `${displayName(p)} is no longer tracked`);
     if (error) load();
   };
 
@@ -212,7 +213,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string) => void }
     if (!cid || !untracked.length) return;
     const { data: u } = await supabase.auth.getUser();
     const { error } = await supabase.from("tracked_members").insert(untracked.map((p) => ({ company_id: cid, user_id: p.id, added_by: u.user?.id })));
-    notify(error ? error.message : `${plural(untracked.length, "member")} will be tracked`);
+    notify(error ? friendlyError(error) : `${plural(untracked.length, "member")} will be tracked`);
     load();
   };
 
@@ -464,7 +465,7 @@ function MemberDay({ userId, day, refresh, canDelete }: { userId: string; day: s
   const remove = async (shot: Shot) => {
     const { error: rmErr } = await supabase.storage.from("screenshots").remove(shot.paths);
     const { error } = rmErr ? { error: rmErr } : await supabase.from("screenshots").delete().eq("id", shot.id);
-    if (error) return showAlert(error.message);
+    if (error) return showAlert(friendlyError(error));
     setOpen(null);
     setShots((s) => s?.filter((x) => x.id !== shot.id) ?? null);
   };

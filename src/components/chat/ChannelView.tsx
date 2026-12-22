@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { supabase, displayName, type Message, type Reaction } from "@/lib/supabase";
+import { supabase, displayName, type Channel, type Message, type Reaction } from "@/lib/supabase";
 import { dayLabel, plainText, plural } from "@/lib/format";
 import { useChat } from "./store";
 import { useMessages, toggleReaction } from "./useMessages";
@@ -10,15 +10,37 @@ import Composer from "./Composer";
 import Canvas from "./Canvas";
 import { MobileBack } from "./Views";
 import { MeetingBanner, ScheduleMeeting } from "./Meetings";
-import { Avatar, MessageSkeleton, StatusBadge } from "../ui";
+import { Avatar, MessageSkeleton, StatusBadge, btn, showAlert } from "../ui";
 import { ChannelIcon, Icon } from "../icons";
 import { CALL, call } from "@/lib/brand";
 import { InCallIcon } from "./InCall";
 import { SummarizeButton } from "./Summarize";
 
 export default function ChannelView({ channelId }: { channelId: string }) {
-  const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails } = useChat();
-  const channel = channels[channelId];
+  const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails, superAdmin, reload } = useChat();
+  // A permalink, search result or archived channel can open a channel this person isn't in, which the store doesn't
+  // hold: it is fetched here (undefined: loading; null: missing or not readable, such as private or another company)
+  const known = !!channels[channelId];
+  const [outside, setOutside] = useState<Channel | null | undefined>(undefined);
+  useEffect(() => {
+    if (known) return;
+    let live = true;
+    supabase
+      .from("channels")
+      .select("*")
+      .eq("id", channelId)
+      .maybeSingle()
+      .then(({ data }) => live && setOutside(data && data.company_id === me.current_company_id ? (data as Channel) : null));
+    return () => {
+      live = false;
+    };
+  }, [channelId, known, me.current_company_id]);
+  const channel = channels[channelId] ?? outside ?? undefined;
+  const joinChannel = async () => {
+    const { error } = await supabase.from("channel_members").insert({ channel_id: channelId, user_id: me.id });
+    if (error) return showAlert(error.message);
+    await reload();
+  };
   // User id → when they last read this conversation
   const [reads, setReads] = useState<Record<string, string> | null>(null);
   const { messages, reactions, setReactions, upsert, hasMore, loading, loadOlder } = useMessages(channelId, null);
@@ -100,7 +122,19 @@ export default function ChannelView({ channelId }: { channelId: string }) {
     typingChan.current?.send({ type: "broadcast", event: "typing", payload: { user: me.id } });
   };
 
-  if (!channel) return null;
+  if (!channel)
+    return outside === null ? (
+      <>
+        <header className="flex h-14 shrink-0 items-center border-b border-tm-line px-2 @lg:px-5">
+          <MobileBack />
+        </header>
+        <div className="tm-fade flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm text-zinc-500">
+          <Icon name="lock" size={36} className="text-zinc-300" />
+          <p className="text-base font-semibold text-zinc-900">This conversation isn&apos;t available</p>
+          <p>It may be private, in another workspace, or no longer exist. Ask someone in it to add you.</p>
+        </div>
+      </>
+    ) : null;
   const isDM = channel.kind === "dm";
   const title = channelTitle(channel);
   // A message sent after someone's last keystroke ends their typing state
@@ -117,6 +151,17 @@ export default function ChannelView({ channelId }: { channelId: string }) {
 
   return (
     <>
+      {/* Keyboard: straight past the header and the messages to the message box */}
+      <a
+        href="#"
+        className="tm-skip"
+        onClick={(e) => {
+          e.preventDefault();
+          focusComposer(e.currentTarget);
+        }}
+      >
+        Skip to message box
+      </a>
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-tm-line px-2 @lg:gap-2 @lg:px-5">
         <MobileBack />
         <button onClick={() => showChannelDetails(channelId)} className="flex min-w-[5.5rem] shrink items-center gap-1.5 rounded-lg px-1 py-1 text-lg font-semibold transition hover:bg-tm-surface @lg:px-2">
@@ -124,13 +169,13 @@ export default function ChannelView({ channelId }: { channelId: string }) {
           <span className="truncate">{title}</span>
           <Icon name="chevronDown" size={16} className="shrink-0 text-zinc-500" />
         </button>
-        <button
+        {memberships[channelId] && <button
           onClick={() => updateMembership(channelId, { starred: !memberships[channelId]?.starred })}
           className={`hidden shrink-0 rounded-lg p-1 transition hover:bg-tm-surface @md:block ${memberships[channelId]?.starred ? "text-amber-400" : "text-zinc-300 hover:text-zinc-500"}`}
           title={memberships[channelId]?.starred ? "Unstar" : "Star"}
         >
           <Icon name="star" size={16} filled={memberships[channelId]?.starred} />
-        </button>
+        </button>}
         {isDM && dmPartner && (
           <span className="hidden @lg:contents">
             <InCallIcon userId={dmPartner.id} size={15} />
@@ -176,28 +221,34 @@ export default function ChannelView({ channelId }: { channelId: string }) {
       <PinnedBar channelId={channelId} />
       {scheduling && <ScheduleMeeting channelId={channelId} onClose={() => setScheduling(false)} />}
 
-      <MessageList
-        messages={messages}
-        reactions={reactions}
-        loading={loading}
-        hasMore={hasMore}
-        loadOlder={loadOlder}
-        lastRead={lastRead}
-        seen={seen}
-        focusId={focusId}
-        onReact={(m, e) => toggleReaction(m, e, me.id, reactions, setReactions)}
-        intro={
-          <div className="px-5 pt-10 pb-4">
-            <h2 className="flex items-center gap-2 text-2xl font-bold">
-              {!isDM && <ChannelIcon kind={channel.kind} size={22} className="text-zinc-400" />}
-              {title}
-            </h2>
-            <p className="mt-1 text-sm text-zinc-500">
-              {isDM ? "This is the very beginning of your direct message history." : `This is the very beginning of the #${title} channel.`}
-            </p>
-          </div>
-        }
-      />
+      {/* The canvas opens beside the messages (over them in a narrow pane), never over the header or the composer */}
+      <div className="relative flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <MessageList
+            messages={messages}
+            reactions={reactions}
+            loading={loading}
+            hasMore={hasMore}
+            loadOlder={loadOlder}
+            lastRead={lastRead}
+            seen={seen}
+            focusId={focusId}
+            onReact={(m, e) => toggleReaction(m, e, me.id, reactions, setReactions)}
+            intro={
+              <div className="px-5 pt-10 pb-4">
+                <h2 className="flex items-center gap-2 text-2xl font-bold">
+                  {!isDM && <ChannelIcon kind={channel.kind} size={22} className="text-zinc-400" />}
+                  {title}
+                </h2>
+                <p className="mt-1 text-sm text-zinc-500">
+                  {isDM ? "This is the very beginning of your direct message history." : `This is the very beginning of the #${title} channel.`}
+                </p>
+              </div>
+            }
+          />
+        </div>
+        {canvas && <Canvas channelId={channelId} onClose={() => setCanvas(false)} />}
+      </div>
 
       <div className="h-6 px-6 text-xs text-zinc-400">
         {typers.length > 0 && (
@@ -215,9 +266,25 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         <div className="m-5 mt-0 flex items-center justify-center gap-2 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
           <Icon name="archive" size={16} />
           This channel is archived. You can read its history, but no one can post.
+          {memberships[channelId] && (
+            <button
+              onClick={() => supabase.from("channels").update({ archived: false }).eq("id", channelId).then(({ error }) => error && showAlert(error.message))}
+              className="ml-1 font-medium text-tm-blue hover:underline"
+            >
+              Unarchive
+            </button>
+          )}
+        </div>
+      ) : !memberships[channelId] && !superAdmin ? (
+        // A public channel this person isn't in yet (opened from a link or search): read it, then join to post
+        <div className="m-5 mt-0 flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
+          You&apos;re viewing #{title}. Join to post and get its notifications.
+          <button onClick={joinChannel} className={btn}>
+            Join channel
+          </button>
         </div>
       ) : !memberships[channelId] ? (
-        // Only super admins can open a conversation they are not in
+        // Super admins can open any conversation of the company without being in it
         <div className="m-5 mt-0 flex items-center justify-center gap-2 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
           <Icon name="shield" size={16} className="shrink-0" />
           You&apos;re viewing this {isDM ? "conversation" : "channel"} as a super admin. You aren&apos;t a member, so you can read but not post.
@@ -225,7 +292,6 @@ export default function ChannelView({ channelId }: { channelId: string }) {
       ) : (
         <Composer channelId={channelId} placeholder={`Message ${isDM ? title : "#" + title}`} onSent={upsert} onTyping={sendTyping} />
       )}
-      {canvas && <Canvas channelId={channelId} onClose={() => setCanvas(false)} />}
     </>
   );
 }
@@ -318,21 +384,63 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     return () => clearTimeout(hide);
   }, [flash]);
 
-  // Keep pinned to bottom on new messages; preserve position when older ones are prepended
+  // Scrolled away from the latest messages, and how many arrived from others since
+  const [away, setAway] = useState(false);
+  const [unseen, setUnseen] = useState(0);
+  const last = useRef<{ id?: string; at?: string }>({});
+  // A permalink or pinned-message jump is in charge of the scroll position until it lands
+  const holding = useRef(false);
+  useLayoutEffect(() => {
+    holding.current = !!target || !!(focusId && !focused.current);
+  });
+
+  // Keep pinned to bottom on new messages; preserve position when older ones are prepended. Only a new message
+  // of your own pulls you down from further up; an edit, reaction or deletion never moves the list.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const newest = messages[messages.length - 1];
+    const prevAt = last.current.at;
+    const appended = !!newest && newest.id !== last.current.id && !!prevAt && newest.created_at > prevAt;
+    last.current = { id: newest?.id, at: newest?.created_at };
     if (loadingOlder.current) {
       el.scrollTop = el.scrollHeight - prevHeight.current;
       loadingOlder.current = false;
-    } else if ((stick.current && !(focusId && !focused.current)) || messages[messages.length - 1]?.user_id === me.id) {
+    } else if ((stick.current && !(focusId && !focused.current)) || (appended && newest.user_id === me.id && !newest.bot_name)) {
       el.scrollTop = el.scrollHeight;
+      stick.current = true;
+    } else if (appended) {
+      const fresh = messages.filter((m) => m.created_at > prevAt! && !(m.user_id === me.id && !m.bot_name)).length;
+      if (fresh) setUnseen((n) => n + fresh);
     }
   }, [messages, me.id, focusId]);
+
+  // Images, previews and players load after the message is on screen: stay at the bottom while they grow the list
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !content.current || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current && !loadingOlder.current && !holding.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(content.current);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  function jumpToLatest() {
+    const el = box.current;
+    if (!el) return;
+    stick.current = true;
+    setUnseen(0);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }
 
   async function onScroll() {
     const el = box.current!;
     stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    setAway(!stick.current);
+    if (stick.current) setUnseen(0);
     if (el.scrollTop < 60 && hasMore && loadOlder && !loadingOlder.current) {
       loadingOlder.current = true;
       prevHeight.current = el.scrollHeight;
@@ -340,9 +448,86 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     }
   }
 
+  // Keyboard: the list is one tab stop (the last focused message, or the newest). Up/Down/Home/End move between
+  // messages, Enter goes to the focused message's actions, Tab past its last control leaves the list, Esc goes to
+  // the message box.
+  const [active, setActive] = useState<string | null>(null);
+  const activeId = active && messages.some((m) => m.id === active) ? active : messages[messages.length - 1]?.id;
+  const pointer = useRef(false);
+  const rows = () => Array.from(box.current?.querySelectorAll<HTMLElement>("[data-msg]") ?? []);
+  function leaveList(forward: boolean) {
+    const el = box.current;
+    if (!el) return;
+    if (forward && focusComposer(el)) return;
+    const all = tabbables(document.body).filter((x) => !el.contains(x));
+    const next = forward
+      ? all.find((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : all.filter((x) => el.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING).pop();
+    next?.focus();
+  }
+  function onFocusIn(e: React.FocusEvent) {
+    const t = e.target as HTMLElement;
+    const row = t.closest<HTMLElement>("[data-msg]");
+    if (row?.dataset.msg) setActive(row.dataset.msg);
+    // Tabbing in from outside lands on the list's tab stop, not on the first link inside some message
+    const from = e.relatedTarget as Node | null;
+    if (pointer.current || !row || t === row || !from || box.current?.contains(from) || t.closest(".tm-editor")) return;
+    box.current?.querySelector<HTMLElement>(`[data-msg="${activeId}"]`)?.focus();
+  }
+  function onKeyDown(e: React.KeyboardEvent) {
+    const t = e.target as HTMLElement;
+    if (t.closest(".tm-editor, input, textarea, select")) return;
+    const row = t.closest<HTMLElement>("[data-msg]");
+    if (!row || !box.current?.contains(row)) return;
+    const go = (el?: HTMLElement | null) => {
+      if (!el) return;
+      e.preventDefault();
+      el.focus();
+    };
+    if (e.key === "Tab") {
+      const controls = tabbables(row);
+      if (!e.shiftKey && (t === row ? !controls.length : t === controls[controls.length - 1])) {
+        e.preventDefault();
+        leaveList(true);
+      } else if (e.shiftKey && t === row) {
+        e.preventDefault();
+        leaveList(false);
+      } else if (e.shiftKey && t === controls[0]) go(row);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (t === row) leaveList(true);
+      else row.focus();
+      return;
+    }
+    if (t !== row) return;
+    const list = rows();
+    const i = list.indexOf(row);
+    if (e.key === "ArrowUp") go(list[i - 1]);
+    else if (e.key === "ArrowDown") go(list[i + 1]);
+    else if (e.key === "Home") go(list[0]);
+    else if (e.key === "End") go(list[list.length - 1]);
+    else if (e.key === "Enter" || e.key === "ArrowRight") go(row.querySelector<HTMLElement>("[data-actions] button") ?? tabbables(row)[0]);
+  }
+
   const newIdx = lastRead ? messages.findIndex((m) => m.created_at > lastRead && m.user_id !== me.id) : -1;
   return (
-    <div ref={box} onScroll={onScroll} className={`flex-1 overflow-y-auto pb-2 ${inThread ? "pt-4" : ""}`}>
+    <div
+      ref={box}
+      onScroll={onScroll}
+      onFocus={onFocusIn}
+      onKeyDown={onKeyDown}
+      onPointerDownCapture={() => {
+        pointer.current = true;
+        setTimeout(() => (pointer.current = false), 0);
+      }}
+      role="feed"
+      aria-label="Messages"
+      aria-busy={loading}
+      className={`flex-1 overflow-y-auto pb-2 ${inThread ? "pt-4" : ""}`}
+    >
+      <div ref={content}>
       {!hasMore && !loading && intro}
       {loading && <div className="pt-3"><MessageSkeleton count={inThread ? 3 : 8} /></div>}
       {messages.map((m, i) => {
@@ -350,8 +535,9 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
         const newDay = !prev || dayLabel(prev.created_at) !== dayLabel(m.created_at);
         const showNew = i === newIdx;
         const grouped =
-          // A thread's first reply never folds into the parent above it: it keeps its own name and time
-          !newDay && !showNew && prev && prev.user_id === m.user_id && !prev.deleted_at && (prev.parent_id ?? null) === (m.parent_id ?? null) &&
+          // A thread's first reply never folds into the parent above it: it keeps its own name and time.
+          // An app's message (bot_name) never folds into a person's, even when the same user's id posted both.
+          !newDay && !showNew && prev && prev.user_id === m.user_id && (prev.bot_name ?? null) === (m.bot_name ?? null) && !prev.deleted_at && (prev.parent_id ?? null) === (m.parent_id ?? null) &&
           new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() < 5 * 60_000;
         return (
           <Fragment key={m.id}>
@@ -372,6 +558,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
                 grouped={!!grouped}
                 inThread={inThread}
                 highlight={flash === m.id}
+                tabStop={m.id === activeId}
                 reactions={reactions.filter((r) => r.message_id === m.id)}
                 onReact={(e) => onReact(m, e)}
               />
@@ -380,8 +567,42 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
           </Fragment>
         );
       })}
+      </div>
+      {away && !loading && (
+        <div className="pointer-events-none sticky bottom-2 z-20 flex h-0 justify-center">
+          <button
+            onClick={jumpToLatest}
+            className={`tm-pop tm-raised pointer-events-auto absolute bottom-0 flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+              unseen ? "bg-tm-blue text-tm-on-blue" : "bg-tm-card text-zinc-600"
+            }`}
+          >
+            <Icon name="chevronDown" size={14} />
+            {unseen ? `${plural(unseen, "new message")}` : "Jump to latest"}
+          </button>
+        </div>
+      )}
     </div>
   );
+}
+
+const TABBABLE = 'a[href], button:not([disabled]), input:not([disabled]), select, textarea, audio[controls], video[controls], [contenteditable="true"], [tabindex]';
+
+// Elements Tab would stop on inside root, in order
+function tabbables(root: HTMLElement) {
+  return Array.from(root.querySelectorAll<HTMLElement>(TABBABLE)).filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+}
+
+// The message box of the pane a message list sits in (not an inline edit box inside the list)
+export function focusComposer(from: HTMLElement) {
+  for (let el = from.parentElement; el; el = el.parentElement) {
+    const editor = Array.from(el.querySelectorAll<HTMLElement>('.tm-editor [contenteditable="true"]')).find((x) => !from.contains(x));
+    if (editor) {
+      editor.focus();
+      return true;
+    }
+    if (el.tagName === "MAIN" || el.tagName === "ASIDE") break;
+  }
+  return false;
 }
 
 // Small faces under a message for the people who have read up to it

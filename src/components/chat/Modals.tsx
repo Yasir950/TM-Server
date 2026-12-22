@@ -7,10 +7,15 @@ import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
 import { usageChanged } from "./Plan";
+import { isGeneral } from "./commands";
 import { ChannelIcon, Icon, type IconName } from "../icons";
 import { domainHref } from "@/lib/domains";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_\s-]/g, "");
+// Database errors about a channel's name, in words (channels_name_key: unique per company; channels_name_not_blank,
+// "channel name is required": empty after trimming)
+const nameError = (msg: string) =>
+  msg.includes("channels_name_key") ? "That name is already taken." : msg.includes("channels_name_not_blank") || msg.includes("channel name is required") ? "Give the channel a name." : msg;
 
 export function CreateChannel({ onClose }: { onClose: () => void }) {
   const { reload, setActive } = useChat();
@@ -21,8 +26,9 @@ export function CreateChannel({ onClose }: { onClose: () => void }) {
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
+    if (!name.trim()) return setError("Give the channel a name.");
     const { data, error } = await supabase.rpc("create_channel", { p_name: name, p_kind: priv ? "private" : "public", p_topic: topic });
-    if (error) return setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (error) return setError(nameError(error.message));
     await reload();
     setActive(data);
     onClose();
@@ -51,7 +57,7 @@ export function CreateChannel({ onClose }: { onClose: () => void }) {
         </label>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex justify-end">
-          <button className={btn}>Create</button>
+          <button className={btn} disabled={!name.trim()}>Create</button>
         </div>
       </form>
     </Modal>
@@ -62,20 +68,23 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
   const { memberships, setActive, reload, me } = useChat();
   const [all, setAll] = useState<(Channel & { channel_members: { count: number }[] })[]>([]);
   const [q, setQ] = useState("");
+  // Archived channels are listed on their own, so they can still be found, read and (by members) unarchived
+  const [archived, setArchived] = useState(false);
 
   useEffect(() => {
     supabase
       .from("channels")
       .select("*, channel_members(count)")
       .neq("kind", "dm")
-      .eq("archived", false)
+      .eq("archived", archived)
       .eq("company_id", me.current_company_id)
       .order("name")
       .then(({ data }) => setAll((data as typeof all) ?? []));
-  }, [me.current_company_id]);
+  }, [me.current_company_id, archived]);
 
   async function open(c: Channel) {
-    if (!memberships[c.id]) {
+    // An archived channel opens read-only; joining it would add nothing but a sidebar entry that stays hidden
+    if (!memberships[c.id] && !c.archived) {
       await supabase.from("channel_members").insert({ channel_id: c.id, user_id: me.id });
       await reload();
     }
@@ -87,6 +96,10 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Browse channels" onClose={onClose}>
       <input className={input} placeholder="Search for channels" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+      <label className="mt-2 flex cursor-pointer items-center gap-2 text-sm text-zinc-500">
+        <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} className="accent-tm-blue" />
+        Show archived channels
+      </label>
       <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">
         {shown.map((c) => (
           <li key={c.id} className="flex items-center gap-3 rounded-xl px-3 py-2.5 transition hover:bg-tm-surface">
@@ -98,12 +111,12 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
                 {c.channel_members[0]?.count ?? 0} members{c.topic && ` · ${c.topic}`}
               </div>
             </div>
-            <button className={memberships[c.id] ? btnGhost : btn} onClick={() => open(c)}>
-              {memberships[c.id] ? "Open" : "Join"}
+            <button className={memberships[c.id] || c.archived ? btnGhost : btn} onClick={() => open(c)}>
+              {memberships[c.id] ? "Open" : c.archived ? "View" : "Join"}
             </button>
           </li>
         ))}
-        {shown.length === 0 && <li className="py-6 text-center text-sm text-zinc-500">No channels found.</li>}
+        {shown.length === 0 && <li className="py-6 text-center text-sm text-zinc-500">{archived ? "No archived channels found." : "No channels found."}</li>}
       </ul>
     </Modal>
   );
@@ -186,13 +199,26 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
   const [error, setError] = useState("");
   const mem = memberships[channel.id];
   const isDM = channel.kind === "dm";
+  const general = isGeneral(channel);
 
+  // Refetched when anyone joins or leaves, so the list doesn't go stale while the details stay open.
+  // DELETE can't be filtered by channel (the old row only carries its key), so every removal triggers a refetch.
   useEffect(() => {
-    supabase
-      .from("channel_members")
-      .select("user_id")
-      .eq("channel_id", channel.id)
-      .then(({ data }) => setMembers((data ?? []).map((r) => r.user_id)));
+    const load = () =>
+      supabase
+        .from("channel_members")
+        .select("user_id")
+        .eq("channel_id", channel.id)
+        .then(({ data }) => setMembers((data ?? []).map((r) => r.user_id)));
+    load();
+    const ch = supabase
+      .channel(`details-members:${channel.id}:${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "channel_members", filter: `channel_id=eq.${channel.id}` }, load)
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "channel_members" }, load)
+      .subscribe();
+    return () => {
+      supabase.removeChannel(ch);
+    };
   }, [channel.id]);
 
   async function saveField(field: "name" | "topic") {
@@ -202,13 +228,17 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
       if (topicEdit === null) return;
       if (topicEdit !== channel.topic) patch.topic = topicEdit;
     } else {
-      if (nameEdit === null || isDM) return;
+      if (nameEdit === null || isDM || general) return;
       const next = slug(nameEdit).trim().replace(/\s+/g, "-");
-      if (next && next !== channel.name) patch.name = next;
+      if (!next) {
+        setName(null);
+        return setError("Channel names can't be empty.");
+      }
+      if (next !== channel.name) patch.name = next;
     }
     if (!Object.keys(patch).length) return field === "topic" ? setTopic(null) : setName(null);
     const { error } = await supabase.from("channels").update(patch).eq("id", channel.id);
-    if (error) return setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (error) return setError(nameError(error.message));
     if (field === "topic") setTopic(null);
     else setName(null);
   }
@@ -220,21 +250,23 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
     setAdding(null);
   }
   async function leave() {
-    await supabase.from("channel_members").delete().match({ channel_id: channel.id, user_id: me.id });
+    const { error } = await supabase.from("channel_members").delete().match({ channel_id: channel.id, user_id: me.id });
+    if (error) return setError(error.message);
     setActive(null);
     await reload();
     onClose();
   }
   async function archive() {
     if (!channel.archived && !(await askConfirm(`Archive #${channel.name}? Its history stays readable but nobody can post.`, { confirmLabel: "Archive" }))) return;
-    await supabase.from("channels").update({ archived: !channel.archived }).eq("id", channel.id);
+    const { error } = await supabase.from("channels").update({ archived: !channel.archived }).eq("id", channel.id);
+    if (error) return setError(error.message);
     onClose();
   }
   async function convert() {
     const n = await askText("Convert to private channel", "Name for the new private channel:", "e.g. project-team");
     if (!n) return;
     const { error } = await supabase.rpc("convert_dm_to_channel", { p_id: channel.id, p_name: slug(n) });
-    if (error) return setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (error) return setError(nameError(error.message));
     await reload();
     onClose();
   }
@@ -269,7 +301,8 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
             {!isDM && (
               <label className="block text-sm font-medium">
                 Channel name
-                <input className={`${input} mt-1.5`} value={name} onChange={(e) => setName(e.target.value)} onBlur={() => saveField("name")} />
+                <input className={`${input} mt-1.5`} value={name} readOnly={general} onChange={(e) => setName(e.target.value)} onBlur={() => saveField("name")} />
+                {general && <span className="mt-1 block text-xs font-normal text-zinc-400">#general is the channel everyone is in. It can&apos;t be renamed, archived or left.</span>}
               </label>
             )}
             {!isDM && (
@@ -312,7 +345,7 @@ export function ChannelDetails({ channel, onClose }: { channel: Channel; onClose
                   Convert to private channel
                 </button>
               )}
-              {!isDM && (
+              {!isDM && !general && (
                 <>
                   <button className={btnGhost} onClick={archive}>
                     <span className="inline-flex items-center gap-1.5">

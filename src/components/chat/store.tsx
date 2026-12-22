@@ -711,6 +711,11 @@ export function ChatProvider({ session, children }: { session: Session; children
         alert(msg, ch?.kind === "dm" ? from : `${from} in #${ch?.name}`, () => setActive(msg.channel_id, msg.id));
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "channel_members", filter: `user_id=eq.${uid}` }, () => reload())
+      // A thread read in another tab or on another device clears its badge here too
+      .on("postgres_changes", { event: "*", schema: "public", table: "thread_reads", filter: `user_id=eq.${uid}` }, ({ new: r }) => {
+        const id = (r as { message_id?: string }).message_id;
+        if (id) setThreadUnread((t) => (t[id] ? Object.fromEntries(Object.entries(t).filter(([k]) => k !== id)) : t));
+      })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "channels" }, ({ new: c }) =>
         setChannels((cs) => (cs[(c as Channel).id] ? { ...cs, [(c as Channel).id]: c as Channel } : cs)),
       )
@@ -721,6 +726,12 @@ export function ChatProvider({ session, children }: { session: Session; children
         }),
       )
       .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => reload())
+      // Company name, logo and profile edits by an admin show up for everyone without a reload
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "companies" }, ({ new: c }) => {
+        const co = c as Company;
+        setCompanies((cs) => cs.map((x) => (x.id === co.id ? co : x)));
+        setCompany((cur) => (cur?.id === co.id ? co : cur));
+      })
       .subscribe((status) => {
         // Back after a drop: counts, previews and open conversations missed whatever arrived meanwhile
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") dropped = true;

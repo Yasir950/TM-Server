@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   supabase,
   displayName,
@@ -233,34 +233,53 @@ export function ProjectsView() {
 function ProjectList() {
   const { me, profiles, projects, openProject } = useChat();
   const [creating, setCreating] = useState(false);
-  const [counts, setCounts] = useState<Record<string, { open: number; done: number; mine: number }>>({});
+  // null until the first load, so the cards don't claim "0 open · 0 done" meanwhile
+  const [counts, setCounts] = useState<Record<string, { open: number; done: number; mine: number }> | null>(null);
   const ids = projects.map((p) => p.id).join(",");
 
+  // Counts follow task changes live (RLS limits the events to tasks this person can see); bursts reload once
   useEffect(() => {
     if (!ids) return;
-    supabase
-      .from("tasks")
-      .select("project_id,status,assignee_id")
-      .in("project_id", ids.split(","))
-      .then(({ data }) => {
-        const next: Record<string, { open: number; done: number; mine: number }> = {};
-        for (const t of data ?? []) {
-          const c = (next[t.project_id] ??= { open: 0, done: 0, mine: 0 });
-          if (t.status === "done") c.done++;
-          else {
-            c.open++;
-            if (t.assignee_id === me.id) c.mine++;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () =>
+      supabase
+        .from("tasks")
+        .select("project_id,status,assignee_id")
+        .in("project_id", ids.split(","))
+        .then(({ data, error }) => {
+          if (!alive || error) return;
+          const next: Record<string, { open: number; done: number; mine: number }> = {};
+          for (const t of data ?? []) {
+            const c = (next[t.project_id] ??= { open: 0, done: 0, mine: 0 });
+            if (t.status === "done") c.done++;
+            else {
+              c.open++;
+              if (t.assignee_id === me.id) c.mine++;
+            }
           }
-        }
-        setCounts(next);
-      });
+          setCounts(next);
+        });
+    load();
+    const ch = supabase
+      .channel(`project-counts:${crypto.randomUUID()}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, () => {
+        clearTimeout(timer);
+        timer = setTimeout(load, 400);
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      supabase.removeChannel(ch);
+    };
   }, [ids, me.id]);
 
   const active = projects.filter((p) => !p.archived);
   const archived = projects.filter((p) => p.archived);
 
   const card = (p: Project) => {
-    const c = counts[p.id] ?? { open: 0, done: 0, mine: 0 };
+    const c = counts?.[p.id] ?? { open: 0, done: 0, mine: 0 };
     const total = c.open + c.done;
     const inIt = p.project_members.some((m) => m.user_id === me.id);
     return (
@@ -282,7 +301,7 @@ function ProjectList() {
           </div>
           <div className="mt-1.5 flex items-center gap-2 text-xs text-zinc-500">
             <span className="flex-1">
-              {c.open} open · {c.done} done{c.mine ? ` · ${c.mine} assigned to you` : ""}
+              {counts ? `${c.open} open · ${c.done} done${c.mine ? ` · ${c.mine} assigned to you` : ""}` : "Loading tasks…"}
             </span>
             <span className="flex -space-x-1.5">
               {p.project_members.slice(0, 5).map((m) => (
@@ -1062,6 +1081,16 @@ export function TaskDialog() {
       setTask((t) => (t ? { ...t, ...before } : t));
       showAlert(taskError(error.message));
     }
+    return !error;
+  };
+  // Unless forced, refuses when the stored description is no longer the one the edit started from (someone else
+  // saved meanwhile), so their text isn't replaced without the editor knowing
+  const saveDescription = async (description: string, base: string, force: boolean) => {
+    if (!force) {
+      const { data } = await supabase.from("tasks").select("description").eq("id", task.id).maybeSingle();
+      if (data && data.description !== base) return "conflict" as const;
+    }
+    return (await save({ description })) ? ("saved" as const) : ("failed" as const);
   };
   const remove = async () => {
     if (!(await askConfirm(`Delete ${key}? Its comments and history are deleted too.`, { title: "Delete task", confirmLabel: "Delete", danger: true }))) return;
@@ -1099,7 +1128,7 @@ export function TaskDialog() {
       <div className="grid gap-6 md:grid-cols-[1fr_15rem]">
         <div className="min-w-0 space-y-4">
           <EditableTitle value={task.title} onSave={(title) => save({ title })} />
-          <EditableDescription value={task.description} onSave={(description) => save({ description })} />
+          <EditableDescription value={task.description} onSave={saveDescription} />
           <div>
             <Tabs
               tabs={[
@@ -1171,12 +1200,7 @@ export function TaskDialog() {
             </div>
           </Field>
           <Field label="Due date">
-            <input
-              type="date"
-              value={task.due_date ?? ""}
-              onChange={(e) => save({ due_date: e.target.value || null })}
-              className={`w-full rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface ${overdue(task) ? "font-semibold text-red-600" : ""}`}
-            />
+            <DueDateInput value={task.due_date} overdue={overdue(task)} onSave={(due_date) => save({ due_date })} />
           </Field>
           <Field label="Story points">
             <input
@@ -1229,10 +1253,11 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) => void }) {
   const [draft, setDraft] = useState(value);
   const [prev, setPrev] = useState(value);
-  // Follow changes others make while not editing
+  const [focused, setFocused] = useState(false);
+  // Follow changes others make, unless this person is typing a title of their own
   if (value !== prev) {
     setPrev(value);
-    setDraft(value);
+    if (!focused || draft === prev) setDraft(value);
   }
   const commit = () => {
     const v = draft.trim();
@@ -1245,7 +1270,11 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) =
       rows={1}
       maxLength={300}
       onChange={(e) => setDraft(e.target.value.replace(/\n/g, ""))}
-      onBlur={commit}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault();
@@ -1261,9 +1290,28 @@ function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) =
   );
 }
 
-function EditableDescription({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+function EditableDescription({ value, onSave }: { value: string; onSave: (v: string, base: string, force: boolean) => Promise<"saved" | "conflict" | "failed"> }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  // The description the draft started from. If the saved one moves on (someone else saved), Save warns first.
+  const [base, setBase] = useState(value);
+  const [conflict, setConflict] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const changedElsewhere = conflict || value !== base;
+  const start = (from: string) => {
+    setDraft(from);
+    setBase(from);
+    setConflict(false);
+  };
+  const submit = async () => {
+    const v = draft.trim();
+    if (v === value) return setEditing(false);
+    setSaving(true);
+    const r = await onSave(v, base, changedElsewhere);
+    setSaving(false);
+    if (r === "saved") setEditing(false);
+    else if (r === "conflict") setConflict(true);
+  };
   return (
     <div>
       <div className="mb-1 text-sm font-semibold text-zinc-700">Description</div>
@@ -1278,15 +1326,18 @@ function EditableDescription({ value, onSave }: { value: string; onSave: (v: str
             onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setEditing(false))}
             className={`${input} resize-y`}
           />
+          {changedElsewhere && (
+            <p className="mt-1.5 text-xs text-amber-700">
+              Someone else changed this description while you were editing. Save anyway replaces their version with yours;{" "}
+              <button className="font-semibold text-tm-blue hover:underline" onClick={() => start(value)}>
+                use theirs
+              </button>{" "}
+              to discard your changes.
+            </p>
+          )}
           <div className="mt-2 flex gap-2">
-            <button
-              className={`${btn} !py-1.5`}
-              onClick={() => {
-                if (draft.trim() !== value) onSave(draft.trim());
-                setEditing(false);
-              }}
-            >
-              Save
+            <button className={`${btn} !py-1.5`} disabled={saving} onClick={submit}>
+              {saving ? "Saving…" : changedElsewhere ? "Save anyway" : "Save"}
             </button>
             <button className={`${btnGhost} !py-1.5`} onClick={() => setEditing(false)}>
               Cancel
@@ -1296,15 +1347,64 @@ function EditableDescription({ value, onSave }: { value: string; onSave: (v: str
       ) : (
         <button
           onClick={() => {
-            setDraft(value);
+            start(value);
             setEditing(true);
           }}
-          className="block min-h-[3rem] w-full rounded-lg px-1.5 py-1 -mx-1.5 text-left text-sm whitespace-pre-wrap text-zinc-700 transition hover:bg-tm-surface"
+          className="block min-h-[3rem] w-full rounded-lg px-1.5 py-1 -mx-1.5 text-left text-sm whitespace-pre-wrap text-zinc-700 transition [overflow-wrap:anywhere] hover:bg-tm-surface"
         >
           {value || <span className="text-zinc-400">Add a description…</span>}
         </button>
       )}
     </div>
+  );
+}
+
+// Typing a date fires a change for every digit (years 0002, 0020, 0202, then 2026), so the date is saved on blur,
+// Enter or when the dialog closes, and only once it is a whole, plausible date. A half-typed date is put back.
+const validDue = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number(v.slice(0, 4)) >= 1900 && !Number.isNaN(Date.parse(v));
+function DueDateInput({ value, overdue, onSave }: { value: string | null; overdue: boolean; onSave: (v: string | null) => void }) {
+  const [draft, setDraft] = useState(value ?? "");
+  const [prev, setPrev] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [bad, setBad] = useState(false);
+  // Remounts the input to clear a half-typed date the browser keeps showing
+  const [reset, setReset] = useState(0);
+  if (value !== prev) {
+    setPrev(value);
+    if (!focused) setDraft(value ?? "");
+  }
+  const commit = () => {
+    if (bad || (draft && !validDue(draft))) {
+      setDraft(value ?? "");
+      setBad(false);
+      setReset((n) => n + 1);
+      return;
+    }
+    if ((draft || null) !== value) onSave(draft || null);
+  };
+  const pending = useRef(commit);
+  useEffect(() => {
+    pending.current = commit;
+  });
+  // Closing the dialog with Esc unmounts the input without a blur
+  useEffect(() => () => pending.current(), []);
+  return (
+    <input
+      key={reset}
+      type="date"
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        setBad(e.target.validity.badInput);
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+      className={`w-full rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface ${overdue ? "font-semibold text-red-600" : ""}`}
+    />
   );
 }
 
@@ -1373,7 +1473,7 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
     <div className="space-y-4">
       <div className="flex gap-2.5">
         <Avatar profile={me} size={30} />
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <textarea
             value={body}
             rows={2}
@@ -1400,7 +1500,7 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
           <Avatar profile={profiles[c.user_id]} size={30} />
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2 text-sm">
-              <span className="font-semibold">{displayName(profiles[c.user_id])}</span>
+              <span className="min-w-0 truncate font-semibold">{displayName(profiles[c.user_id])}</span>
               <span className="text-xs text-zinc-400">
                 {when(c.created_at)}
                 {c.edited_at && " (edited)"}
@@ -1431,7 +1531,7 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
                 </div>
               </div>
             ) : (
-              <p className="mt-0.5 text-sm whitespace-pre-wrap text-zinc-700">{c.body}</p>
+              <p className="mt-0.5 text-sm whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere]">{c.body}</p>
             )}
           </div>
         </div>
@@ -1458,7 +1558,7 @@ function History({ activity }: { activity: TaskActivity[] }) {
       {activity.map((a) => (
         <li key={a.id} className="flex gap-2.5 text-sm">
           <Avatar profile={a.user_id ? profiles[a.user_id] : undefined} size={24} />
-          <div className="min-w-0 flex-1 text-zinc-600">
+          <div className="min-w-0 flex-1 text-zinc-600 [overflow-wrap:anywhere]">
             <span className="font-semibold text-zinc-800">{a.user_id ? displayName(profiles[a.user_id]) : "Someone"}</span>{" "}
             {a.field === "created" ? (
               "created the task"
@@ -1489,6 +1589,8 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const memberIds = project.project_members.map((m) => m.user_id);
+  // The database refuses to demote the last admin (unless a company admin does it); the picker says so up front
+  const lastAdmin = project.project_members.filter((m) => m.role === "admin").length === 1 && !isAdmin(me);
 
   const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
     setBusy(true);
@@ -1560,7 +1662,12 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
                   <div className="text-xs text-zinc-400">{project.lead_id === m.user_id ? "Project lead" : `@${profiles[m.user_id]?.username ?? "unknown"}`}</div>
                 </div>
                 {canManage ? (
-                  <select value={m.role} disabled={busy} onChange={(e) => setRole(m.user_id, e.target.value as "admin" | "member")} className="rounded-lg bg-transparent px-1 py-1 text-sm text-zinc-600 outline-none hover:bg-tm-card">
+                  <select
+                    value={m.role}
+                    disabled={busy || (lastAdmin && m.role === "admin")}
+                    title={lastAdmin && m.role === "admin" ? "A project needs at least one admin. Make someone else admin first." : undefined}
+                    onChange={(e) => setRole(m.user_id, e.target.value as "admin" | "member")}
+                    className="rounded-lg bg-transparent px-1 py-1 text-sm text-zinc-600 outline-none hover:bg-tm-card">
                     <option value="admin">Admin</option>
                     <option value="member">Member</option>
                   </select>

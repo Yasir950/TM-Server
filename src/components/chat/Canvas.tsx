@@ -25,6 +25,7 @@ const newer = (a: Row, b: Row) => (Date.parse(a.updated_at) || 0) > (Date.parse(
 type SaveResult = { saved: Row } | "conflict" | "failed";
 
 // A shared markdown doc per channel. Lines like "- [ ] task" render as a checklist anyone can tick.
+// ChannelView places it between the header and the composer: beside the messages, or over them in a narrow pane.
 // Every write is conditional on the version it was based on (updated_at), so it never silently replaces an edit
 // someone else saved in the meantime; a draft is only left once it is saved, and nothing is written when it didn't change.
 export default function Canvas({ channelId, onClose }: { channelId: string; onClose: () => void }) {
@@ -45,6 +46,15 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
   useEffect(() => {
     live.current = { draft, base, conflict };
   }, [draft, base, conflict]);
+  // The newest saved version known here, updated as soon as a write returns (state lags a render behind), and
+  // checklist ticks waiting to be saved (line → checked). Ticks are saved one after another, each on top of the
+  // version the previous one produced, so a quick second tick can't replace or conflict with the first.
+  const latest = useRef<Row | null>(null);
+  const [ticks, setTicks] = useState<Record<number, boolean>>({});
+  const tickQueue = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    if (row && (!latest.current || !newer(latest.current, row))) latest.current = row;
+  }, [row]);
 
   useEffect(() => {
     let active = true;
@@ -86,19 +96,24 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
       setError(`The canvas is too long to save (${body.length.toLocaleString()} of ${MAX_BODY.toLocaleString()} characters). Shorten it, then try again.`);
       return "failed";
     }
+    // The database stamps updated_at / updated_by itself (canvases_stamp trigger); these are only a fallback
     const values = { channel_id: channelId, body, updated_at: new Date().toISOString(), updated_by: me.id };
     const { data, error } = from.updated_at
       ? await supabase.from("canvases").update(values).eq("channel_id", channelId).eq("updated_at", from.updated_at).select().maybeSingle()
       : await supabase.from("canvases").insert(values).select().maybeSingle();
     if (data) {
       setError("");
+      latest.current = data as Row;
       setRow(data as Row);
       return { saved: data as Row };
     }
     // No row matched (someone saved first) or the insert collided with one created meanwhile
     if (!error || error.code === "23505") {
-      const { data: latest } = await supabase.from("canvases").select("*").eq("channel_id", channelId).maybeSingle();
-      if (latest) setRow(latest as Row);
+      const { data: fresh } = await supabase.from("canvases").select("*").eq("channel_id", channelId).maybeSingle();
+      if (fresh) {
+        latest.current = fresh as Row;
+        setRow(fresh as Row);
+      }
       setError("Someone else changed this canvas while you were editing. Your text is kept here; click Done to save it over their version.");
       return "conflict";
     }
@@ -171,11 +186,36 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
     [],
   );
 
-  const toggle = async (i: number) => {
+  const toggle = (i: number, checked: boolean) => {
     if (!row || status !== "ready") return;
-    const lines = linesOf(row.body);
-    lines[i] = lines[i].replace(TASK, (_, ind, x, t) => `${ind}- [${x.trim() ? " " : "x"}] ${t}`);
-    if ((await write(lines.join("\n"), row)) === "conflict") setError("Someone else changed this canvas just now. Here is their version; tick the box again if it's still needed.");
+    const text = TASK.exec(linesOf(row.body)[i])?.[3];
+    if (text === undefined) return;
+    setTicks((t) => ({ ...t, [i]: checked }));
+    const run = async () => {
+      // Sets the box (rather than flipping it) on the newest version, retrying once if someone saved in between,
+      // as long as that line is still the same checklist item
+      let lost = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const from = latest.current;
+        if (!from) break;
+        const lines = linesOf(from.body);
+        const t = TASK.exec(lines[i] ?? "");
+        lost = !t || t[3] !== text;
+        if (lost || (t![2].toLowerCase() === "x") === checked) break;
+        lines[i] = `${t![1]}- [${checked ? "x" : " "}] ${t![3]}`;
+        lost = (await write(lines.join("\n"), from)) === "conflict";
+        if (!lost) break;
+      }
+      if (lost) setError("Someone else changed this canvas just now. Here is their version; tick the box again if it's still needed.");
+      // A newer tick of the same box is still queued: it keeps showing until that one is saved
+      setTicks((t) => {
+        if (t[i] !== checked) return t;
+        const rest = { ...t };
+        delete rest[i];
+        return rest;
+      });
+    };
+    tickQueue.current = tickQueue.current.then(run, run);
   };
 
   const users = mentionUsers(profiles);
@@ -185,7 +225,7 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
   const done = tasks.filter((l) => /\[x\]/i.test(l)).length;
 
   return (
-    <aside className="tm-fade fixed inset-y-0 right-0 z-40 flex w-[min(26rem,100vw)] flex-col border-l border-tm-line bg-tm-card shadow-2xl">
+    <aside className="tm-fade absolute inset-0 z-20 flex flex-col border-l border-tm-line bg-tm-card shadow-2xl @3xl:static @3xl:w-[26rem] @3xl:shrink-0 @3xl:shadow-none">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-4">
         <span className="font-semibold">Canvas</span>
         {tasks.length > 0 && (
@@ -229,8 +269,8 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
             if (t)
               return (
                 <label key={i} className="flex cursor-pointer items-start gap-2" style={{ paddingLeft: t[1].length * 8 }}>
-                  <input type="checkbox" className="mt-1.5" checked={t[2].toLowerCase() === "x"} onChange={() => toggle(i)} />
-                  <span className={t[2].trim() ? "text-zinc-400 line-through" : ""} dangerouslySetInnerHTML={{ __html: renderBody(t[3], users, chans) }} />
+                  <input type="checkbox" className="mt-1.5" checked={ticks[i] ?? t[2].toLowerCase() === "x"} onChange={(e) => toggle(i, e.target.checked)} />
+                  <span className={(ticks[i] ?? !!t[2].trim()) ? "text-zinc-400 line-through" : ""} dangerouslySetInnerHTML={{ __html: renderBody(t[3], users, chans) }} />
                 </label>
               );
             const h = HEADING.exec(l);
