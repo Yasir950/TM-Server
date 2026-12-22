@@ -104,6 +104,8 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
     if (mode === "reset" && password !== confirm) return setMsg({ error: true, text: "Passwords don't match." });
     setBusy(true);
     if (mode === "forgot") {
+      // Reset emails link to the app (supabase/templates), not here: remember to come back once the new password is set
+      if (redirectTo) localStorage.setItem("tm-after-reset", redirectTo);
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo ?? appHref("/") });
       setBusy(false);
       if (error) setMsg({ error: true, text: error.message });

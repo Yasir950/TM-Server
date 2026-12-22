@@ -70,7 +70,9 @@ async function start() {
 
   // getDisplayMedia: macOS 15+ shows its own picker; elsewhere our picker (picker.html) lists screens and windows
   ses.setDisplayMediaRequestHandler(
-    async (_req, cb) => {
+    async (req, cb) => {
+      // Only the app itself may ask to share the screen, not a page some link or frame loaded
+      if (!onOrigin(req?.frame?.url || req?.securityOrigin)) return cb({});
       try {
         const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 400, height: 225 }, fetchWindowIcons: true });
         const chosen = await pickSource(sources.filter((s) => s.name), BrowserWindow.getFocusedWindow() ?? win);
@@ -205,7 +207,12 @@ function showRing(info) {
   w.setAlwaysOnTop(true, "screen-saver");
   // Without taking focus: Answer has autofocus, so a key pressed while typing elsewhere would answer the call
   w.once("ready-to-show", () => w.showInactive());
-  w.on("closed", () => ringWin === w && (ringWin = null));
+  // Closed some other way than Answer, Decline or the app ending the ring (Alt+F4, say): that's a decline, or the
+  // call would keep ringing in the app until it times out
+  w.on("closed", () => {
+    if (ringWin === w) ringWin = null;
+    if (!w.handled) win?.webContents.send("ring-action", "decline");
+  });
   w.loadFile(path.join(__dirname, "ring.html"));
   ringWin = w;
   // In case the web app never says the ring ended (it rings for 30 seconds)
@@ -221,6 +228,7 @@ function lockLocalPage(w) {
 
 function closeRing() {
   clearTimeout(ringTimer);
+  if (ringWin) ringWin.handled = true;
   if (ringWin && !ringWin.isDestroyed()) ringWin.close();
   ringWin = null;
 }

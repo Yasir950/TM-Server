@@ -107,10 +107,13 @@
       name.title = s.name;
       label.append(name);
       card.append(thumb, label);
+      card.dataset.id = s.id;
       card.onclick = () => {
         chosen = s.id;
         shareBtn.disabled = false;
         render();
+        // render() rebuilds the cards: put keyboard focus back on the one just chosen
+        [...grid.children].find((c) => c.dataset.id === s.id)?.focus();
       };
       card.ondblclick = () => answer(s.id);
       grid.append(card);

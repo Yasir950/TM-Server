@@ -60,7 +60,11 @@ function Home() {
     supabase.auth.verifyOtp({ token_hash: tokenHash, type }).then(({ error }) => {
       if (error) url.hash = `error_description=${encodeURIComponent(error.message)}`;
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-      if (!error && type === "recovery") setRecovering(true);
+      // A reset first sets the new password here; finishRecovery then goes back to the desktop sign-in page if it started there
+      if (!error && type === "recovery") {
+        setRecovering(true);
+        return setVerifying(false);
+      }
       // Sign-up from the desktop app's browser page (app/desktop-auth) goes back there once confirmed
       const back = localStorage.getItem("tm-after-confirm");
       localStorage.removeItem("tm-after-confirm");
@@ -172,9 +176,19 @@ function Home() {
       </div>
     );
   }
+  // New password saved: back to the desktop app's browser sign-in page if the reset started there, else into the app
+  function finishRecovery() {
+    let back: string | null = null;
+    try {
+      back = localStorage.getItem("tm-after-reset");
+      localStorage.removeItem("tm-after-reset");
+    } catch {}
+    if (back && new URL(back, window.location.href).origin === window.location.origin) return window.location.replace(back);
+    setRecovering(false);
+  }
   // Desktop builds with browser sign-in show only a sign-in button; older ones keep the form
   if (!session) return window.workchime?.signIn ? <DesktopSignIn /> : <Auth key={params.has("signup") ? "signup" : "signin"} signup={params.has("signup")} />;
-  if (recovering) return <Auth recovery onDone={() => setRecovering(false)} />;
+  if (recovering) return <Auth recovery onDone={finishRecovery} />;
   return (
     <ChatProvider key={session.user.id} session={session}>
       <Chat />
