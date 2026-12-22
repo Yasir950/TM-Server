@@ -139,7 +139,7 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
       setError("Someone else changed this canvas while you were editing. Your text is kept here; click Done to save it over their version.");
       return "conflict";
     }
-    setError(`Couldn't save the canvas: ${error.message === "Failed to fetch" ? "check your connection" : error.message}. Your text is kept; click Done to try again.`);
+    setError(`Couldn't save the canvas: ${/failed to fetch|network|load failed/i.test(error.message) ? "check your connection" : error.message}. Your text is kept; click Done to try again.`);
     return "failed";
   };
 
@@ -187,6 +187,8 @@ export default function Canvas({ channelId, onClose }: { channelId: string; onCl
     if (base && normalize(draft) === normalize(base.body) && !conflict) {
       setDraft(null);
       setBase(null);
+      // An earlier failed save's error belongs to the draft that's now gone
+      setError("");
       return;
     }
     if (await saveDraft(draft, conflict)) {

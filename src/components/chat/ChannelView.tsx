@@ -349,6 +349,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
   }, [focusId, loading, messages, hasMore, inThread]);
   const stick = useRef(true);
   const prevHeight = useRef(0);
+  const prevTop = useRef(0);
   const loadingOlder = useRef(false);
   // Shown while older history loads; the first load has its own skeleton
   const [olderBusy, setOlderBusy] = useState(false);
@@ -376,6 +377,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
       loadingOlder.current = true;
       setOlderBusy(true);
       prevHeight.current = box.current?.scrollHeight ?? 0;
+      prevTop.current = box.current?.scrollTop ?? 0;
       loadOlder();
     } else {
       const t = setTimeout(() => setTarget(null), 0);
@@ -413,7 +415,9 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     const appended = !!newest && newest.id !== last.current.id && !!prevAt && newest.created_at > prevAt;
     last.current = { id: newest?.id, at: newest?.created_at };
     if (loadingOlder.current) {
-      el.scrollTop = el.scrollHeight - prevHeight.current;
+      // Where the reader was plus what was added above: the load can start part-way down (a jump's smooth scroll was
+      // still moving), and "new height minus old" only holds when it started at the very top
+      el.scrollTop = prevTop.current + (el.scrollHeight - prevHeight.current);
       loadingOlder.current = false;
       setOlderBusy(false);
     } else if ((stick.current && !(focusId && !focused.current)) || (appended && newest.user_id === me.id && !newest.bot_name)) {
@@ -469,10 +473,13 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     stick.current = atBottom;
     setAway(!stick.current);
     if (stick.current) setUnseen(0);
-    if (el.scrollTop < 60 && hasMore && loadOlder && !loadingOlder.current) {
+    // Not while a permalink or pinned jump is in charge: its smooth scroll starts near the top and would load a page
+    // above the target mid-flight
+    if (el.scrollTop < 60 && hasMore && loadOlder && !loadingOlder.current && !holding.current) {
       loadingOlder.current = true;
       setOlderBusy(true);
       prevHeight.current = el.scrollHeight;
+      prevTop.current = el.scrollTop;
       await loadOlder();
       setOlderBusy(false);
     }

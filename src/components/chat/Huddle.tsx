@@ -669,6 +669,18 @@ export default function Huddle({
       drop(key);
       sync();
     };
+    // A person whose presence went quiet is kept while the media between you still flows: only their realtime link
+    // is down (audit 08b F5 re-test: the other side emptied the call after 15 s though audio was fine). They go
+    // once the media connection is lost too, or after 3 minutes with no presence at all.
+    const recheck = (key: string, since = Date.now()) => {
+      if (ch.presenceState()[key]?.length) return void lost.delete(key);
+      const state = conns.get(key)?.pc.connectionState;
+      if ((state === "connected" || state === "connecting") && Date.now() - since < 180_000) {
+        lost.set(key, setTimeout(() => recheck(key, since), 10_000));
+        return;
+      }
+      gone(key);
+    };
 
     const offline = () => setLinkDown(true);
     const online = () => ch.state === "joined" && setLinkDown(false);
@@ -704,7 +716,7 @@ export default function Huddle({
           if (currentPresences?.length || lost.has(key)) return;
           // Clients that don't say goodbye (older ones, the mobile app: no cid) are dropped at once, as before
           if (!conns.get(key)?.remote) return drop(key);
-          lost.set(key, setTimeout(() => (ch.presenceState()[key]?.length ? lost.delete(key) : gone(key)), 15_000));
+          lost.set(key, setTimeout(() => recheck(key), 15_000));
         })
         // Left on purpose: no need to wait for them
         .on("broadcast", { event: "bye" }, ({ payload }) => {

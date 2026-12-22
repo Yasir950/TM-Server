@@ -350,6 +350,7 @@ export function friendlyError(error: { message?: string; code?: string; details?
       if (/domain/.test(text)) return "Enter a domain like acme.com.";
       if (/name/.test(text)) return "Enter a name.";
       if (/description/.test(text)) return "The description can be at most 500 characters.";
+      if (/max_uses/.test(text)) return "Max uses must be 1 or more, or left empty for no limit.";
       return "Some of the values aren't allowed. Check them and try again.";
     case "23502":
       return "Fill in the required fields.";
