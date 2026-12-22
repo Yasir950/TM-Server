@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { supabase, displayName, activeStatus, inDnd, isAdmin, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
+import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
 import { dayLabel, fullDate, plainText, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn, dndTitle, useExpiry } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -13,6 +13,7 @@ import ThreadPanel from "./ThreadPanel";
 import { BrowseChannels, ChannelDetails, CreateChannel, NewDM } from "./Modals";
 import { QuickSwitcher, RemindersView, SavedView, SearchView, StatusModal, ThreadsView } from "./Views";
 import AdminView from "./Admin";
+import { PlanIntent } from "./Plan";
 import TrackingView, { ActivityTracker } from "./Tracking";
 import SuperAdminView from "./SuperAdmin";
 import { CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal } from "./Company";
@@ -175,6 +176,7 @@ export default function Chat() {
       <HuddleElsewhere />
       <IncomingHuddle />
       <InviteFromUrl />
+      <PlanIntent />
       <Toasts />
     </div>
   );
@@ -242,7 +244,7 @@ function Empty() {
       <h2 className="text-xl font-semibold text-zinc-900">
         {greeting}, {displayName(me).split(" ")[0]}
       </h2>
-      <p className="text-sm">Welcome back. Pick a channel or start a direct message.</p>
+      <p className="text-sm">Pick a channel or start a direct message.</p>
       <p className="text-xs text-zinc-400">
         Tip: press <kbd className="rounded-md border border-tm-line bg-tm-surface px-1.5 py-0.5 font-mono">{MOD_KEY} K</kbd> to jump anywhere
       </p>
@@ -816,7 +818,8 @@ function DmList({ onNew }: { onNew: () => void }) {
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className={`flex-1 truncate text-[15px] ${bold ? "font-bold text-zinc-900" : "font-semibold text-zinc-700"}`}>{channelTitle(c)}</span>
+                    {/* Up to two lines: cut to one, "QA Tester One" and "QA Tester Two" looked the same */}
+                    <span title={channelTitle(c)} className={`line-clamp-2 flex-1 break-words text-[15px] leading-snug ${bold ? "font-bold text-zinc-900" : "font-semibold text-zinc-700"}`}>{channelTitle(c)}</span>
                     {pv && <span className="shrink-0 text-[11px] text-zinc-400">{dayLabel(pv.created_at) === "Today" ? timeOf(pv.created_at) : dayLabel(pv.created_at)}</span>}
                   </span>
                   <span className={`block truncate text-[13px] ${bold ? "text-zinc-800" : "text-zinc-500"}`}>
@@ -947,16 +950,17 @@ function ActivityList() {
               {/* A bot's message carries the id of the person it was posted for: show the app mark, as the toasts do */}
               {m.bot_name ? <Mark size={32} className="rounded-[30%]" /> : <Avatar profile={profiles[m.user_id]} size={32} />}
               <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-2 text-xs text-zinc-400">
-                  <span className="flex-1 truncate">
-                    {m.parent_id ? "Thread in " : "Mention in "}
-                    {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : "channel"}
-                  </span>
-                  <span className="shrink-0" title={fullDate(m.created_at)}>{ago(m.created_at)}</span>
+                {/* The source gets the whole width; the time sits with the name, so "Mention in #qa-…" isn't cut short */}
+                <span className="block truncate text-xs text-zinc-400" title={ch && ch.kind !== "dm" ? `#${ch.name}` : undefined}>
+                  {m.parent_id ? "Thread in " : "Mention in "}
+                  {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : "channel"}
                 </span>
-                <span className="block truncate text-sm font-semibold text-zinc-800">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
-                {/* Plain text, as in the toasts and sidebar previews: the raw body showed its *bold* and [link](url) markup */}
-                <span className="line-clamp-2 text-[13px] text-zinc-600">{plainText(m.body) || "Attachment"}</span>
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-800">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
+                  <span className="shrink-0 text-xs text-zinc-400" title={fullDate(m.created_at)}>{ago(m.created_at)}</span>
+                </span>
+                {/* Plain text, as in the toasts and sidebar previews, with @usernames shown as names */}
+                <span className="line-clamp-2 text-[13px] text-zinc-600">{withMentionNames(plainText(m.body), profiles) || "Attachment"}</span>
               </span>
             </button>
           );

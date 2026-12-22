@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase, displayName, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
+import { supabase, displayName, withMentionNames, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
 import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
@@ -663,7 +663,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     // A system notification when the app is in the background and allowed to; otherwise an in-app card
     const alert = (msg: Message, title: string, onOpen: () => void) => {
       chime();
-      const body = plainText(msg.body).slice(0, 140) || "Sent an attachment";
+      const body = withMentionNames(plainText(msg.body), live.current.profiles).slice(0, 140) || "Sent an attachment";
       if (!document.hasFocus() && "Notification" in window && Notification.permission === "granted") {
         const n = new Notification(title, { body, tag: msg.id, icon: profilesAvatar(msg) });
         n.onclick = () => {
@@ -725,7 +725,8 @@ export function ChatProvider({ session, children }: { session: Session; children
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) onThreadReply(msg);
         if (msg.parent_id && !msg.also_in_channel) return;
         setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at } }));
-        if (msg.user_id === uid && !msg.bot_name) return;
+        // Bot posts made for you (Reminders) are news; your own Meetings posts ("Cancelled …") aren't, as unread_counts()
+        if (msg.user_id === uid && (!msg.bot_name || msg.bot_name === "Meetings")) return;
         if (msg.channel_id === activeId && document.visibilityState === "visible") return;
 
         const ch = channels[msg.channel_id];

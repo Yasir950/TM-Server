@@ -321,6 +321,16 @@ export type Reaction = { message_id: string; user_id: string; emoji: string; cha
 
 export const displayName = (p?: Profile) => (p ? p.full_name || p.username : "Unknown");
 
+// Plain text with each @username swapped for that person's name, for toasts and the Activity list ("@368yasirtest1"
+// read as noise there). Unknown handles and @channel/@here stay as written.
+export function withMentionNames(text: string, profiles: Record<string, Profile>) {
+  const byHandle = new Map(Object.values(profiles).map((p) => [p.username?.toLowerCase(), p]));
+  return text.replace(/(^|[^\w@.])@([\w.-]+)/g, (m, pre: string, handle: string) => {
+    const p = byHandle.get(handle.replace(/[.-]+$/, "").toLowerCase());
+    return p ? `${pre}@${displayName(p)}${handle.slice(handle.replace(/[.-]+$/, "").length)}` : m;
+  });
+}
+
 // Database errors in words people understand. Messages the database raises on purpose (`raise exception`, code
 // P0001) are already written for people and pass through; constraint, permission and network errors don't.
 export function friendlyError(error: { message?: string; code?: string; details?: string } | null | undefined): string {
@@ -333,7 +343,7 @@ export function friendlyError(error: { message?: string; code?: string; details?
     case "23505":
       if (/handle/.test(text)) return "That handle is already taken. Try another one.";
       if (/domain/.test(text)) return "That domain is already used by a company.";
-      if (/username/.test(text)) return "That display name is taken. Try another one.";
+      if (/username/.test(text)) return "That username is taken. Try another one.";
       return "That already exists.";
     case "23514":
       if (/handle/.test(text)) return "Handles are 2–39 lowercase letters, numbers and dashes, starting with a letter or number.";

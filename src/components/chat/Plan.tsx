@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { supabase, fmtBytes, type Plan } from "@/lib/supabase";
+import { useEffect, useRef, useState } from "react";
+import { supabase, fmtBytes, isAdmin, type Plan } from "@/lib/supabase";
 import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { btn, btnGhost, input } from "../ui";
 import { Icon } from "../icons";
@@ -17,7 +17,20 @@ const features: [keyof Plan, string][] = [
   ["dlp", "Data loss prevention"],
   ["audit_log", "Audit log"],
   ["custom_retention", "Custom message retention"],
+  ["employee_tracking", "Employee tracker"],
 ];
+
+// After "Start on Pro" on the pricing page: once the new company exists, an admin is taken to Admin > Plan, where the
+// card opens the upgrade request (a new company always starts on Free; upgrades are confirmed by our team)
+export function PlanIntent() {
+  const { me, plan, setView } = useChat();
+  useEffect(() => {
+    if (localStorage.getItem("tm-plan-intent") !== "pro" || !plan) return;
+    if (plan.id !== "free" || !isAdmin(me)) return localStorage.removeItem("tm-plan-intent");
+    setView("admin");
+  }, [me, plan, setView]);
+  return null;
+}
 
 function Meter({ label, used, limit, fmt = (n: number) => n.toLocaleString() }: { label: string; used: number; limit: number | null; fmt?: (n: number) => string }) {
   const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
@@ -57,7 +70,15 @@ export const usageChanged = () => window.dispatchEvent(new Event("tm-usage-chang
 export default function PlanCard({ notify }: { notify: (s: string) => void }) {
   const { company, plan, reload } = useChat();
   const [usage, setUsage] = useState<Usage | null>(null);
-  const [asking, setAsking] = useState(false);
+  // Came from "Start on Pro" (PlanIntent): the request form starts open, and the card is brought into view, once
+  const [asking, setAsking] = useState(() => plan?.id === "free" && typeof window !== "undefined" && localStorage.getItem("tm-plan-intent") === "pro");
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (localStorage.getItem("tm-plan-intent") !== "pro") return;
+    localStorage.removeItem("tm-plan-intent");
+    if (asking) card.current?.scrollIntoView({ block: "center" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on mount
+  }, []);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -89,7 +110,7 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
   };
 
   return (
-    <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
+    <section ref={card} className="rounded-2xl border border-tm-line bg-tm-card p-5">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[10rem] flex-1">
           <h2 className="text-sm font-semibold text-zinc-500">Plan</h2>

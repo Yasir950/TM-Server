@@ -100,7 +100,7 @@ function ImagePicker({ label, onFile }: { label: string; onFile: (f: File) => Pr
           try {
             await onFile(f);
           } catch (err) {
-            showAlert((err as Error).message);
+            showAlert((err as Error).message, "Couldn't use this image");
           }
           setBusy(false);
         }}
@@ -928,7 +928,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           )}
         </div>
         <Field label="Full name"><input className={input} value={fullName} onChange={(e) => setFullName(e.target.value)} /></Field>
-        <Field label="Display name"><input className={input} value={username} onChange={(e) => setUsername(e.target.value)} /></Field>
+        <Field label="Username"><input className={input} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Used for @mentions" /></Field>
         <Field label="Designation"><input className={input} value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="e.g. Sales Manager" /></Field>
         <Field label="Email"><input className={input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label="Phone number"><input className={input} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 010 0000" /></Field>

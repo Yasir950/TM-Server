@@ -79,6 +79,8 @@ type Options = {
 
 export function useRichEditor(opts: Options) {
   const cb = useRef(opts);
+  const placeholder = opts.placeholder ?? "";
+  const placeholderRef = useRef(placeholder);
   useLayoutEffect(() => {
     cb.current = opts;
   });
@@ -103,7 +105,10 @@ export function useRichEditor(opts: Options) {
         slackMark(Italic, "_"),
         slackMark(Strike, "~"),
         SlackKeys,
-        Placeholder.configure({ placeholder: opts.placeholder ?? "" }),
+        // A function, so a renamed channel shows its new name: the plugin keeps its own copy of the options
+        // The ref is read when the plugin draws the placeholder, not during render
+        // eslint-disable-next-line react-hooks/refs
+        Placeholder.configure({ placeholder: () => placeholderRef.current }),
       ],
       editorProps: {
         // Tiptap makes the box a textbox but gives it no name, so screen readers announced a bare "edit text".
@@ -133,12 +138,10 @@ export function useRichEditor(opts: Options) {
     [],
   );
   // The editor is created once, so its placeholder kept the channel's name from when the conversation was opened.
-  // The placeholder plugin reads its options each time it draws, and an empty transaction makes it draw again.
-  const placeholder = opts.placeholder ?? "";
+  // The placeholder plugin calls placeholderRef each time it draws, and an empty transaction makes it draw again.
   useEffect(() => {
-    const ext = editor?.extensionManager.extensions.find((e) => e.name === Placeholder.name);
-    if (!editor || editor.isDestroyed || !ext || ext.options.placeholder === placeholder) return;
-    ext.options.placeholder = placeholder;
+    if (!editor || editor.isDestroyed || placeholderRef.current === placeholder) return;
+    placeholderRef.current = placeholder;
     editor.view.dispatch(editor.state.tr);
   }, [editor, placeholder]);
   return editor;

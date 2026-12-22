@@ -41,6 +41,9 @@ export default function ThreadPanel({ messageId, channelId }: { messageId: strin
       </header>
       <MessageList messages={messages} reactions={reactions} loading={loading} inThread onReact={(m, e) => toggleReaction(m, e, me.id, reactions, setReactions)} />
       <TypingLine typing={typing} messages={messages} profiles={profiles} className="px-5" />
+      {parent?.deleted_at && (
+        <p className="border-t border-tm-line px-5 py-3 text-sm text-zinc-500">The original message was deleted, so this thread is closed to new replies.</p>
+      )}
       {parent && !parent.deleted_at && memberships[channelId] && (
         <Composer
           channelId={channelId}

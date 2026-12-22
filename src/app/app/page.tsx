@@ -151,9 +151,12 @@ function Home() {
   useEffect(() => {
     if (!signedIn) return;
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("signin") && !url.searchParams.has("signup")) return;
+    if (!url.searchParams.has("signin") && !url.searchParams.has("signup") && !url.searchParams.has("plan")) return;
+    // "Start on Pro" on the pricing page: remembered until the company exists, then Admin > Plan picks it up
+    if (url.searchParams.get("plan") === "pro") localStorage.setItem("tm-plan-intent", "pro");
     url.searchParams.delete("signin");
     url.searchParams.delete("signup");
+    url.searchParams.delete("plan");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [signedIn]);
 

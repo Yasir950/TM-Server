@@ -40,12 +40,20 @@ export default function AdminView() {
   }, [notice]);
 
   useEffect(() => {
-    supabase.rpc("admin_stats").then(({ data }) => setStats(data as Stats));
+    // Grouped by the viewer's own days; before that migration is applied the call without a zone still works
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    supabase.rpc("admin_stats", { p_tz: tz }).then(({ data, error }) => {
+      if (!error) setStats(data as Stats);
+      else supabase.rpc("admin_stats").then(({ data }) => setStats(data as Stats));
+    });
   }, []);
 
   // Last 14 days, including days with no messages
   const days = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(now - (13 - i) * 86400_000).toISOString().slice(0, 10);
+    // The local calendar day (toISOString gave the UTC one, a day off in the evening west of UTC or the morning east)
+    const t = new Date(now);
+    t.setDate(t.getDate() - (13 - i));
+    const d = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
     return { day: d, count: stats?.daily.find((x) => x.day === d)?.count ?? 0 };
   });
   const peak = Math.max(1, ...days.map((d) => d.count));

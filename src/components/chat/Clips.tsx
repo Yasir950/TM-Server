@@ -266,24 +266,34 @@ export function VideoRecorder({ onDone, onClose }: { onDone: (f: File) => void; 
     onEnded.current = () => (rec.recording ? rec.stop() : switchTo("camera"));
   });
 
+  const keepNotice = useRef(false);
   // A live preview while choosing or recording; switching source, finishing a clip or closing releases the device
   useEffect(() => {
     if (clip) return;
     let live = true;
     let stream: MediaStream | undefined;
+    const asked = Date.now();
     openStream(source, small).then(
       (s) => {
         stream = s;
         if (!live) return s.getTracks().forEach((t) => t.stop());
         s.getVideoTracks()[0]?.addEventListener("ended", () => live && onEnded.current());
-        setError("");
+        // The camera opening after a blocked screen request keeps that notice on screen
+        if (keepNotice.current) keepNotice.current = false;
+        else setError("");
         setPreview({ stream: s, source });
       },
       (e) => {
         if (!live) return;
-        // Closing the screen picker isn't an error; go back to the camera
-        if (source === "screen" && (e as DOMException)?.name === "NotAllowedError") switchTo("camera");
-        else setError(mediaError(e));
+        // Closing the screen picker isn't an error; go back to the camera. A refusal that comes back at once means no
+        // picker was shown (screen capture is blocked by the browser or the system), so say so instead of snapping back
+        if (source === "screen" && (e as DOMException)?.name === "NotAllowedError") {
+          switchTo("camera");
+          if (Date.now() - asked < 400) {
+            keepNotice.current = true;
+            setError("Screen recording is blocked. Allow screen sharing for this browser in your system settings and try again.");
+          }
+        } else setError(mediaError(e));
       },
     );
     return () => {

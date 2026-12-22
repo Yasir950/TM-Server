@@ -161,8 +161,9 @@ const KEY_RULE = /^[A-Z][A-Z0-9]{1,9}$/;
 
 // create_project's errors are lowercase database text ("a project with key WEB already exists"); say them in the
 // app's own words, and what to do about them
-const projectError = (msg: string, key: string) => {
-  if (/already exists/i.test(msg)) return `${key} is already used by another project. Pick a different key.`;
+const projectError = (msg: string, key: string, known: boolean) => {
+  // A key held by a project the user can't see is only "not available": naming it as taken would reveal that project
+  if (/already exists/i.test(msg)) return known ? `${key} is already used by another project. Pick a different key.` : `${key} isn't available. Pick a different key.`;
   if (/key must be/i.test(msg)) return "The key must be 2-10 letters or digits and start with a letter.";
   if (/guests cannot/i.test(msg)) return "Guests can't create projects. Ask a member of your workspace to create it.";
   if (/name/i.test(msg) && /check/i.test(msg)) return "Give the project a name (up to 80 characters).";
@@ -216,7 +217,7 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
     setError("");
     const { data, error } = await supabase.rpc("create_project", { p_name: name.trim(), p_key: shownKey, p_description: description.trim(), p_members: people });
     if (error) {
-      setError(projectError(error.message, shownKey));
+      setError(projectError(error.message, shownKey, keyTaken));
       return setBusy(false);
     }
     await reloadProjects();

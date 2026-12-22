@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, displayName, meetingEnd, meetingLive, type Meeting } from "@/lib/supabase";
+import { supabase, displayName, friendlyError, meetingEnd, meetingLive, type Meeting } from "@/lib/supabase";
 import { dayLabel, timeOf } from "@/lib/format";
 import { call } from "@/lib/brand";
 import { Avatar, Modal, askConfirm, btn, btnGhost, input, showAlert } from "../ui";
@@ -230,13 +230,17 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
 
   const respond = async (response: "accepted" | "declined") => {
     const { error } = await supabase.rpc("respond_meeting", { p_id: m.id, p_response: response });
-    if (error) showAlert(error.message);
+    if (error) showAlert(friendlyError(error), "Couldn't save your answer");
     else reloadMeetings();
   };
   const cancel = async () => {
-    if (!(await askConfirm(`Cancel “${m.title}”? Everyone invited will be told.`, { title: "Cancel meeting", confirmLabel: "Cancel meeting", danger: true }))) return;
+    if (!(await askConfirm(`Cancel “${m.title}”? Everyone invited will be told.`, { title: "Cancel meeting", confirmLabel: "Cancel meeting", cancelLabel: "Keep meeting", danger: true }))) return;
     const { error } = await supabase.rpc("cancel_meeting", { p_id: m.id });
-    if (error) showAlert(error.message);
+    // Cancelled already from another tab or a stale card: the server's refusal reads as "only the organizer can"
+    if (error && organizer && /organizer/i.test(error.message)) {
+      showAlert("This meeting was already cancelled.", "Already cancelled");
+      reloadMeetings();
+    } else if (error) showAlert(friendlyError(error), "Couldn't cancel the meeting");
     else reloadMeetings();
   };
 

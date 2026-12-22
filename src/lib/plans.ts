@@ -51,7 +51,8 @@ export const tiers: Tier[] = [
     yearly: { price: `$${PRO_PRICE_YEARLY}`, per: "per user / year", note: `Billed yearly. Save ${YEARLY_SAVING}% versus monthly.` },
     blurb: "For growing teams that need unlimited history, bigger calls and admin controls.",
     cta: "Start on Pro",
-    href: appHref("/?signup"),
+    // plan=pro survives sign-up (app/page.tsx) and opens Admin > Plan with the upgrade request ready
+    href: appHref("/?signup&plan=pro"),
     highlights: [
       "Up to 250 members",
       "Projects and task tracker for the whole team",

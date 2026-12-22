@@ -145,6 +145,8 @@ export default function ChannelView({ channelId }: { channelId: string }) {
   const title = channelTitle(channel);
   const others = isDM ? (dmMembers[channelId] ?? []).filter((id) => id !== me.id) : [];
   const dmPartner = others.length === 1 ? profiles[others[0]] : undefined;
+  // Your DM with yourself: a notepad, so no call button and a placeholder that doesn't address you by name
+  const selfDM = isDM && !!dmMembers[channelId]?.length && others.length === 0;
   // Members shown in the header, others first so the faces are the people you're talking to
   const people = (isDM ? (dmMembers[channelId] ?? []) : (channelMembers ?? []))
     .filter((id) => profiles[id])
@@ -185,7 +187,8 @@ export default function ChannelView({ channelId }: { channelId: string }) {
           </span>
         )}
         {channel.topic && <span className="hidden min-w-0 shrink-[1000] truncate text-sm text-zinc-400 @4xl:inline">{channel.topic}</span>}
-        <MeetButton channelId={channelId} onSchedule={channel.archived ? undefined : () => setScheduling(true)} />
+        {/* No calls in an archived channel, or with yourself */}
+        {!channel.archived && !selfDM && <MeetButton channelId={channelId} onSchedule={() => setScheduling(true)} />}
         <SummarizeButton channelId={channelId} />
         {!isDM && (
           <button
@@ -284,7 +287,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
       ) : (
         <Composer
           channelId={channelId}
-          placeholder={`Message ${isDM ? title : "#" + title}`}
+          placeholder={selfDM ? "Jot something down" : `Message ${isDM ? title : "#" + title}`}
           onSent={upsert}
           onTyping={sendTyping}
           onEditLast={() => editLastMessage(messages, me.id, false)}
@@ -347,6 +350,8 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
   const stick = useRef(true);
   const prevHeight = useRef(0);
   const loadingOlder = useRef(false);
+  // Shown while older history loads; the first load has its own skeleton
+  const [olderBusy, setOlderBusy] = useState(false);
 
   // Jump requests (e.g. from the pinned bar): page back until the message is loaded, then scroll to and flash it
   useEffect(() => {
@@ -369,6 +374,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     if (hasMore && loadOlder) {
       if (loadingOlder.current) return;
       loadingOlder.current = true;
+      setOlderBusy(true);
       prevHeight.current = box.current?.scrollHeight ?? 0;
       loadOlder();
     } else {
@@ -409,6 +415,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     if (loadingOlder.current) {
       el.scrollTop = el.scrollHeight - prevHeight.current;
       loadingOlder.current = false;
+      setOlderBusy(false);
     } else if ((stick.current && !(focusId && !focused.current)) || (appended && newest.user_id === me.id && !newest.bot_name)) {
       el.scrollTop = el.scrollHeight;
       stick.current = true;
@@ -464,8 +471,10 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
     if (stick.current) setUnseen(0);
     if (el.scrollTop < 60 && hasMore && loadOlder && !loadingOlder.current) {
       loadingOlder.current = true;
+      setOlderBusy(true);
       prevHeight.current = el.scrollHeight;
       await loadOlder();
+      setOlderBusy(false);
     }
   }
 
@@ -560,6 +569,12 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
       className={`flex-1 overflow-y-auto pb-2 ${inThread ? "pt-4" : ""}`}
     >
       <div ref={content}>
+      {/* Zero height, so it doesn't move the list while the scroll position is being kept */}
+      {olderBusy && (
+        <div className="sticky top-0 z-10 h-0" role="status">
+          <div className="mx-auto mt-2 w-fit rounded-full border border-tm-line bg-tm-card px-3 py-1 text-xs text-zinc-500 shadow-sm">Loading older messages…</div>
+        </div>
+      )}
       {!hasMore && !loading && intro}
       {loading && <div className="pt-3"><MessageSkeleton count={inThread ? 3 : 8} /></div>}
       {messages.map((m, i) => {
@@ -755,7 +770,9 @@ function CallBanner({ channelId }: { channelId: string }) {
   if (!huddlers.length) return null;
   const inHuddle = huddle === channelId;
   // Your account can be in the call from another tab or device
-  const names = huddlers.map((id) => (id === me.id ? "You" : displayName(profiles[id])));
+  // You last and in lower case: "QA Tester Two and you are in", not "… and You are in"
+  const ordered = [...huddlers.filter((id) => id !== me.id), ...huddlers.filter((id) => id === me.id)];
+  const names = ordered.map((id) => (id === me.id ? "you" : displayName(profiles[id])));
   const who = names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
   return (
     <div className="tm-fade flex shrink-0 items-center gap-2.5 border-b border-tm-line bg-tm-green-light px-3 py-2 text-sm md:px-5">

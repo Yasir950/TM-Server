@@ -638,7 +638,9 @@ export default function Huddle({
       setPeerLost(lost.size > 0);
       if (attended.size > before) ch.track({ ...state.current, since, people: [...attended] });
       setPresent(others);
-      if (Object.keys(others).length) setConnectedAt((t) => t ?? Date.now());
+      // The shared start (the earliest join anyone published), so a tab that took the call over with "Move here"
+      // carries on the timer instead of starting again at 0:00
+      if (Object.keys(others).length) setConnectedAt((t) => (t === null ? start : Math.min(t, start)));
       const keys = Object.keys(others);
       if (keys.some((k) => !seen.has(k))) joinSound();
       else if ([...seen].some((k) => !others[k])) leaveSound();

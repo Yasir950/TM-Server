@@ -52,6 +52,8 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   const [picker, setPicker] = useState(false);
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
+  // A very long message starts folded, so one paste doesn't fill the whole conversation
+  const [expanded, setExpanded] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   // The "Add reaction" button: pressing it again closes the picker (see EmojiPopover)
@@ -124,6 +126,8 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     };
   }, [menu]);
 
+  const long = !blocks.length && msg.body.length > 2500;
+  const folded = long && !expanded;
   const html = useMemo(() => {
     const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
     return renderBody(msg.body, mentionUsers(profiles, me.id), chans);
@@ -167,7 +171,9 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     const target = msg.parent_id && !msg.also_in_channel ? msg.parent_id : msg.id;
     setMenu(false);
     // "Link copied" only once it was (the clipboard can be refused, e.g. on a page that isn't focused)
-    navigator.clipboard.writeText(appHref(`/?c=${msg.channel_id}&m=${target}`)).then(
+    // A reply that's only in its thread links to its parent and opens the thread (store.tsx reads t=)
+    const thread = msg.parent_id && !msg.also_in_channel ? `&t=${msg.parent_id}` : "";
+    navigator.clipboard.writeText(appHref(`/?c=${msg.channel_id}&m=${target}${thread}`)).then(
       () => {
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
@@ -243,8 +249,11 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
         className="flex gap-3 px-4 py-1 text-sm outline-none md:px-6 text-zinc-400 italic focus-visible:bg-tm-surface/80 focus-visible:shadow-[inset_0_0_0_2px_var(--tm-blue)]"
       >
         <span className="w-9 shrink-0" />
-        This message was deleted.
-        {msg.reply_count > 0 && !inThread && <ReplyLink msg={msg} onOpen={openThread} />}
+        {/* The replies link on its own line below, as under any other message */}
+        <div className="min-w-0 flex-1">
+          <div>This message was deleted.</div>
+          {msg.reply_count > 0 && !inThread && <ReplyLink msg={msg} onOpen={openThread} />}
+        </div>
       </div>
     );
 
@@ -318,15 +327,22 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           <EditBox msg={msg} hasFiles={attachments.length > 0} onClose={closeEdit} onDelete={() => remove("This message is empty now. Delete it instead? This can't be undone.")} />
         ) : (
           // dir="auto": a message in Arabic or Hebrew reads right to left, with its punctuation at the end where it belongs
-          <div dir="auto" className="tm-rich text-[15px] leading-relaxed break-words text-zinc-800">
-            {/* With blocks, text is only the notification/search fallback (as in Slack) */}
-            {!blocks.length && <span dangerouslySetInnerHTML={{ __html: html }} />}
-            {msg.edited_at && (
-              <span className="ml-1 text-xs text-zinc-400" title={`Edited ${fullDate(msg.edited_at)}`}>
-                (edited)
-              </span>
+          <>
+            <div dir="auto" className={`tm-rich text-[15px] leading-relaxed break-words text-zinc-800 ${folded ? "max-h-80 overflow-hidden [mask-image:linear-gradient(to_bottom,black_75%,transparent)]" : ""}`}>
+              {/* With blocks, text is only the notification/search fallback (as in Slack) */}
+              {!blocks.length && <span dangerouslySetInnerHTML={{ __html: html }} />}
+              {msg.edited_at && (
+                <span className="ml-1 text-xs text-zinc-400" title={`Edited ${fullDate(msg.edited_at)}`}>
+                  (edited)
+                </span>
+              )}
+            </div>
+            {long && (
+              <button type="button" className="mt-0.5 text-sm font-medium text-tm-blue hover:underline" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                {expanded ? "Show less" : "Show more"}
+              </button>
             )}
-          </div>
+          </>
         )}
         {callLog ? (
           <CallCard duration={callLog.duration} people={callLog.people} />
@@ -393,7 +409,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                   <>
                     <div className="my-1 h-px bg-tm-line" />
                     {!callLog && <MenuBtn icon="pencil" onClick={() => { setEditing(true); setMenu(false); }}>Edit message</MenuBtn>}
-                    <MenuBtn icon="trash" onClick={remove} danger>Delete message</MenuBtn>
+                    <MenuBtn icon="trash" onClick={() => remove()} danger>Delete message</MenuBtn>
                   </>
                 )}
               </div>,

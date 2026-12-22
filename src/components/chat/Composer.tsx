@@ -65,6 +65,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
   const draftKey = draftKeyFor(me.id, channelId, parentId);
   // Composer is remounted per conversation (parents are keyed), so the draft loads once
   const [text, setText] = useState(() => readDraft(draftKey));
+  const textLen = useRef(text.length);
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -98,11 +99,13 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
     placeholder,
     autoFocus: true,
     onChange: (md) => {
+      // Only adding text counts as typing: deleting it kept "is typing…" up for others
+      if (md.length > textLen.current) onTyping?.();
+      textLen.current = md.length;
       setText(md);
       // Typing after a rewrite keeps the new version
       setUndo(null);
       setSel(0);
-      onTyping?.();
     },
     onCaret: trackMention,
     onKeyDown,
@@ -237,7 +240,8 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       }
       onSent?.(data as Message);
     } catch (e) {
-      setError((e as Error).message);
+      const msg = (e as Error).message;
+      setError(/failed to fetch|network|load failed/i.test(msg) ? "Couldn't send: no connection. Your message is back in the box; press Enter to try again." : msg);
       // Put the unsent message back, ahead of anything typed since
       const typed = editor.isDestroyed ? "" : toMrkdwn(editor.getJSON());
       if (!editor.isDestroyed) setDraft(typed ? `${sentText}\n\n${typed}` : sentText);
@@ -467,9 +471,10 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
           <BarBtn icon="video" title="Record a video clip" disabled={!!recording} onClick={() => setRecording("video")} />
           <BarBtn icon="mic" title="Record an audio clip" disabled={!!recording} active={recording === "voice"} onClick={() => setRecording("voice")} />
           {alsoSendLabel && (
-            <label className="ml-2 flex cursor-pointer items-center gap-1.5 text-xs text-zinc-500 select-none">
-              <input type="checkbox" checked={alsoSend} onChange={(e) => setAlsoSend(e.target.checked)} className="accent-tm-blue" />
-              {alsoSendLabel}
+            <label className="ml-2 flex min-w-0 cursor-pointer items-center gap-1.5 text-xs text-zinc-500 select-none" title={alsoSendLabel}>
+              <input type="checkbox" checked={alsoSend} onChange={(e) => setAlsoSend(e.target.checked)} className="shrink-0 accent-tm-blue" />
+              {/* One line in the narrow thread panel: a long channel name is cut short, with the full label on hover */}
+              <span className="truncate whitespace-nowrap">{alsoSendLabel}</span>
             </label>
           )}
           <span className="flex-1" />
