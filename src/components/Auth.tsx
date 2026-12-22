@@ -46,7 +46,7 @@ export function DesktopSignIn() {
   }, []);
 
   return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-tm-card px-4 py-12 text-center">
+    <div className="tm-screen flex flex-col items-center justify-center-safe bg-tm-card px-4 py-12 text-center">
       <Logo height={60} />
       <h1 className="mt-8 text-3xl font-bold">Welcome to {APP_NAME}</h1>
       <p className="mt-2 max-w-sm text-sm text-zinc-500">
@@ -164,7 +164,7 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
   const toSite = mode !== "reset" && !redirectTo && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
 
   return (
-    <div className="relative flex min-h-full flex-col items-center justify-center bg-tm-card px-4 pt-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] pb-[max(3rem,env(safe-area-inset-bottom))] sm:pt-20 sm:pb-12">
+    <div className="tm-screen relative flex flex-col items-center justify-center-safe bg-tm-card px-4 pt-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] pb-[max(3rem,env(safe-area-inset-bottom))] sm:pt-20 sm:pb-12">
       {toSite && (
         <Link href={siteUrl} className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-500 transition hover:bg-tm-surface hover:text-zinc-900 sm:top-6 sm:left-6">
           <span aria-hidden>←</span> Back to home

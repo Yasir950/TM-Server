@@ -164,6 +164,14 @@ body {
   background: var(--tm-card);
   color: var(--tm-ink);
 }
+/* Every page, the public site included: no elastic bounce past the top or bottom (on iPhones it dragged the whole
+   page and showed the navy theme-color band), and nothing wider than the screen can make the page drift sideways.
+   clip, unlike hidden, doesn't make a scroll container, so the site's sticky header keeps working. */
+html,
+body {
+  overscroll-behavior: none;
+  overflow-x: clip;
+}
 
 @layer base {
   /* Tailwind v4 resets buttons to the default cursor; give every clickable element a pointer */
@@ -203,10 +211,30 @@ body {
   height: 100%;
   height: 100dvh;
 }
+/* Full-screen pages outside the app (sign-in, sign-up, loading, onboarding): the same, but the page scrolls inside
+   itself when its content is taller than the screen (a small phone, or the keyboard is open). Before, the whole
+   document could be dragged up and down on iPhones, showing the browser's theme-colored overscroll band. */
+.tm-screen {
+  height: 100%;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: none;
+}
 html:has(.tm-app),
-html:has(.tm-app) body {
+html:has(.tm-app) body,
+html:has(.tm-screen),
+html:has(.tm-screen) body {
   overflow: hidden;
   overscroll-behavior: none;
+}
+
+/* Logo without a forced variant: the navy wordmark in light mode, the white one in dark mode */
+.tm-logo-night,
+[data-theme="dark"] .tm-logo-day {
+  display: none;
+}
+[data-theme="dark"] .tm-logo-night {
+  display: inline-block;
 }
 
 /* Touch screens: iOS Safari zooms the whole page into any focused field under 16px and leaves it zoomed, which

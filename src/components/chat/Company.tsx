@@ -198,7 +198,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
 
   if (onClose) return <Modal title="Add or join a company" onClose={onClose}>{body}</Modal>;
   return (
-    <div className="flex min-h-full flex-col items-center justify-center overflow-y-auto bg-tm-surface px-4 py-12">
+    <div className="tm-screen flex flex-col items-center justify-center-safe bg-tm-surface px-4 py-12">
       <Logo height={48} light={dark} />
       <h1 className="mt-8 text-center text-3xl font-bold">Welcome{me ? `, ${displayName(me).split(" ")[0]}` : ""}</h1>
       <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">Create a company for your team, or join one you&apos;ve been invited to.</p>

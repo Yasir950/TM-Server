@@ -55,18 +55,28 @@ export function StatusBadge({ profile, withText }: { profile?: Profile; withText
   );
 }
 
-// The horizontal logo (app icon + Midnight wordmark, public/asset/Logo.svg), scaled by height; `light` is the reverse artwork for dark backgrounds
+// The horizontal logo (app icon + Midnight wordmark, public/asset/Logo.svg), scaled by height. `light` forces the
+// reverse artwork (for dark backgrounds) on or off; left out, it follows the theme: the white wordmark in dark mode,
+// where the navy one disappeared into the background (sign-in and sign-up). CSS picks the image, so it is right
+// from the first paint, before React knows the theme.
 export function Logo({ height = 40, light }: { height?: number; light?: boolean }) {
-  return (
+  const img = (reverse: boolean, className = "") => (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={light ? "/asset/LogoReverse.svg" : "/asset/Logo.svg"}
+      src={reverse ? "/asset/LogoReverse.svg" : "/asset/Logo.svg"}
       alt={APP_NAME}
       height={height}
       width={height * 4}
-      className="shrink-0 select-none"
+      className={`shrink-0 select-none ${className}`}
       style={{ height, width: "auto" }}
     />
+  );
+  if (light !== undefined) return img(light);
+  return (
+    <>
+      {img(false, "tm-logo-day")}
+      {img(true, "tm-logo-night")}
+    </>
   );
 }
 
@@ -80,7 +90,7 @@ export function Mark({ size = 24, className = "", animated }: { size?: number; c
 // Full-screen loader shown while the app works out who is signed in: the app icon breathes
 export function LoadingScreen() {
   return (
-    <div role="status" aria-label="Loading" className="tm-fade flex h-full min-h-full flex-col items-center justify-center gap-5 bg-tm-card">
+    <div role="status" aria-label="Loading" className="tm-fade tm-screen flex flex-col items-center justify-center gap-5 bg-tm-card">
       <Mark size={72} className="tm-loader" animated />
       <span className="tm-loader-name text-lg font-bold tracking-[-0.02em] text-tm-navy">{APP_NAME}</span>
     </div>
