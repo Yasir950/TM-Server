@@ -332,21 +332,27 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
       </button>
       {!desktopTitlebar && <ProfileMenu placement="header" />}
       {windowControls && (
-        <div className="tm-desktop-window-controls relative z-20 flex h-10 shrink-0 items-stretch">
-          <button type="button" onClick={windowControls.minimize} title="Minimize" aria-label="Minimize window" className="flex w-11 items-center justify-center text-white/75 transition hover:bg-white/10">
-            <Icon name="windowMinimize" size={14} />
+        // Keeps the header's right edge clear; the buttons themselves sit on the window's top edge, like Windows' own.
+        // Each is called with no arguments: these are contextBridge functions, and passing React's click event to one
+        // throws (the event can't be cloned across the bridge), so the buttons did nothing.
+        <div aria-hidden className="w-[102px] shrink-0 self-stretch" />
+      )}
+      {windowControls && (
+        <div className="tm-desktop-window-controls fixed right-0 top-0 z-50 flex h-7 items-stretch">
+          <button type="button" onClick={() => windowControls.minimize()} title="Minimize" aria-label="Minimize window" className="flex w-[34px] items-center justify-center text-white/75 transition hover:bg-white/10 hover:text-white">
+            <Icon name="windowMinimize" size={11} />
           </button>
           <button
             type="button"
-            onClick={windowControls.toggleMaximize}
+            onClick={() => windowControls.toggleMaximize()}
             title={maximized ? "Restore" : "Maximize"}
             aria-label={maximized ? "Restore window" : "Maximize window"}
-            className="flex w-11 items-center justify-center text-white/75 transition hover:bg-white/10"
+            className="flex w-[34px] items-center justify-center text-white/75 transition hover:bg-white/10 hover:text-white"
           >
-            <Icon name={maximized ? "windowRestore" : "windowMaximize"} size={14} />
+            <Icon name={maximized ? "windowRestore" : "windowMaximize"} size={11} />
           </button>
-          <button type="button" onClick={windowControls.close} title="Close" aria-label="Close window" className="flex w-11 items-center justify-center text-white/75 transition hover:bg-red-600 hover:text-white">
-            <Icon name="x" size={16} />
+          <button type="button" onClick={() => windowControls.close()} title="Close" aria-label="Close window" className="flex w-[34px] items-center justify-center text-white/75 transition hover:bg-red-600 hover:text-white">
+            <Icon name="x" size={13} />
           </button>
         </div>
       )}
