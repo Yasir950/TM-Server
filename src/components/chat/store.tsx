@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase, displayName, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
 import { APP_NAME, CALL, call } from "@/lib/brand";
@@ -61,6 +61,7 @@ type ChatState = {
   canGoForward: boolean;
   goBack: () => void;
   goForward: () => void;
+  exitToList: () => void;
   // Bumped by every setView("search"), so searching the same words again re-runs the search
   searchRun: number;
   huddle: string | null;
@@ -270,10 +271,9 @@ export function ChatProvider({ session, children }: { session: Session; children
       return { entries, index: entries.length - 1 };
     });
   }, [currentNavigation]);
-  const moveNavigation = useCallback((offset: -1 | 1) => {
+  const moveTo = useCallback((index: number) => {
     const stack = navigation;
-    const index = stack.index + offset;
-    if (index < 0 || index >= stack.entries.length) return;
+    if (index < 0 || index >= stack.entries.length || index === stack.index) return;
     setNavigation({ ...stack, index });
     const destination = stack.entries[index];
     setTabState(destination.tab);
@@ -287,8 +287,45 @@ export function ChatProvider({ session, children }: { session: Session; children
     setChannelDetails(null);
     if (destination.view === "search") setSearchRun((n) => n + 1);
   }, [navigation]);
-  const goBack = useCallback(() => moveNavigation(-1), [moveNavigation]);
-  const goForward = useCallback(() => moveNavigation(1), [moveNavigation]);
+
+  // The browser's history mirrors this stack (state.tmNav is the entry's index), so a phone's system Back, the browser's
+  // Back button and mouse back buttons step through screens the way the arrows do, instead of leaving the app.
+  // historyIndex is the entry the browser is on; Next.js keeps its own router state on entries made with pushState.
+  const historyIndex = useRef(0);
+  useEffect(() => {
+    if (historyIndex.current === navigation.index) return;
+    if (navigation.index > historyIndex.current) window.history.pushState({ tmNav: navigation.index }, "");
+    else window.history.replaceState({ tmNav: navigation.index }, "");
+    historyIndex.current = navigation.index;
+  }, [navigation]);
+  const onPopState = useEffectEvent((e: PopStateEvent) => {
+    const target = typeof e.state?.tmNav === "number" ? e.state.tmNav : 0;
+    // Entries left over from before a company switch (which resets the stack) land on the nearest one that exists
+    const index = Math.min(target, navigation.entries.length - 1);
+    historyIndex.current = index;
+    if (index !== target) window.history.replaceState({ tmNav: index }, "");
+    moveTo(index);
+  });
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => onPopState(e);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  // The arrows go through the browser's history while it is in step, so both stay on the same entry
+  const inStep = () => historyIndex.current === navigation.index && window.history.state?.tmNav === navigation.index;
+  const goBack = useCallback(() => {
+    if (navigation.index === 0) return;
+    if (inStep()) window.history.back();
+    else moveTo(navigation.index - 1);
+    // inStep only reads the browser's history and a ref, at call time
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigation, moveTo]);
+  const goForward = useCallback(() => {
+    if (navigation.index >= navigation.entries.length - 1) return;
+    if (inStep()) window.history.forward();
+    else moveTo(navigation.index + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigation, moveTo]);
   const resetNavigation = useCallback(() => {
     const initial = { tab, activeId: null, focusId: null, view: null, query: "", projectId: null };
     setNavigation({ entries: [initial], index: 0 });
@@ -465,6 +502,14 @@ export function ChatProvider({ session, children }: { session: Session; children
     if (id) localStorage.setItem("tm:active", id);
   }, [currentNavigation, recordNavigation]);
 
+  // A screen's own back arrow on phones: back to the list it was opened from when that is the previous entry (so the
+  // system Back afterwards doesn't land on the conversation again), otherwise close it to the list
+  const exitToList = useCallback(() => {
+    const previous = navigation.entries[navigation.index - 1];
+    if (previous && !previous.activeId && !previous.view) goBack();
+    else setActive(null);
+  }, [navigation, goBack, setActive]);
+
   const setView = useCallback((v: View, q = "") => {
     recordNavigation({ ...currentNavigation, view: v, query: v === "search" ? q : "", projectId: null });
     setHeldRead(null);
@@ -527,7 +572,9 @@ export function ChatProvider({ session, children }: { session: Session; children
 
   // Permalinks and notification clicks: ?c=channel&m=message[&t=thread] opens a conversation,
   // ?ring=channel&from=caller&where=title shows the incoming-call dialog. True when a conversation was opened.
-  const openLink = useCallback(
+  // An effect event: setActive changes on every navigation, and as a plain dependency it re-ran the load effect below,
+  // which re-opened the last conversation (undoing a phone's Back) and reloaded everything on each move.
+  const openLink = useEffectEvent(
     (params: URLSearchParams) => {
       const ringId = params.get("ring");
       const from = params.get("from");
@@ -545,7 +592,6 @@ export function ChatProvider({ session, children }: { session: Session; children
       if (t) setThread({ id: t, channelId: c });
       return true;
     },
-    [setActive],
   );
 
   useEffect(() => {
@@ -555,9 +601,11 @@ export function ChatProvider({ session, children }: { session: Session; children
       // A link wins over the last opened conversation
       const params = new URLSearchParams(location.search);
       if (params.has("c") || params.has("ring") || params.has("task")) history.replaceState(null, "", appPath("/"));
-      if (!openLink(params)) setActiveId((cur) => cur ?? localStorage.getItem("tm:active"));
+      // Wider screens reopen the last conversation beside the sidebar. Phones start on the list: a conversation
+      // restored full screen there was the first history entry, so leaving it and pressing Back came straight back to it.
+      if (!openLink(params) && window.matchMedia("(min-width: 768px)").matches) setActiveId((cur) => cur ?? localStorage.getItem("tm:active"));
     });
-  }, [reload, openLink]);
+  }, [reload]);
 
   // Push notifications: keep this browser subscribed, and handle clicks on them (public/sw.js) while the app is open
   useEffect(() => {
@@ -567,7 +615,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
-  }, [uid, openLink]);
+  }, [uid]);
 
   const dismissToast = useCallback((id: string) => setToasts((t) => t.filter((x) => x.id !== id)), []);
 
@@ -1141,6 +1189,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             canGoForward: navigation.index < navigation.entries.length - 1,
             goBack,
             goForward,
+            exitToList,
             searchRun,
             huddle,
             huddleResume,
@@ -1178,7 +1227,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

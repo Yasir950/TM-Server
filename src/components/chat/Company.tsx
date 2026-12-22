@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, displayName, activeStatus, inDnd, isAdmin, uploadImage, type Company, type Profile, type Role } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
-import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnGhost, input, showAlert } from "../ui";
+import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnGhost, input, showAlert, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
@@ -90,7 +90,7 @@ const Field = ({ label, children }: { label: string; children: React.ReactNode }
 );
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="space-y-3 rounded-2xl border border-tm-line bg-tm-card p-5">
+  <section className="space-y-3 rounded-2xl border border-tm-line bg-tm-card p-4 sm:p-5">
     <h2 className="text-sm font-semibold text-zinc-500">{title}</h2>
     {children}
   </section>
@@ -267,12 +267,15 @@ export function CompanySwitcher() {
   return (
     <div className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-white/10">
-        <CompanyLogo company={company} size={32} />
-        <span className="truncate text-lg font-semibold text-white">{company?.name}</span>
-        <Icon name="chevronDown" size={16} className="text-white/60" />
+        <span className="shrink-0">
+          <CompanyLogo company={company} size={32} />
+        </span>
+        {/* Phones show just the logo: the name would truncate to nothing beside the search field */}
+        <span className="hidden truncate text-lg font-semibold text-white sm:inline">{company?.name}</span>
+        <Icon name="chevronDown" size={16} className="shrink-0 text-white/60" />
       </button>
       {open && (
-        <div className="tm-pop tm-float absolute top-10 left-0 z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm" onMouseLeave={() => setOpen(false)}>
+        <div className="tm-pop tm-float absolute top-10 left-0 z-40 w-64 max-w-[calc(100vw-1rem)] rounded-2xl bg-tm-card p-2 text-sm" onMouseLeave={() => setOpen(false)}>
           {companies.map((c) => (
             <button key={c.id} onClick={() => (setOpen(false), c.id !== company?.id && switchCompany(c.id))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-tm-blue-light">
               <CompanyLogo company={c} size={22} />
@@ -359,18 +362,18 @@ export function MembersView() {
             <Icon name="search" size={16} className="absolute top-3 left-3 text-zinc-400" />
             <input className={`${input} pl-9`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, title, department, email" />
           </div>
-          <select className={`${input} w-auto`} value={role} onChange={(e) => setRole(e.target.value)}>
+          <select className={`${inputBase} w-auto`} value={role} onChange={(e) => setRole(e.target.value)}>
             <option value="">All roles</option>
             {Object.entries(roleLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
           {depts.length > 0 && (
-            <select className={`${input} w-auto`} value={dept} onChange={(e) => setDept(e.target.value)}>
+            <select className={`${inputBase} w-auto`} value={dept} onChange={(e) => setDept(e.target.value)}>
               <option value="">All departments</option>
               {depts.map((d) => <option key={d}>{d}</option>)}
             </select>
           )}
           {admin && (
-            <select className={`${input} w-auto`} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select className={`${inputBase} w-auto`} value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="active">Active</option>
               <option value="deactivated">Deactivated</option>
               <option value="">All statuses</option>
@@ -482,9 +485,9 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
         <Field label="Email addresses (comma or new line separated, or import a CSV)">
           <textarea className={`${input} h-24`} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="ana@acme.com, li@acme.com" />
         </Field>
-        <div className="flex items-center gap-2">
-          <input type="file" accept=".csv,text/csv" className="text-xs" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const text = await f.text(); setEmails((x) => `${x}\n${text}`); }} />
-          <select className={`${input} ml-auto w-auto`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="file" accept=".csv,text/csv" className="min-w-0 max-w-full text-xs" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const text = await f.text(); setEmails((x) => `${x}\n${text}`); }} />
+          <select className={`${inputBase} ml-auto w-auto`} value={role} onChange={(e) => setRole(e.target.value as Role)}>
             {isAdmin(me) && <option value="admin">Admin</option>}
             <option value="member">Member</option>
             <option value="guest">Guest</option>
@@ -645,7 +648,7 @@ export function MemberCard() {
               >
                 Save details
               </button>
-              <select className={`${input} w-auto`} value={m.role} onChange={(e) => rpc("set_member_role", { p_user: m.user_id, p_role: e.target.value })}>
+              <select className={`${inputBase} w-auto`} value={m.role} onChange={(e) => rpc("set_member_role", { p_user: m.user_id, p_role: e.target.value })}>
                 <option value="admin">Admin</option>
                 <option value="member">Member</option>
                 <option value="guest">Guest</option>
@@ -833,7 +836,7 @@ export function CompanyView() {
 
   return (
     <ViewShell icon="users" title="Company" subtitle={company.name}>
-      <div className="mx-auto max-w-3xl space-y-3 p-6">
+      <div className="mx-auto max-w-3xl space-y-3 md:p-6">
         {notice && <div className="tm-fade rounded-xl bg-tm-blue-light px-4 py-2 text-sm text-tm-blue-dark">{notice}</div>}
         <Card title="Company details">
           <div className="flex items-center gap-4">
@@ -844,7 +847,7 @@ export function CompanyView() {
             </div>
           </div>
           {company.description && <p className="text-sm">{company.description}</p>}
-          <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
+          <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-y-1.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)]">
             {(
               [
                 ["Owner", ownerProfile ? <button className="text-tm-blue hover:underline" onClick={() => showMember(ownerProfile.id)}>{displayName(ownerProfile)}</button> : "–"],
@@ -860,7 +863,7 @@ export function CompanyView() {
             ).map(([k, v]) => (
               <div key={k} className="contents">
                 <dt className="text-zinc-500">{k}</dt>
-                <dd>{v}</dd>
+                <dd className="break-words">{v}</dd>
               </div>
             ))}
           </dl>
@@ -879,7 +882,7 @@ export function CompanyView() {
                 }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name"><input className={input} value={form.name} onChange={set("name")} /></Field>
               <Field label="URL handle"><input className={input} value={form.handle} onChange={set("handle")} disabled={!owner} /></Field>
               <Field label="Company email"><input className={input} type="email" value={form.email} onChange={set("email")} /></Field>
@@ -939,7 +942,7 @@ export function CompanyView() {
                 </select>
               </Field>
               <Field label="Max uses">
-                <input className={`${input} w-24`} type="number" min={1} value={link.max} onChange={(e) => setLink({ ...link, max: e.target.value })} placeholder="∞" />
+                <input className={`${inputBase} w-24`} type="number" min={1} value={link.max} onChange={(e) => setLink({ ...link, max: e.target.value })} placeholder="∞" />
               </Field>
               <button
                 className={btn}
@@ -985,7 +988,7 @@ export function CompanyView() {
               {owner && (
                 <form className="flex gap-2" onSubmit={async (e) => (e.preventDefault(), await done((await supabase.from("company_domains").insert({ domain: domain.trim().toLowerCase().replace(/^@/, ""), company_id: company.id })).error, "Domain added"), setDomain(""))}>
                   <input className={input} value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="acme.com" />
-                  <button className={btnGhost}>Add domain</button>
+                  <button className={`${btnGhost} shrink-0 whitespace-nowrap`}>Add domain</button>
                 </form>
               )}
             </div>

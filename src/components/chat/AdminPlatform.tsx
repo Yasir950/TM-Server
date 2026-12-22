@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase, displayName, type Workflow } from "@/lib/supabase";
 import { timeOf, dayLabel } from "@/lib/format";
-import { btn, btnGhost, input } from "../ui";
+import { btn, btnGhost, input, inputBase } from "../ui";
 import { useChat } from "./store";
 import { Locked, usageChanged } from "./Plan";
 
@@ -149,8 +149,8 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
         {!rules.length && <li className="py-2 text-zinc-400">No rules</li>}
       </ul>
       <div className="flex flex-wrap gap-2">
-        <input className={`${input} w-32 flex-1`} placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-        <input className={`${input} w-40 flex-1 font-mono`} placeholder="\b\d{4}([ -]?\d{4}){3}\b" value={f.pattern} onChange={(e) => setF({ ...f, pattern: e.target.value })} />
+        <input className={`${inputBase} w-32 flex-1`} placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+        <input className={`${inputBase} w-40 flex-1 font-mono`} placeholder="\b\d{4}([ -]?\d{4}){3}\b" value={f.pattern} onChange={(e) => setF({ ...f, pattern: e.target.value })} />
         <select className={select} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })}>
           <option value="block">Block</option>
           <option value="redact">Redact</option>

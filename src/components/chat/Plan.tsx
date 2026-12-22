@@ -90,11 +90,11 @@ export default function PlanCard({ notify }: { notify: (s: string) => void }) {
   return (
     <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-[10rem] flex-1">
           <h2 className="text-sm font-semibold text-zinc-500">Plan</h2>
-          <p className="mt-1 flex items-baseline gap-2">
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
             <span className="text-2xl font-semibold">{plan.name}</span>
-            <span className="text-sm text-zinc-500">
+            <span className="text-sm whitespace-nowrap text-zinc-500">
               {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / user / month`}
             </span>
           </p>

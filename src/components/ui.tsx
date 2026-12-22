@@ -87,11 +87,12 @@ export function LoadingScreen() {
   );
 }
 
-// Docked right pane beside the conversation, like Slack's profile and channel details: the main view narrows to make room
+// Docked right pane beside the conversation, like Slack's profile and channel details: the main view narrows to make room.
+// The wide one (channel details) docks only from xl; narrower windows show it in the conversation's place (Chat.tsx).
 export function SidePanel({ title, onClose, children, wide }: { title: React.ReactNode; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (
     <aside
-      className={`tm-slide-in flex min-w-0 flex-1 flex-col overflow-hidden bg-tm-card max-md:pb-[env(safe-area-inset-bottom)] md:border-l md:border-tm-line lg:flex-none lg:shrink-0 ${wide ? "lg:w-[460px]" : "lg:w-[400px]"}`}
+      className={`tm-slide-in flex min-w-0 flex-1 flex-col overflow-hidden bg-tm-card max-md:pb-[env(safe-area-inset-bottom)] md:border-l md:border-tm-line ${wide ? "xl:w-[460px] xl:flex-none xl:shrink-0" : "lg:w-[400px] lg:flex-none lg:shrink-0"}`}
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-3 md:px-5">
         <h2 className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-lg font-semibold">{title}</h2>
@@ -99,7 +100,7 @@ export function SidePanel({ title, onClose, children, wide }: { title: React.Rea
           ✕
         </button>
       </header>
-      <div className="flex-1 overflow-y-auto p-5">{children}</div>
+      <div className="flex-1 overflow-y-auto p-4 md:p-5">{children}</div>
     </aside>
   );
 }
@@ -160,7 +161,7 @@ function ModalBox({ title, onClose, children, wide, opener }: { title: React.Rea
     return () => win.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="tm-fade fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/25 p-3 pt-[6vh] backdrop-blur-[2px] md:p-4 md:pt-[10vh]" onMouseDown={onClose}>
+    <div className="tm-fade fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/25 p-3 pt-[max(6vh,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-[2px] md:p-4 md:pt-[10vh]" onMouseDown={onClose}>
       <div
         ref={box}
         role="dialog"
@@ -170,13 +171,13 @@ function ModalBox({ title, onClose, children, wide, opener }: { title: React.Rea
         className={`tm-pop tm-float w-full rounded-2xl bg-tm-card focus:outline-none ${wide === "xl" ? "max-w-4xl" : wide ? "max-w-2xl" : "max-w-lg"}`}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 pt-5 pb-3">
-          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
-          <button onClick={onClose} className="rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
+        <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
+          <h2 id={titleId} className="min-w-0 text-lg font-semibold break-words">{title}</h2>
+          <button onClick={onClose} className="shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">
             ✕
           </button>
         </div>
-        <div className="px-6 pb-6">{children}</div>
+        <div className="px-4 pb-4 sm:px-6 sm:pb-6">{children}</div>
       </div>
     </div>
   );
@@ -263,8 +264,10 @@ function AskText({ title, message, placeholder, done }: { title: string; message
 export const btn =
   "rounded-xl bg-tm-blue px-4 py-2 text-sm font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-[0.98] disabled:opacity-50 disabled:active:scale-100";
 export const btnGhost = "rounded-xl border border-tm-line bg-tm-card px-4 py-2 text-sm font-medium transition hover:bg-tm-surface active:scale-[0.98]";
-export const input =
-  "w-full rounded-xl border border-tm-line bg-tm-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-tm-blue/50 focus:bg-tm-card focus:ring-4 focus:ring-tm-blue/10";
+// inputBase has no width, for fields that set their own (w-24, w-auto, …): w-full would otherwise win over them
+export const inputBase =
+  "rounded-xl border border-tm-line bg-tm-surface px-3.5 py-2.5 text-sm outline-none transition focus:border-tm-blue/50 focus:bg-tm-card focus:ring-4 focus:ring-tm-blue/10";
+export const input = `w-full ${inputBase}`;
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, string][]; value: T; onChange: (t: T) => void }) {
   return (
@@ -273,7 +276,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, st
         <button
           key={id}
           onClick={() => onChange(id)}
-          className={`flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${value === id ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
+          className={`min-w-0 flex-1 rounded-lg px-1.5 py-1.5 text-sm font-medium whitespace-nowrap transition sm:px-3 ${value === id ? "tm-raised bg-tm-card text-tm-blue" : "text-zinc-500 hover:text-zinc-800"}`}
         >
           {label}
         </button>
@@ -399,8 +402,12 @@ export function EmojiPopover({ onPick, onClose, className = "" }: { onPick: (emo
     };
   }, [onClose]);
   return (
-    <div ref={ref} className={`tm-pop tm-float absolute z-40 overflow-hidden rounded-2xl ${className}`}>
-      <EmojiPicker onEmojiClick={(e) => onPick(e.emoji)} theme={(document.documentElement.dataset.theme === "dark" ? "dark" : "light") as never} lazyLoadEmojis previewConfig={{ showPreview: false }} width={320} height={380} />
+    // Phones: pinned to the bottom of the screen like a sheet, since a 380px picker beside a message gets cut off
+    <div
+      ref={ref}
+      className={`tm-pop tm-float absolute z-40 overflow-hidden rounded-2xl ${className} max-sm:fixed max-sm:top-auto max-sm:right-auto max-sm:bottom-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:left-1/2 max-sm:-translate-x-1/2`}
+    >
+      <EmojiPicker onEmojiClick={(e) => onPick(e.emoji)} theme={(document.documentElement.dataset.theme === "dark" ? "dark" : "light") as never} lazyLoadEmojis previewConfig={{ showPreview: false }} width="min(320px, calc(100vw - 2rem))" height={380} />
     </div>
   );
 }

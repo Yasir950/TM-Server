@@ -133,8 +133,8 @@ export function PeoplePicker({ exclude, picked, setPicked }: { exclude: string[]
               className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-tm-surface ${picked.includes(p.id) ? "bg-tm-blue-light" : ""}`}
             >
               <Avatar profile={p} size={28} online={online.has(p.id)} away={away.has(p.id)} />
-              <span className="font-medium">{displayName(p)}</span>
-              <span className="text-sm text-zinc-400">@{p.username}</span>
+              <span className="min-w-0 shrink truncate font-medium">{displayName(p)}</span>
+              <span className="min-w-0 shrink-[2] truncate text-sm text-zinc-400">@{p.username}</span>
               <StatusBadge profile={p} />
             </button>
           </li>

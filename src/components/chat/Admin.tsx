@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase, displayName, type Profile } from "@/lib/supabase";
-import { Avatar, Skeleton, btn, btnGhost, input } from "../ui";
+import { Avatar, Skeleton, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
@@ -142,7 +142,7 @@ export default function AdminView() {
       <Card title="Message retention">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Delete messages older than</span>
-          <input className={`${input} w-24`} type="number" min={1} placeholder="∞" value={retention} onChange={(e) => setRetention(e.target.value)} />
+          <input className={`${inputBase} w-24`} type="number" min={1} placeholder="∞" value={retention} onChange={(e) => setRetention(e.target.value)} />
           <span className="text-sm">days</span>
           <button className={btn} onClick={saveRetention}>
             Save

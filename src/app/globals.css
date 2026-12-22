@@ -196,6 +196,31 @@ body {
   }
 }
 
+/* The signed-in app fills exactly the visible screen. On phones height:100% resolves against the large viewport
+   (browser toolbars hidden), so the page was taller than the screen: the document scrolled and the bottom tab bar
+   scrolled away with it. 100dvh follows the toolbars; the document itself never scrolls, only the panes inside. */
+.tm-app {
+  height: 100%;
+  height: 100dvh;
+}
+html:has(.tm-app),
+html:has(.tm-app) body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* Touch screens: iOS Safari zooms the whole page into any focused field under 16px and leaves it zoomed, which
+   throws the layout off. Fields (and the message composer) are 16px there; desktop sizes are unchanged. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select,
+  .tm-editor .ProseMirror,
+  [contenteditable="true"] {
+    font-size: 16px;
+  }
+}
+
 /* Skip link: hidden until a keyboard user tabs to it */
 .tm-skip {
   position: fixed;

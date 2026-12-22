@@ -10,9 +10,9 @@ import { ChannelIcon, Icon, type IconName } from "../icons";
 
 // Phones show one pane at a time; this returns from a conversation or view to the sidebar list
 export function MobileBack({ onClick }: { onClick?: () => void }) {
-  const { setActive } = useChat();
+  const { exitToList } = useChat();
   return (
-    <button onClick={onClick ?? (() => setActive(null))} className="-ml-1 shrink-0 rounded-lg p-1 text-zinc-600 transition hover:bg-tm-surface md:hidden" aria-label="Back">
+    <button onClick={onClick ?? exitToList} className="-ml-1 shrink-0 rounded-lg p-1 text-zinc-600 transition hover:bg-tm-surface md:hidden" aria-label="Back">
       <Icon name="chevronLeft" size={24} />
     </button>
   );
@@ -51,9 +51,9 @@ function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
     <button onClick={open} className="tm-fade-up flex w-full gap-3 rounded-2xl border border-tm-line bg-tm-card p-4 text-left transition hover:-translate-y-px hover:border-tm-blue/30">
       <Avatar profile={profiles[m.user_id]} size={34} />
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2 text-sm">
-          <span className="font-semibold">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
-          <span className="text-xs text-zinc-400">
+        <div className="flex min-w-0 items-baseline gap-2 text-sm">
+          <span className="max-w-[60%] shrink-0 truncate font-semibold">{m.bot_name ?? displayName(profiles[m.user_id])}</span>
+          <span className="min-w-0 truncate text-xs text-zinc-400">
             {ch ? (ch.kind === "dm" ? channelTitle(ch) : `#${ch.name}`) : "channel"} · {dayLabel(m.created_at)} {timeOf(m.created_at)}
           </span>
         </div>
@@ -81,12 +81,12 @@ export function ThreadsView() {
           <ResultCard
             m={m}
             extra={
-              <div className="mt-1.5 flex items-center gap-2 text-sm font-medium text-tm-blue">
-                {m.reply_count} {m.reply_count === 1 ? "reply" : "replies"}
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-tm-blue">
+                <span className="whitespace-nowrap">{m.reply_count} {m.reply_count === 1 ? "reply" : "replies"}</span>
                 {!!threadUnread[m.id] && (
                   <span className="rounded-full bg-tm-green px-1.5 py-px text-[11px] font-bold text-white">{threadUnread[m.id].unread} new</span>
                 )}
-                {m.last_reply_at && <span className="ml-2 font-normal text-zinc-400">Last reply {dayLabel(m.last_reply_at)} {timeOf(m.last_reply_at)}</span>}
+                {m.last_reply_at && <span className="font-normal text-zinc-400 sm:ml-2">Last reply {dayLabel(m.last_reply_at)} {timeOf(m.last_reply_at)}</span>}
               </div>
             }
           />

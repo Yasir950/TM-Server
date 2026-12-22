@@ -116,57 +116,57 @@ export default function ChannelView({ channelId }: { channelId: string }) {
 
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-tm-line px-2 md:gap-2 md:px-5">
+      <header className="flex h-14 shrink-0 items-center gap-1.5 border-b border-tm-line px-2 @lg:gap-2 @lg:px-5">
         <MobileBack />
-        <button onClick={() => showChannelDetails(channelId)} className="flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-1 text-lg font-semibold transition hover:bg-tm-surface md:px-2">
-          {!isDM && <ChannelIcon kind={channel.kind} size={17} className="text-zinc-400" />}
+        <button onClick={() => showChannelDetails(channelId)} className="flex min-w-[5.5rem] shrink items-center gap-1.5 rounded-lg px-1 py-1 text-lg font-semibold transition hover:bg-tm-surface @lg:px-2">
+          {!isDM && <ChannelIcon kind={channel.kind} size={17} className="shrink-0 text-zinc-400" />}
           <span className="truncate">{title}</span>
-          <Icon name="chevronDown" size={16} className="text-zinc-500" />
+          <Icon name="chevronDown" size={16} className="shrink-0 text-zinc-500" />
         </button>
         <button
           onClick={() => updateMembership(channelId, { starred: !memberships[channelId]?.starred })}
-          className={`hidden rounded-lg p-1 transition hover:bg-tm-surface sm:block ${memberships[channelId]?.starred ? "text-amber-400" : "text-zinc-300 hover:text-zinc-500"}`}
+          className={`hidden shrink-0 rounded-lg p-1 transition hover:bg-tm-surface @md:block ${memberships[channelId]?.starred ? "text-amber-400" : "text-zinc-300 hover:text-zinc-500"}`}
           title={memberships[channelId]?.starred ? "Unstar" : "Star"}
         >
           <Icon name="star" size={16} filled={memberships[channelId]?.starred} />
         </button>
         {isDM && dmPartner && (
-          <span className="hidden sm:contents">
+          <span className="hidden @lg:contents">
             <InCallIcon userId={dmPartner.id} size={15} />
             <StatusBadge profile={dmPartner} withText />
           </span>
         )}
-        {channel.topic && <span className="hidden truncate text-sm text-zinc-400 lg:inline">{channel.topic}</span>}
+        {channel.topic && <span className="hidden min-w-0 truncate text-sm text-zinc-400 @4xl:inline">{channel.topic}</span>}
         <MeetButton channelId={channelId} onSchedule={channel.archived ? undefined : () => setScheduling(true)} />
         <SummarizeButton channelId={channelId} />
         {!isDM && (
           <button
             onClick={() => setCanvas(!canvas)}
-            className={`shrink-0 rounded-xl border px-2 py-1.5 text-sm transition md:px-2.5 md:py-1 ${canvas ? "border-tm-ink bg-tm-ink text-tm-card" : "border-tm-line text-zinc-500 hover:bg-tm-surface"}`}
+            className={`shrink-0 rounded-xl border px-2 py-1.5 text-sm transition @2xl:px-2.5 md:py-1 ${canvas ? "border-tm-ink bg-tm-ink text-tm-card" : "border-tm-line text-zinc-500 hover:bg-tm-surface"}`}
             title="Channel canvas"
           >
             <span className="flex items-center gap-1.5">
               <Icon name="list" size={16} />
-              <span className="hidden md:inline">Canvas</span>
+              <span className="hidden @2xl:inline">Canvas</span>
             </span>
           </button>
         )}
         <button
           onClick={() => showChannelDetails(channelId)}
-          className="flex shrink-0 items-center gap-1.5 rounded-xl border border-tm-line px-1.5 py-1 text-sm font-medium text-zinc-600 transition hover:bg-tm-surface md:px-2"
+          className="flex shrink-0 items-center gap-1.5 rounded-xl border border-tm-line px-1.5 py-1 text-sm font-medium text-zinc-600 transition hover:bg-tm-surface @lg:px-2"
           title={`View all ${plural(people.length, "member")}`}
         >
-          {people.length > 0 ? (
-            <span className="flex -space-x-1.5">
+          {/* A narrow pane (phones, or beside the details pane): a people icon instead of the faces, so the name keeps its room */}
+          {people.length > 0 && (
+            <span className="hidden -space-x-1.5 @lg:flex">
               {people.slice(0, 5).map((id) => (
                 <span key={id} className="rounded-[30%] ring-2 ring-tm-ring">
                   <Avatar profile={profiles[id]} size={20} />
                 </span>
               ))}
             </span>
-          ) : (
-            <Icon name="users" size={16} />
           )}
+          <Icon name="users" size={16} className={people.length > 0 ? "@lg:hidden" : ""} />
           {people.length || "Details"}
         </button>
       </header>
@@ -536,20 +536,20 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
       <div className={`flex items-stretch overflow-hidden rounded-xl border text-sm transition ${tone}`}>
         <button
           onClick={() => setHuddle(inHuddle ? null : channelId)}
-          className={`flex items-center gap-1.5 px-2 py-1.5 transition md:px-2.5 md:py-1 ${hover}`}
+          className={`flex items-center gap-1.5 px-2 py-1.5 transition @2xl:px-2.5 md:py-1 ${hover}`}
           title={inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${huddlers.map((id) => displayName(profiles[id])).join(", ")}` : `Start a ${call}`}
         >
           {!inHuddle && huddlers.length > 0 && (
             <span className="flex -space-x-1.5">
-              {huddlers.slice(0, 3).map((id) => (
-                <span key={id} className="rounded-[30%] ring-2 ring-tm-green">
+              {huddlers.slice(0, 3).map((id, i) => (
+                <span key={id} className={`rounded-[30%] ring-2 ring-tm-green ${i > 0 ? "@max-lg:hidden" : ""}`}>
                   <Avatar profile={profiles[id]} size={18} />
                 </span>
               ))}
             </span>
           )}
           <Icon name="headphones" size={16} />
-          <span className="hidden md:inline">{inHuddle ? `In ${call}` : huddlers.length ? `Join ${call}` : CALL}</span>
+          <span className="hidden @2xl:inline">{inHuddle ? `In ${call}` : huddlers.length ? `Join ${call}` : CALL}</span>
         </button>
         {onSchedule && (
           <button
@@ -563,7 +563,7 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
         )}
       </div>
       {menu && onSchedule && (
-        <div className="tm-pop tm-float absolute top-10 right-0 z-40 w-56 rounded-2xl bg-tm-card p-1.5 text-sm text-zinc-700">
+        <div className="tm-pop tm-float absolute top-10 right-0 z-40 w-56 max-w-[calc(100vw-1rem)] rounded-2xl bg-tm-card p-1.5 text-sm text-zinc-700">
           <button onClick={pick(() => setHuddle(inHuddle ? null : channelId))} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-tm-blue-light hover:text-tm-blue-dark">
             <Icon name="headphones" size={16} />
             {inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${call}` : `Start ${call} now`}

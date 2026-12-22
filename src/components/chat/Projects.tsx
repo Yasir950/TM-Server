@@ -527,7 +527,7 @@ function Board({
   canAdd,
   onMove,
   onAdded,
-  className = "flex min-h-0 flex-1 gap-3 overflow-x-auto p-3 md:p-4",
+  className = "flex min-h-0 flex-1 snap-x snap-proximity scroll-px-3 gap-3 overflow-x-auto p-3 md:snap-none md:p-4",
 }: {
   project?: Project;
   tasks: TaskRow[];
@@ -582,7 +582,7 @@ function Board({
               e.preventDefault();
               drop();
             }}
-            className={`flex w-[17rem] shrink-0 flex-col rounded-2xl transition md:w-72 ${target ? "bg-tm-blue-light/70" : "bg-tm-surface"}`}
+            className={`flex w-[min(17rem,calc(100vw-3rem))] shrink-0 snap-start flex-col rounded-2xl transition md:w-72 ${target ? "bg-tm-blue-light/70" : "bg-tm-surface"}`}
           >
             <div className="flex items-center gap-2 px-3 pt-3 pb-2">
               <span className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">{label}</span>

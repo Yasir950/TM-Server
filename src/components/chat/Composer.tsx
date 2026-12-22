@@ -262,7 +262,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       }}
     >
       {commands.length > 0 && (
-        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 overflow-hidden rounded-xl bg-tm-card p-1">
+        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1">
           {commands.map(([c, hint], i) => (
             <li key={c}>
               <button
@@ -280,7 +280,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         </ul>
       )}
       {suggestions.length > 0 && (
-        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-72 overflow-hidden rounded-xl bg-tm-card p-1">
+        <ul className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-72 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1">
           {suggestions.map((s, i) => (
             <li key={s.username}>
               <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
 import { renderBody, timeOf, fileSize, toMrkdwn, callLength } from "@/lib/format";
 import BlockKit from "./BlockKit";
@@ -36,14 +36,27 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // The whole hover toolbar: a tap inside it (a quick reaction, Reply) must not close a menu a long-press opened
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const longPress = useRef<number | null>(null);
+  // Menus open upward from messages in the lower half of the view, so the list's edge doesn't cut them off
+  const [up, setUp] = useState(false);
   const author = profiles[msg.user_id];
   const mine = msg.user_id === me.id && !msg.bot_name;
   const callLog = msg.bot_name ? undefined : msg.blocks?.find((b) => b.type === "call");
   const saved = savedIds?.has(msg.id);
 
+  useLayoutEffect(() => {
+    const bar = toolbarRef.current;
+    if (!(menu || picker) || !bar) return;
+    const scroller = bar.closest<HTMLElement>(".overflow-y-auto") ?? bar.ownerDocument.documentElement;
+    const box = scroller.getBoundingClientRect();
+    setUp(bar.getBoundingClientRect().top > box.top + box.height / 2);
+  }, [menu, picker]);
+
   useEffect(() => {
     if (!menu) return;
-    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
+    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && !toolbarRef.current?.contains(e.target as Node) && setMenu(false);
     window.addEventListener("mousedown", close);
     return () => window.removeEventListener("mousedown", close);
   }, [menu]);
@@ -85,9 +98,28 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   const openThread = () => setThread({ id: msg.parent_id ?? msg.id, channelId: msg.channel_id });
 
+  // Touch: holding a message opens its actions. iOS Safari never fires contextmenu on a long-press, so without this
+  // phones had no reliable way to react, reply, edit or delete.
+  const cancelPress = () => {
+    if (longPress.current !== null) window.clearTimeout(longPress.current);
+    longPress.current = null;
+  };
+  const startPress = (e: React.TouchEvent) => {
+    cancelPress();
+    if (editing || e.touches.length > 1 || (e.target as HTMLElement).closest("a, img, input, textarea, button, audio, video")) return;
+    longPress.current = window.setTimeout(() => {
+      longPress.current = null;
+      if (window.getSelection()?.toString()) return;
+      setPicker(false);
+      setMenu(true);
+      navigator.vibrate?.(10);
+    }, 500);
+  };
+  useEffect(() => cancelPress, []);
+
   if (msg.deleted_at)
     return (
-      <div id={`msg-${msg.id}`} className="flex gap-3 px-6 py-1 text-sm text-zinc-400 italic">
+      <div id={`msg-${msg.id}`} className="flex gap-3 px-4 py-1 text-sm md:px-6 text-zinc-400 italic">
         <span className="w-9 shrink-0" />
         This message was deleted.
         {msg.reply_count > 0 && !inThread && <ReplyLink msg={msg} onOpen={openThread} />}
@@ -97,10 +129,14 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
   return (
     <div
       id={`msg-${msg.id}`}
-      className={`group relative flex gap-3 px-6 transition-colors duration-300 hover:bg-tm-surface/80 ${grouped ? "py-0.5" : "pt-2.5 pb-1"} ${
+      className={`group relative flex gap-3 px-4 transition-colors md:px-6 duration-300 hover:bg-tm-surface/80 ${grouped ? "py-0.5" : "pt-2.5 pb-1"} ${
         mentionsMe(msg, me.id) && !mine ? "bg-tm-me/60 shadow-[inset_3px_0_0_var(--tm-mention-me-fg)]" : ""
       } ${highlight ? "bg-tm-blue-light" : msg.pinned_at ? "bg-amber-50/60" : ""}`}
       onMouseLeave={() => setPicker(false)}
+      onTouchStart={startPress}
+      onTouchMove={cancelPress}
+      onTouchEnd={cancelPress}
+      onTouchCancel={cancelPress}
       // Right-click (and long-press on Android browsers, which fires contextmenu) opens the same menu as "⋯ More
       // actions" (Edit / Delete for your own messages). Links, images and selected text keep the browser's own menu.
       onContextMenu={(e) => {
@@ -170,7 +206,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           </div>
         )}
         {byEmoji.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1">
+          <div className="mt-0.5 flex flex-wrap gap-1">
             {byEmoji.map(([emoji, users]) => (
               <button
                 key={emoji}
@@ -189,21 +225,21 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
       </div>
 
       {!editing && (
-        <div className={`tm-raised absolute -top-4 right-6 items-center rounded-xl border border-tm-line bg-tm-card p-0.5 ${menu || picker ? "flex" : "hidden group-focus-within:flex group-hover:flex"}`}>
+        <div ref={toolbarRef} className={`tm-raised absolute -top-4 right-4 z-10 items-center md:right-6 rounded-xl border border-tm-line bg-tm-card p-0.5 ${menu || picker ? "flex" : "hidden group-focus-within:flex group-hover:flex"}`}>
           {QUICK_EMOJI.slice(0, 3).map((e) => (
-            <ToolBtn key={e} onClick={() => onReact(e)} title={`React ${e}`}>
+            <ToolBtn key={e} onClick={() => { onReact(e); setMenu(false); }} title={`React ${e}`}>
               {e}
             </ToolBtn>
           ))}
-          <ToolBtn onClick={() => setPicker(!picker)} title="Add reaction">
+          <ToolBtn onClick={() => { setPicker(!picker); setMenu(false); }} title="Add reaction">
             <Icon name="smile" size={16} />
           </ToolBtn>
           {!inThread && !msg.parent_id && (
-            <ToolBtn onClick={openThread} title="Reply in thread">
+            <ToolBtn onClick={() => { setMenu(false); openThread(); }} title="Reply in thread">
               <Icon name="messages" size={16} />
             </ToolBtn>
           )}
-          <ToolBtn onClick={() => toggleSaved(msg.id)} title={saved ? "Remove from saved" : "Save for later"}>
+          <ToolBtn onClick={() => { toggleSaved(msg.id); setMenu(false); }} title={saved ? "Remove from saved" : "Save for later"}>
             <Icon name="bookmark" size={16} filled={saved} />
           </ToolBtn>
           <div className="relative" ref={menuRef}>
@@ -211,7 +247,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
               <Icon name="more" size={16} />
             </ToolBtn>
             {menu && (
-              <div className="tm-pop tm-float absolute top-9 right-0 z-30 w-52 rounded-xl bg-tm-card p-1 text-sm">
+              <div className={`tm-pop tm-float absolute right-0 z-30 w-52 rounded-xl ${up ? "bottom-9" : "top-9"} bg-tm-card p-1 text-sm`}>
                 <MenuBtn icon="link" onClick={copyLink}>Copy link</MenuBtn>
                 <MenuBtn icon="unread" onClick={() => { markUnread(msg); setMenu(false); }}>Mark unread</MenuBtn>
                 <MenuBtn icon="pin" onClick={togglePin}>{msg.pinned_at ? "Unpin from channel" : "Pin to channel"}</MenuBtn>
@@ -225,10 +261,10 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
               </div>
             )}
           </div>
-          {picker && <EmojiPopover className="top-10 right-0" onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); }} />}
+          {picker && <EmojiPopover className={`right-0 ${up ? "bottom-10" : "top-10"}`} onClose={() => setPicker(false)} onPick={(e) => { onReact(e); setPicker(false); setMenu(false); }} />}
         </div>
       )}
-      {copied && <span className="tm-pop absolute top-1 right-6 rounded-lg bg-tm-ink px-2 py-1 text-xs text-tm-card">Link copied</span>}
+      {copied && <span className="tm-pop absolute top-1 right-4 rounded-lg md:right-6 bg-tm-ink px-2 py-1 text-xs text-tm-card">Link copied</span>}
     </div>
   );
 }

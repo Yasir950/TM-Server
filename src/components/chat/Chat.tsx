@@ -21,7 +21,7 @@ import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projec
 import { ChannelIcon, Icon, type IconName } from "../icons";
 import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_MAC_URL, DESKTOP_RELEASE, DESKTOP_WIN_URL } from "@/lib/brand";
 import { enablePush, signOut } from "@/lib/push";
-import { domainHref, getDomainSection } from "@/lib/domains";
+import { domainHref, isAdminLocation } from "@/lib/domains";
 import { setThemePref, useApplyTheme, useResolvedTheme } from "@/lib/theme";
 
 export default function Chat() {
@@ -42,7 +42,7 @@ export default function Chat() {
   const [sidebarResizing, setSidebarResizing] = useState(false);
   // This member is tracked by the activity tracker (components/chat/Tracking.tsx), so the rail lists it for them too
   const [tracked, setTracked] = useState(false);
-  const isAdminHost = getDomainSection(window.location.host) === "admin";
+  const isAdminHost = isAdminLocation(window.location);
   useApplyTheme();
 
   useEffect(() => {
@@ -81,7 +81,8 @@ export default function Chat() {
     );
 
   // Phones show one pane at a time, like Slack mobile: the tab list, or the open conversation/view (or its thread) full screen
-  // The right pane (thread, profile or channel details) docks beside main and narrows it; below lg it takes main's place
+  // The right pane (thread, profile or channel details) docks beside main and narrows it; below lg (xl for the wide
+  // channel details) it takes main's place
   const detailsChannel = channelDetails ? channels[channelDetails] : undefined;
   const pane = thread ? (
     <ThreadPanel key={thread.id} messageId={thread.id} channelId={thread.channelId} />
@@ -93,18 +94,20 @@ export default function Chat() {
   const open = !!(activeId || view || pane);
   const mobileList = open ? "hidden md:flex" : "flex";
   const rightPaneWidth = detailsChannel ? 460 : 400;
+  // The wide details pane would squeeze the conversation to ~280px on a 1024px window, so it docks from xl instead
+  const dockWidth = detailsChannel ? 1280 : 1024;
   const sidebarMaxWidth =
     sidebarViewportWidth === null
       ? SIDEBAR_MAX_WIDTH
       : Math.max(
           SIDEBAR_MIN_WIDTH,
-          Math.min(SIDEBAR_MAX_WIDTH, sidebarViewportWidth - RAIL_WIDTH - MAIN_MIN_WIDTH - (pane && sidebarViewportWidth >= 1024 ? rightPaneWidth : 0)),
+          Math.min(SIDEBAR_MAX_WIDTH, sidebarViewportWidth - RAIL_WIDTH - MAIN_MIN_WIDTH - (pane && sidebarViewportWidth >= dockWidth ? rightPaneWidth : 0)),
         );
   const visibleSidebarWidth = Math.min(sidebarWidth, sidebarMaxWidth);
   const sidebarCollapsed = !sidebarOpen && (sidebarViewportWidth === null || sidebarViewportWidth >= 768);
 
   return (
-    <div className="flex h-full flex-col bg-tm-rail pt-[env(safe-area-inset-top)]">
+    <div className="tm-app flex flex-col overflow-hidden bg-tm-rail pt-[env(safe-area-inset-top)]">
       <a href="#main" className="tm-skip">
         Skip to conversation
       </a>
@@ -139,8 +142,8 @@ export default function Chat() {
           <main
             id="main"
             tabIndex={-1}
-            className={`focus:outline-none min-w-0 flex-1 flex-col overflow-hidden bg-tm-card md:rounded-tl-[2px] max-md:pb-[env(safe-area-inset-bottom)] ${
-              pane ? "hidden lg:flex" : open ? "flex" : "hidden md:flex"
+            className={`@container focus:outline-none min-w-0 flex-1 flex-col overflow-hidden bg-tm-card md:rounded-tl-[2px] max-md:pb-[env(safe-area-inset-bottom)] ${
+              pane ? (detailsChannel ? "hidden xl:flex" : "hidden lg:flex") : open ? "flex" : "hidden md:flex"
             }`}
           >
             {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "tracking" ? <TrackingView /> : view === "platform" && superAdmin ? <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
@@ -230,10 +233,11 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
       <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:border-r md:border-white/10 md:shadow-[1px_0_1px_rgb(0_0_0/0.3)]">
         <AppMenu />
       </span>
-      <div className="min-w-0 max-w-[38vw] md:w-56 md:max-w-none">
+      <div className="min-w-0 shrink-0 sm:max-w-[38vw] sm:shrink md:w-56 md:max-w-none md:shrink-0">
         <CompanySwitcher />
       </div>
-      <div className="flex shrink-0 items-center">
+      {/* History arrows are desktop chrome; phones go back with each screen's own back button */}
+      <div className="hidden shrink-0 items-center md:flex">
         <button type="button" onClick={goBack} disabled={!canGoBack} title="Go back" aria-label="Go back" className="flex h-8 w-7 items-center justify-center rounded-md text-white/55 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent">
           <Icon name="arrowLeft" size={18} />
         </button>
@@ -620,7 +624,7 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
       {/* Bottom tab bar on phones, left rail from md up */}
       <nav
         aria-label="Main"
-        className={`${className} relative z-10 shrink-0 justify-around overflow-y-auto bg-tm-rail border-t border-white/10 md:border-t-0 md:border-r md:shadow-[1px_0_1px_rgb(0_0_0/0.3)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
+        className={`${className} relative z-10 shrink-0 justify-around gap-0.5 overflow-hidden bg-tm-rail px-0.5 md:overflow-x-hidden md:overflow-y-auto md:px-0 border-t border-white/10 md:border-t-0 md:border-r md:shadow-[1px_0_1px_rgb(0_0_0/0.3)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
       >
         <RailButton active={!railView && tab === "home"} onClick={() => tabTo("home")} icon="home" label="Home" dot={homeUnread} />
         <RailButton active={!railView && tab === "dms"} onClick={() => tabTo("dms")} icon="dms" label="DMs" count={dmUnread} />
@@ -638,9 +642,9 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
 }
 
 const RailButton = ({ active, onClick, icon, label, count, dot }: { active: boolean; onClick: () => void; icon: IconName; label: string; count?: number; dot?: boolean }) => (
-  <button onClick={onClick} title={label} aria-current={active ? "page" : undefined} className="group flex flex-1 flex-col items-center gap-1 rounded-xl text-[11px] font-semibold md:min-h-[52px] md:flex-none">
+  <button onClick={onClick} title={label} aria-current={active ? "page" : undefined} className="group flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl text-[10px] font-semibold min-[400px]:text-[11px] md:min-h-[52px] md:flex-none">
     <span
-      className={`relative flex h-10 w-10 items-center justify-center rounded-xl transition md:h-9 md:w-9 ${
+      className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition min-[400px]:h-10 min-[400px]:w-10 md:h-9 md:w-9 ${
         active ? "bg-white/20 text-white" : "text-white/70 group-hover:bg-white/10 group-hover:text-white"
       }`}
     >
@@ -652,7 +656,7 @@ const RailButton = ({ active, onClick, icon, label, count, dot }: { active: bool
       )}
       {!count && dot && <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-tm-card" style={railRing} />}
     </span>
-    <span className={`max-w-14 text-center leading-3 md:text-[9px] ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
+    <span className={`max-w-full truncate text-center leading-3 md:max-w-14 md:overflow-visible md:text-[9px] md:whitespace-normal ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
   </button>
 );
 

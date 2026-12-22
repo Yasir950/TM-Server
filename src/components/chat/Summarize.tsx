@@ -61,13 +61,14 @@ export function SummarizeButton({ channelId, threadId, compact }: { channelId: s
         className={
           compact
             ? "shrink-0 rounded-full p-1.5 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700"
-            : "shrink-0 rounded-xl border border-tm-line px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-tm-surface md:px-2.5 md:py-1"
+            : "shrink-0 rounded-xl border border-tm-line px-2 py-1.5 text-sm text-zinc-500 transition hover:bg-tm-surface @2xl:px-2.5 md:py-1"
         }
         title={threadId ? "Summarize this thread with AI" : "Summarize recent messages with AI"}
       >
         <span className="flex items-center gap-1.5">
           <Icon name="zap" size={16} />
-          {!compact && <span className="hidden md:inline">Summarize</span>}
+          {/* Labelled only when the conversation pane (the @container main) has room */}
+          {!compact && <span className="hidden @2xl:inline">Summarize</span>}
         </span>
       </button>
       {open && (

@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, isAdmin, type Profile } from "@/lib/supabase";
-import { Avatar, Modal, askConfirm, showAlert, Skeleton, btn, btnGhost, input } from "../ui";
+import { Avatar, Modal, askConfirm, showAlert, Skeleton, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { Icon } from "../icons";
 import { useChat } from "./store";
@@ -348,7 +348,7 @@ export default function TrackingView() {
       <button className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-tm-surface hover:text-zinc-800" onClick={() => setTick((t) => t + 1)} title="Refresh" aria-label="Refresh">
         ↻
       </button>
-      <input type="date" className={`${input} w-40 py-1.5`} value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} />
+      <input type="date" className={`${inputBase} w-40 py-1.5`} value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} />
     </span>
   );
 

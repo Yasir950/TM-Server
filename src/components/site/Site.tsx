@@ -2,8 +2,10 @@ import Link from "next/link";
 import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL } from "@/lib/brand";
 import { Icon, type IconName } from "@/components/icons";
 import { appHref } from "@/lib/domains";
+import { MobileMenu } from "./MobileMenu";
 
-// Public website chrome (app/(site)): server components only, so the marketing pages ship no app code
+// Public website chrome (app/(site)): server components, so the marketing pages ship no app code (the phone menu's
+// small MobileMenu wrapper is the one client piece)
 
 // Sign-in and sign-up live in the app at "/"; these params open the form instead of bouncing back here
 export const SIGN_IN = appHref("/?signin");
@@ -66,8 +68,8 @@ export function Header() {
             Get started
           </Link>
         </div>
-        {/* Phones: a disclosure menu, no client JS needed */}
-        <details className="group relative ml-auto md:hidden">
+        {/* Phones: a disclosure menu that closes itself once a link is tapped */}
+        <MobileMenu className="group relative ml-auto md:hidden">
           <summary className="flex h-10 w-10 list-none items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 [&::-webkit-details-marker]:hidden" aria-label="Menu">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <path d="M4 7h16M4 12h16M4 17h16" className="group-open:hidden" />
@@ -89,7 +91,7 @@ export function Header() {
               </Link>
             </div>
           </div>
-        </details>
+        </MobileMenu>
       </div>
     </header>
   );
