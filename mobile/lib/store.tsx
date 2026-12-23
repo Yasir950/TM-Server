@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import { emitResync, onResync } from "./resync";
-import { supabase, displayName, mentionsMe, type AppNotification, type Meeting, type Project, type Channel, type Company, type Member, type Membership, type Message, type Plan, type Profile } from "./supabase";
+import { supabase, setActiveCompany, displayName, mentionsMe, type AppNotification, type Meeting, type Project, type Channel, type Company, type Member, type Membership, type Message, type Plan, type Profile } from "./supabase";
 
 type Counts = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows
@@ -16,6 +17,8 @@ type ChatState = {
   company: Company | null;
   plan: Plan | null;
   companies: Company[];
+  // Unread conversations and mentions in each of the user's other workspaces, for the switcher
+  companyUnread: Record<string, { unread: number; mentions: number }>;
   members: Record<string, Member>;
   superAdmin: boolean;
   channels: Record<string, Channel>;
@@ -44,7 +47,8 @@ type ChatState = {
   // Closes a DM for this person only (it comes back with the next message, or when opened)
   closeDm: (channelId: string) => void;
   reload: () => Promise<void>;
-  switchCompany: (id: string) => Promise<void>;
+  // Resolves false when the switch was refused (not a member)
+  switchCompany: (id: string) => Promise<boolean>;
   channelTitle: (c?: Channel) => string;
 };
 
@@ -62,6 +66,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const [company, setCompany] = useState<Company | null>(null);
   const [plans, setPlans] = useState<Record<string, Plan>>({});
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [companyUnread, setCompanyUnread] = useState<Record<string, { unread: number; mentions: number }>>({});
   const [members, setMembers] = useState<Record<string, Member>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
   const [channels, setChannels] = useState<Record<string, Channel>>({});
@@ -92,25 +97,57 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
 
   // Resolves true when everything loaded. A failed fetch (a network blip, a server error) changes nothing: the data
   // already on screen stays, and the first load shows a retry screen instead of an endless spinner.
+  const loadCompanyUnread = useCallback(async () => {
+    const { data, error } = await supabase.rpc("company_unreads");
+    if (error) return;
+    setCompanyUnread(
+      Object.fromEntries((data ?? []).map((r: { company_id: string; unread_channels: number; mentions: number }) => [r.company_id, { unread: Number(r.unread_channels), mentions: Number(r.mentions) }])),
+    );
+  }, []);
+  const companyUnreadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // The workspace this device shows: its own choice (kept on the device), else the account's last-used one
+  // (profiles.current_company_id), else the first. Another device switching doesn't move this one.
+  const companyKey = `tm-company:${uid}`;
+  const activeCompanyRef = useRef<string | null | undefined>(undefined);
+  const pickCompany = useCallback(
+    async (cos: Company[], fallback: string | null) => {
+      if (activeCompanyRef.current === undefined) activeCompanyRef.current = await AsyncStorage.getItem(companyKey).catch(() => null);
+      const ids = new Set(cos.map((c) => c.id));
+      const co = [activeCompanyRef.current, fallback].find((id) => id && ids.has(id)) ?? cos[0]?.id ?? null;
+      activeCompanyRef.current = co;
+      setActiveCompany(co);
+      if (co) AsyncStorage.setItem(companyKey, co).catch(() => {});
+      return co;
+    },
+    [companyKey],
+  );
+
   const reload = useCallback(async (): Promise<boolean> => {
     const seq = ++reloadSeq.current;
     try {
-      const [rProfs, rMems, rCounts, rPrev, rCos, rDir, rSa, rPlans] = await Promise.all([
+      // First which workspace: the directory and channels below are that workspace's
+      const [rOwn, rCos, rSa] = await Promise.all([
+        supabase.from("profiles").select("current_company_id").eq("id", uid).maybeSingle(),
+        supabase.from("companies").select("*").order("name"),
+        supabase.rpc("is_super_admin"),
+      ]);
+      if ([rOwn, rCos, rSa].some((r) => r.error)) throw new Error("load failed");
+      const co = await pickCompany(rCos.data ?? [], rOwn.data?.current_company_id ?? null);
+      const [rProfs, rMems, rCounts, rPrev, rDir, rPlans] = await Promise.all([
         supabase.from("profiles").select("*"),
         supabase.from("channel_members").select("*").eq("user_id", uid),
         supabase.rpc("unread_counts"),
         supabase.rpc("channel_previews"),
-        supabase.from("companies").select("*").order("name"),
         supabase.rpc("company_directory"),
-        supabase.rpc("is_super_admin"),
         supabase.from("plans").select("*"),
         loadThreadUnread(),
+        loadCompanyUnread(),
       ]);
-      if ([rProfs, rMems, rCounts, rPrev, rCos, rDir, rSa, rPlans].some((r) => r.error) || !rProfs.data?.some((p) => p.id === uid)) throw new Error("load failed");
+      if ([rProfs, rMems, rCounts, rPrev, rDir, rPlans].some((r) => r.error) || !rProfs.data?.some((p) => p.id === uid)) throw new Error("load failed");
       const { data: profs } = rProfs;
       const allMems = rMems.data;
       const sa = rSa.data;
-      const co = (profs ?? []).find((p) => p.id === uid)?.current_company_id ?? null;
       // Super admins get every conversation in the company so they can open any; lists still show only their own
       const q = supabase.from("channels").select("*").eq("company_id", co ?? "00000000-0000-0000-0000-000000000000");
       const { data: chans, error: chansError } = await (sa ? q : q.in("id", (allMems ?? []).map((m) => m.channel_id)));
@@ -130,7 +167,10 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       setMembers(dirMap);
       setProfiles(
         Object.fromEntries(
-          (profs ?? []).filter((p) => p.id === uid || dirMap[p.id]).map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member") }]),
+          (profs ?? [])
+            .filter((p) => p.id === uid || dirMap[p.id])
+            // The account's current_company_id is its last-used workspace; on this device, the one on screen
+            .map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member"), ...(p.id === uid && co ? { current_company_id: co } : {}) }]),
         ),
       );
       setMemberships(Object.fromEntries((allMems ?? []).filter((m) => inCo.has(m.channel_id)).map((m) => [m.channel_id, m])));
@@ -147,7 +187,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       if (seq === reloadSeq.current) setLoadFailed(true);
       return false;
     }
-  }, [uid, loadThreadUnread]);
+  }, [uid, loadThreadUnread, loadCompanyUnread, pickCompany]);
 
   const reloadAll = useCallback(async () => {
     await reload();
@@ -206,13 +246,21 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
     [updateMembership],
   );
 
+  // Also records it as the account's last-used workspace (what a new device opens on); that RPC checks membership
   const switchCompany = useCallback(
     async (id: string) => {
       const { error } = await supabase.rpc("switch_company", { p_company: id });
-      if (error) return alert(error.message);
+      if (error) {
+        alert(error.message);
+        return false;
+      }
+      activeCompanyRef.current = id;
+      setActiveCompany(id);
+      await AsyncStorage.setItem(companyKey, id).catch(() => {});
       await reload();
+      return true;
     },
-    [reload],
+    [reload, companyKey],
   );
 
   useEffect(() => {
@@ -231,7 +279,14 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .channel("global")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, ({ new: row }) => {
         const msg = row as Message;
-        if (!mems.current[msg.channel_id]) return;
+        // Somewhere else, maybe another workspace: refresh the switcher's badges (batched)
+        if (!mems.current[msg.channel_id]) {
+          if (msg.user_id !== uid || msg.bot_name) {
+            clearTimeout(companyUnreadTimer.current);
+            companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
+          }
+          return;
+        }
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) loadThreadUnread();
         if (msg.parent_id && !msg.also_in_channel) return;
         setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at, bot_name: msg.bot_name } }));
@@ -288,7 +343,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       sub.remove();
       supabase.removeChannel(db);
     };
-  }, [uid, reload, loadThreadUnread]);
+  }, [uid, reload, loadThreadUnread, loadCompanyUnread]);
 
   // The first load failed: try again with growing pauses (the retry screen has a button too)
   const attempts = useRef(0);
@@ -433,6 +488,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
             company,
             plan,
             companies,
+            companyUnread,
             members,
             superAdmin,
             channels,
@@ -460,7 +516,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
             channelTitle,
           }
         : null,
-    [uid, profiles, company, plan, companies, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, channelTitle],
+    [uid, profiles, company, plan, companies, companyUnread, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, channelTitle],
   );
 
   if (!loaded || !value) return <>{typeof fallback === "function" ? fallback({ failed: loadFailed, retry: () => void reload() }) : fallback}</>;

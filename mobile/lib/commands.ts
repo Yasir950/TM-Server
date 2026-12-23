@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { supabase, isGeneral, WEB_URL, type Channel, type Profile } from "./supabase";
+import { supabase, isGeneral, WEB_URL, type Channel, type Profile, companyHeaders } from "./supabase";
 
 // Port of src/components/chat/commands.ts
 export type CommandCtx = { me: Profile; channel?: Channel; profiles: Record<string, Profile>; reload: () => Promise<void> };
@@ -151,7 +151,7 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
       const { data: s } = await supabase.auth.getSession();
       const res = await fetch(`${WEB_URL}/api/ai/summarize`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
         body: JSON.stringify({ channelId: channel!.id }),
       });
       const out = await res.json().catch(() => ({ error: "Summary failed" }));

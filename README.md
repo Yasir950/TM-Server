@@ -4,7 +4,7 @@ Next.js 16 + Supabase (Auth, Postgres, Realtime, Storage).
 
 ## Phase 1 (core messaging)
 
-- Email/password auth, auto profile + auto-join `#general`
+- Passwordless auth (email + emailed code), auto profile + auto-join `#general`; one account can belong to several workspaces
 - Public/private channels: create, browse, join, leave, topic, members, mute
 - 1:1, self and group DMs (up to 9 people)
 - Messages: Slack-style formatting, edit/delete, emoji reactions, @mentions with autocomplete
@@ -66,12 +66,12 @@ the admin origin after the session is established.
 
 ### Authentication email branding
 
-The local Supabase config uses the branded confirmation and password-recovery templates in
-`supabase/templates/confirmation.html` and `supabase/templates/recovery.html`. The logo is loaded from
+The local Supabase config uses the branded sign-up and sign-in code templates in
+`supabase/templates/confirmation.html` and `supabase/templates/magic_link.html` (codes only, no links). The logo is loaded from
 `{{ .SiteURL }}/logo.png`, so keep the Supabase Site URL set to the public app origin.
 
 For the hosted project, add these designs in Supabase Dashboard → Authentication → Emails → Templates
-(Confirm signup and Reset Password); the local templates are not automatically synced to the hosted project.
+(Confirm signup and Magic Link); the local templates are not automatically synced to the hosted project.
 To send hosted confirmation and recovery emails through Resend, verify `workchime.app` in Resend and set
 these values under Supabase Dashboard → Authentication → SMTP Settings:
 

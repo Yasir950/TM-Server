@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
 import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -20,24 +19,13 @@ const PAUSE: [number, string][] = [
 
 export default function You() {
   const C = useColors();
-  const { me, company, companies, superAdmin, switchCompany } = useChat();
+  const { me, company, companies, companyUnread, superAdmin } = useChat();
   useExpiry(me);
   const theme = useThemePref();
   const status = activeStatus(me);
   const paused = inDnd(me);
-  // "Add or join a company" only where it can work. A person belongs to one company at a time, so for anyone active in
-  // a company, creating or joining another always failed. Super admins reach every company without a membership row:
-  // they get it unless they are active in a company themselves (checked each time this screen is shown).
-  const [canAdd, setCanAdd] = useState(false);
-  useEffect(() => {
-    if (!superAdmin) return setCanAdd(false);
-    supabase
-      .from("company_members")
-      .select("company_id", { count: "exact", head: true })
-      .eq("user_id", me.id)
-      .eq("status", "active")
-      .then(({ count, error }) => setCanAdd(!error && count === 0));
-  }, [superAdmin, me.id, company?.id]);
+  // What's new in the user's other workspaces
+  const elsewhere = companies.filter((c) => c.id !== company?.id && (companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions)).length;
   const setDnd = (hours: number | null) => supabase.from("profiles").update({ dnd_until: hours ? new Date(Date.now() + hours * 3600_000).toISOString() : null }).eq("id", me.id).then();
 
   return (
@@ -76,14 +64,14 @@ export default function You() {
       {company && <Row icon="briefcase" text={`${company.name} · people & invites`} onPress={() => router.push("/company")} />}
       {company && isAdmin(me) && <Row icon="tool" text="Admin" onPress={() => router.push("/admin")} />}
       {superAdmin && <Row icon="shield" text="Super admin" onPress={() => router.push("/super-admin")} />}
-      {(!company || (superAdmin && canAdd)) && <Row icon="plus" text="Add or join a company" onPress={() => router.push("/workspace")} />}
-      {companies.length > 1 && (
-        <>
-          <Section title="Switch workspace" />
-          {companies.map((co) => (
-            <Row key={co.id} icon={co.id === company?.id ? "check" : undefined} text={co.name} onPress={() => co.id !== company?.id && switchCompany(co.id)} />
-          ))}
-        </>
+      {companies.length > 0 ? (
+        <Row
+          icon="layers"
+          text={companies.length > 1 ? `Workspaces (${companies.length})${elsewhere ? ` · new in ${elsewhere}` : ""}` : "Add or join another company"}
+          onPress={() => router.push(companies.length > 1 ? "/workspaces" : "/workspace")}
+        />
+      ) : (
+        <Row icon="plus" text="Add or join a company" onPress={() => router.push("/workspace")} />
       )}
       <View style={{ padding: 20 }}>
         <Button title="Sign out" onPress={signOut} />

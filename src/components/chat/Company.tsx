@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase, displayName, activeStatus, inDnd, isAdmin, uploadImage, friendlyError, type Company, type Profile, type Role } from "@/lib/supabase";
+import { supabase, companyHeaders, displayName, activeStatus, inDnd, isAdmin, uploadImage, friendlyError, type Company, type Profile, type Role } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
 import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnDanger, btnGhost, input, showAlert, inputBase } from "../ui";
 import { plural } from "@/lib/format";
@@ -126,7 +126,7 @@ const Card = ({ title, children }: { title: string; children: React.ReactNode })
 // Onboarding: shown until the user belongs to a company -------------------
 
 export function Onboarding({ onClose }: { onClose?: () => void }) {
-  const { me, reload, superAdmin } = useChat();
+  const { me, reload, superAdmin, switchCompany } = useChat();
   const dark = useResolvedTheme() === "dark";
   const [tab, setTab] = useState<"create" | "invite" | "find">("create");
   const [name, setName] = useState("");
@@ -164,13 +164,15 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
     supabase.from("join_requests").select("company_id,status,created_at").then(({ data }) => setRequests(data ?? []));
   }, [superAdmin]);
 
-  const run = async (p: () => PromiseLike<{ error: { message: string } | null }>) => {
+  // create_company and accept_invite answer with the company's id: open it (in this tab; other tabs and devices
+  // stay where they are)
+  const run = async (p: () => PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
     if (busy) return false;
     setError("");
     setBusy(true);
-    const { error } = await p();
+    const { data, error } = await p();
     if (error) return setBusy(false), setError(friendlyError(error)), false;
-    await reload();
+    if (typeof data !== "string" || !(await switchCompany(data))) await reload();
     setBusy(false);
     onClose?.();
     return true;
@@ -274,7 +276,7 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
 
 // Accepts an invite opened from a link (saved before sign-in by lib/supabase)
 export function InviteFromUrl() {
-  const { reload } = useChat();
+  const { reload, switchCompany } = useChat();
   const [token, setToken] = useState<string | null>(readInvite);
   const [info, setInfo] = useState<{ company_name: string; company_logo: string | null; role: Role; valid: boolean } | null>(null);
   const [error, setError] = useState("");
@@ -302,10 +304,10 @@ export function InviteFromUrl() {
             <button
               className={btn}
               onClick={async () => {
-                const { error } = await supabase.rpc("accept_invite", { p_token: token });
+                const { data, error } = await supabase.rpc("accept_invite", { p_token: token });
                 if (error) return setError(friendlyError(error));
                 close();
-                await reload();
+                if (!data || !(await switchCompany(data))) await reload();
               }}
             >
               Join {info.company_name}
@@ -320,28 +322,17 @@ export function InviteFromUrl() {
 // Top bar workspace switcher -----------------------------------------------
 
 export function CompanySwitcher() {
-  const { me, company, companies, superAdmin, switchCompany, setView } = useChat();
+  const { company, companies, companyUnread, switchCompany, setView } = useChat();
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  // "Add or join a company" only where it can work. A person belongs to one company at a time, so for anyone active in
-  // a company, creating or joining another always failed. Super admins reach every company without a membership row:
-  // they get it unless they are active in a company themselves (checked each time the menu opens).
-  const [canAdd, setCanAdd] = useState(false);
-  const meId = me.id;
-  useEffect(() => {
-    if (!open || !superAdmin) return;
-    supabase
-      .from("company_members")
-      .select("company_id", { count: "exact", head: true })
-      .eq("user_id", meId)
-      .eq("status", "active")
-      .then(({ count, error }) => setCanAdd(!error && count === 0));
-  }, [open, superAdmin, meId]);
+  // Something new in another workspace: a dot on the logo, like the badges beside each workspace in the menu
+  const elsewhere = companies.some((c) => c.id !== company?.id && (companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions));
   return (
     <div className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-white/10">
-        <span className="shrink-0">
+        <span className="relative shrink-0">
           <CompanyLogo company={company} size={32} />
+          {elsewhere && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-tm-rail" aria-label="New activity in another workspace" />}
         </span>
         {/* Phones show just the logo: the name would truncate to nothing beside the search field */}
         <span className="hidden truncate text-lg font-semibold text-white sm:inline">{company?.name}</span>
@@ -349,21 +340,29 @@ export function CompanySwitcher() {
       </button>
       {open && (
         <div className="tm-pop tm-float absolute top-10 left-0 z-40 w-64 max-w-[calc(100vw-1rem)] rounded-2xl bg-tm-card p-2 text-sm" onMouseLeave={() => setOpen(false)}>
-          {companies.map((c) => (
-            <button key={c.id} onClick={() => (setOpen(false), c.id !== company?.id && switchCompany(c.id))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-tm-blue-light">
-              <CompanyLogo company={c} size={22} />
-              <span className="flex-1 truncate text-left">{c.name}</span>
-              {c.id === company?.id && <span className="text-tm-blue">✓</span>}
-            </button>
-          ))}
+          <div className="max-h-[60vh] overflow-y-auto">
+            {companies.map((c) => {
+              const badge = c.id === company?.id ? null : companyUnread[c.id];
+              return (
+                <button key={c.id} onClick={() => (setOpen(false), c.id !== company?.id && switchCompany(c.id))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-tm-blue-light">
+                  <CompanyLogo company={c} size={22} />
+                  <span className={`flex-1 truncate text-left ${badge?.unread ? "font-semibold" : ""}`}>{c.name}</span>
+                  {badge?.mentions ? (
+                    <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white" aria-label={`${badge.mentions} mentions`}>{badge.mentions}</span>
+                  ) : badge?.unread ? (
+                    <span className="h-2 w-2 rounded-full bg-zinc-400" aria-label="Unread messages" />
+                  ) : null}
+                  {c.id === company?.id && <span className="text-tm-blue">✓</span>}
+                </button>
+              );
+            })}
+          </div>
           <div className="my-1 h-px bg-tm-line" />
           <button onClick={() => (setOpen(false), setView("company"))} className="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">Company details</button>
-          {superAdmin && canAdd && (
-            <button onClick={() => (setOpen(false), setAdding(true))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">
-              <Icon name="plus" size={15} className="text-zinc-500" />
-              Add or join a company
-            </button>
-          )}
+          <button onClick={() => (setOpen(false), setAdding(true))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">
+            <Icon name="plus" size={15} className="text-zinc-500" />
+            Add or join a company
+          </button>
         </div>
       )}
       {adding && <Onboarding onClose={() => setAdding(false)} />}
@@ -556,7 +555,7 @@ export async function emailInvites(tokens: string[]): Promise<{ sent: string[]; 
   const { data: s } = await supabase.auth.getSession();
   const res = await fetch("/api/invites/email", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
     body: JSON.stringify({ tokens }),
   }).catch(() => null);
   const body = (await res?.json().catch(() => null)) as { sent?: string[]; failed?: string[]; error?: string } | null;

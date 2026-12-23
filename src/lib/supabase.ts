@@ -1,10 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { getAuthCookieDomain } from "@/lib/domains";
+import { COMPANY_HEADER } from "@/lib/company-header";
 
-// Read before the client consumes and clears the URL hash: true when the page was opened from a password reset email
-export const openedFromRecoveryLink = typeof window !== "undefined" && /[#&]type=recovery\b/.test(window.location.hash);
-
-// Keep an invite token from the URL through sign-up and email confirmation; components/chat/Company.tsx accepts it
+// Keep an invite token from the URL through sign-in; components/chat/Company.tsx accepts it
 if (typeof window !== "undefined") {
   const invite = new URLSearchParams(window.location.search).get("invite");
   try {
@@ -60,9 +58,29 @@ function createCrossSubdomainStorage() {
   };
 }
 
+// The workspace this tab is working in. Sent with every database request (x-workchime-company), so the database's
+// current_company() answers for this tab even when another tab or device has switched to a different workspace
+// (supabase/migrations/20261227000000_multi_workspace.sql). Set by the chat store once it knows the workspace.
+let activeCompany: string | null = null;
+export const setActiveCompany = (id: string | null) => {
+  activeCompany = id;
+};
+// For the app's own API routes that act on the caller's workspace (they pass it on to the database)
+export const companyHeaders = (): Record<string, string> => (activeCompany ? { [COMPANY_HEADER]: activeCompany } : {});
+
+// Only REST (PostgREST) requests carry it: Auth and Storage don't read it
+const companyFetch: typeof fetch = (input, init) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (!activeCompany || !url.includes("/rest/v1/")) return fetch(input, init);
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.set(COMPANY_HEADER, activeCompany);
+  return fetch(input, { ...init, headers });
+};
+
 const crossSubdomainStorage = createCrossSubdomainStorage();
 export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
   auth: crossSubdomainStorage ? { storage: crossSubdomainStorage } : undefined,
+  global: { fetch: companyFetch },
 });
 
 export type Profile = {

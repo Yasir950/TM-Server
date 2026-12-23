@@ -3,8 +3,27 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import { createClient } from "@supabase/supabase-js";
 
+// The workspace this device is working in, sent with every database request so the database's current_company()
+// answers for this device even when another one has switched elsewhere (supabase/migrations/*_multi_workspace.sql).
+// Same as src/lib/supabase.ts; set by the store (lib/store.tsx).
+export const COMPANY_HEADER = "x-workchime-company";
+let activeCompany: string | null = null;
+export const setActiveCompany = (id: string | null) => {
+  activeCompany = id;
+};
+// For the web app's API routes that act on the caller's workspace
+export const companyHeaders = (): Record<string, string> => (activeCompany ? { [COMPANY_HEADER]: activeCompany } : {});
+const companyFetch: typeof fetch = (input, init) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
+  if (!activeCompany || !url.includes("/rest/v1/")) return fetch(input, init);
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  headers.set(COMPANY_HEADER, activeCompany);
+  return fetch(input, { ...init, headers });
+};
+
 export const supabase = createClient(process.env.EXPO_PUBLIC_SUPABASE_URL!, process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!, {
   auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false },
+  global: { fetch: companyFetch },
 });
 
 // Tokens only refresh while the app is in the foreground, or while a call runs in the background:

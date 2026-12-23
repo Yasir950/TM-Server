@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { asCaller } from "@/lib/company-header";
 import { APP_NAME } from "@/lib/brand";
 import { sendMail } from "@/lib/mailer";
 import { renderEmail, renderText, ADMIN_ORIGIN, type EmailContent } from "@/lib/email-layout";
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },
-    global: token ? { headers: { Authorization: `Bearer ${token}` } } : undefined,
+    global: token ? { headers: asCaller(req, token) } : undefined,
   });
 
   // From inside the app: an admin asking to move their company to another plan

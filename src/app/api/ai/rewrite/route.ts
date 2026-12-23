@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { asCaller } from "@/lib/company-header";
 import { checkAiAccess, generateText, readJsonObject, UUID_RE } from "@/lib/ai";
 
 // How each option changes the draft
@@ -35,7 +36,7 @@ export async function POST(req: NextRequest) {
 
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: asCaller(req, token) },
   });
   // Same paid-plan gate as summaries
   const denied = await checkAiAccess(supabase, channelId, "ai_summaries", "AI writing help is available on the Pro plan. Ask an admin to upgrade.");

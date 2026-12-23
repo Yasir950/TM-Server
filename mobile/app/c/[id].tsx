@@ -15,7 +15,7 @@ import { isExpoGo } from "@/lib/runtime";
 export default function ChannelScreen() {
   const C = useColors();
   const { id, m } = useLocalSearchParams<{ id: string; m?: string }>();
-  const { me, uid, channels, channelTitle, dmMembers, meetings } = useChat();
+  const { me, uid, channels, channelTitle, dmMembers, meetings, companies, switchCompany } = useChat();
   const now = useNow(15_000);
   const { huddles } = useCall();
   // A permalink, search result or archived channel can open a channel this person isn't in, which the store doesn't
@@ -30,11 +30,17 @@ export default function ChannelScreen() {
       .select("*")
       .eq("id", id)
       .maybeSingle()
-      .then(({ data }) => live && setOutside(data && data.company_id === me.current_company_id ? (data as Channel) : null));
+      .then(async ({ data }) => {
+        if (!live) return;
+        // In another of the user's workspaces (a notification or link from there): switch this device to it. The
+        // conversation then arrives with the reload, or this runs again for the new workspace.
+        if (data && data.company_id !== me.current_company_id && companies.some((co) => co.id === data.company_id) && (await switchCompany(data.company_id))) return;
+        if (live) setOutside(data && data.company_id === me.current_company_id ? (data as Channel) : null);
+      });
     return () => {
       live = false;
     };
-  }, [id, known, me.current_company_id]);
+  }, [id, known, me.current_company_id, companies, switchCompany]);
   const c = known ?? outside ?? undefined;
   const inCall = huddles[id]?.length ?? 0;
   // A live meeting here already has its own banner with a Join button: no second "Join" strip under it

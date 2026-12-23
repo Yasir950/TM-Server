@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useState } from "react";
-import { supabase, isAdmin } from "@/lib/supabase";
+import { supabase, companyHeaders, isAdmin } from "@/lib/supabase";
 import { Modal, btn, btnGhost } from "../ui";
 import { Icon } from "../icons";
 import { useChat } from "./store";
@@ -11,7 +11,7 @@ export async function fetchSummary(channelId: string, threadId?: string): Promis
   const { data: s } = await supabase.auth.getSession();
   const res = await fetch("/api/ai/summarize", {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
     body: JSON.stringify({ channelId, threadId }),
   }).catch(() => null);
   if (!res) return { error: "Could not reach the server. Check your connection." };

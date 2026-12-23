@@ -9,7 +9,7 @@ interoperate with web and desktop. Bundle id / package: `app.workchime.mobile`, 
 
 Summarised from [mobile/README.md](../mobile/README.md) and the screens below:
 
-- Sign in, sign up, password reset; create a workspace, join with an invite, or find one by handle.
+- Sign in and sign up through the browser (email and an emailed code, no password; see [Authentication](authentication.md)); create a workspace, join with an invite, or find one by handle; belong to several workspaces and switch between them (tap the workspace name on Home).
 - Home with search, Threads, Saved, Reminders, Meetings, Projects, My tasks, then Starred / Channels / DMs with unread and mention badges.
 - Conversations with realtime messages, formatting, threads, reactions, edit/delete/pin/save/mark unread, image/video/file
   uploads, voice clips, @mention and /command autocomplete, drafts, link previews, Block Kit and call summaries.
@@ -104,7 +104,7 @@ Expo Go…"). A development build (`eas build --profile development`, then `npx 
 | `threads.tsx` | `/threads` | Followed threads with unread reply counts |
 | `reminders.tsx` | `/reminders` | Reminders (also via `/remind`) |
 | `status.tsx` | `/status` | Set a status (modal) |
-| `profile.tsx` | `/profile` | Edit profile, photo, email, password |
+| `profile.tsx` | `/profile` | Edit profile, photo, email |
 | `meetings.tsx` | `/meetings` | Meetings list |
 | `schedule.tsx` | `/schedule` | Schedule a meeting (modal); `?c=` preselects |
 | `call/[id].tsx` | `/call/:id` | Full-screen call; `?from=` shows Answer/Decline first |

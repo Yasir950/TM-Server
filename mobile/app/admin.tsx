@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
 import { Text, TextInput, MONO } from "@/components/Text";
-import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile } from "@/lib/supabase";
+import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile, companyHeaders } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
 import { dayLabel, timeOf } from "@/lib/format";
@@ -117,7 +117,7 @@ function PlanCard({ notify }: { notify: Notify }) {
     const { data: s } = await supabase.auth.getSession();
     const res = await fetch(`${WEB_URL}/api/contact`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
       body: JSON.stringify({ kind: "upgrade", plan: next, message: note }),
     });
     const out = await res.json().catch(() => ({}));

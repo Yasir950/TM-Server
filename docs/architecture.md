@@ -120,10 +120,8 @@ public/
 
 [src/app/app/page.tsx](../src/app/app/page.tsx) is a client component wrapped in `Suspense`:
 
-1. If the URL has `?token_hash=…&type=…` (links from the auth email templates), it calls `supabase.auth.verifyOtp`
-   itself, so emails only ever link to the app's own domain. A recovery token switches to the "set new password"
-   screen. If `localStorage["tm-after-confirm"]` holds a same-origin URL (sign-up started on `/desktop-auth`), it
-   returns there.
+1. If the URL has `?token_hash=…&type=…` (links in auth emails sent before sign-in moved to emailed codes), it calls
+   `supabase.auth.verifyOtp` itself, which signs the person in.
 2. It reads the session and subscribes to auth changes.
 3. Signed-out visitors on a host that is not the app/admin host, with no query/hash, outside the desktop app and not
    in standalone PWA mode, are sent to the public site (`/`).
@@ -466,7 +464,7 @@ See [Notifications](notifications.md).
 | --- | --- |
 | Local setup, env vars, Supabase, deployment | [setup-and-deployment.md](setup-and-deployment.md) |
 | Tables, RLS, RPCs, migrations | [database.md](database.md) |
-| Sign-in, sign-up, password reset | [authentication.md](authentication.md) |
+| Sign-in and sign-up by emailed code | [authentication.md](authentication.md) |
 | Companies, invites, members, roles | [companies-and-members.md](companies-and-members.md) |
 | Plans and limits | [plans-and-billing.md](plans-and-billing.md) |
 | Channels and DMs | [channels-and-dms.md](channels-and-dms.md) |

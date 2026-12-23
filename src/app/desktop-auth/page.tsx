@@ -9,11 +9,13 @@ import { LoadingScreen, Logo, btn, btnGhost } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
 import { appHref } from "@/lib/domains";
 
-// Browser half of desktop sign-in: desktop/main.js opens this page with ?state=…. Once the user is signed in
-// here, it hands the desktop app a one-time token through a workchime://auth link.
+// Browser half of app sign-in, like Slack's: the desktop app (desktop/main.js) and the mobile app
+// (mobile/lib/browserSignIn.ts, which adds &app=mobile) open this page with ?state=…. Once the user is signed in here,
+// it hands the app a one-time token through a workchime://auth link; the app checks the state it sent.
 export default function DesktopAuth() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [state] = useState(() => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("state")));
+  const [appName] = useState(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("app") === "mobile" ? "mobile app" : "desktop app"));
   const [link, setLink] = useState<string | null>(null);
   const [error, setError] = useState("");
   // Hand off only once the person chose this account: right after signing in here, or by clicking Continue when the
@@ -42,7 +44,7 @@ export default function DesktopAuth() {
       const res = await fetch("/api/desktop-auth", { method: "POST", headers: { authorization: `Bearer ${token}` } });
       const body = await res.json().catch(() => ({}));
       if (!live) return;
-      if (!res.ok) return setError(body.error ?? "Something went wrong. Try again from the desktop app.");
+      if (!res.ok) return setError(body.error ?? `Something went wrong. Try again from the ${appName}.`);
       const url = `workchime://auth?state=${encodeURIComponent(state)}&token_hash=${encodeURIComponent(body.token_hash)}`;
       setLink(url);
       window.location.href = url;
@@ -50,21 +52,21 @@ export default function DesktopAuth() {
     return () => {
       live = false;
     };
-  }, [userId, state, go]);
+  }, [userId, state, go, appName]);
 
   if (session === undefined) return <LoadingScreen />;
   if (!state)
     return (
-      <Shell title={`Sign in to the ${APP_NAME} desktop app`}>
-        <p className="text-sm text-zinc-500">Open the desktop app and click “Sign in with your browser” to start.</p>
+      <Shell title={`Sign in to the ${APP_NAME} ${appName}`}>
+        <p className="text-sm text-zinc-500">Open the {appName} and tap “Sign in with your browser” to start.</p>
         <Link href={appHref("/")} className={`${btn} mt-6 inline-block`}>Go to {APP_NAME}</Link>
       </Shell>
     );
-  // Email confirmation and password reset links come back to this page, keeping the desktop sign-in going
-  if (!session) return <Auth redirectTo={window.location.href} />;
+  // The emailed code is entered right here, so the app's sign-in carries on in this tab
+  if (!session) return <Auth redirectTo={window.location.href} signup={new URLSearchParams(window.location.search).has("signup")} />;
 
   return (
-    <Shell title={error ? "Couldn't sign in the desktop app" : go ? `Opening ${APP_NAME}…` : `Sign in to the ${APP_NAME} desktop app`}>
+    <Shell title={error ? `Couldn't sign in the ${appName}` : go ? `Opening ${APP_NAME}…` : `Sign in to the ${APP_NAME} ${appName}`}>
       {error ? (
         <p className="text-sm text-red-600">{error}</p>
       ) : !go ? (

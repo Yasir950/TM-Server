@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase, displayName, withMentionNames, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
+import { supabase, setActiveCompany, displayName, withMentionNames, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
 import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
@@ -34,6 +34,8 @@ type ChatState = {
   // The current company's plan and its limits (null until there is a company)
   plan: Plan | null;
   companies: Company[];
+  // Unread conversations and mentions in each of the user's other workspaces, for the switcher's badges
+  companyUnread: Record<string, { unread: number; mentions: number }>;
   members: Record<string, Member>;
   // Platform operator: sees every company and is owner of each (supabase/migrations/*_super_admin.sql)
   superAdmin: boolean;
@@ -256,6 +258,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   // Presence, rings and call rooms are scoped to this company
   const realtimeCompany = company?.id ?? null;
   const [companies, setCompanies] = useState<Company[]>([]);
+  const [companyUnread, setCompanyUnread] = useState<Record<string, { unread: number; mentions: number }>>({});
   const [members, setMembers] = useState<Record<string, Member>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
   const [memberCard, setMemberCard] = useState<string | null>(null);
@@ -389,20 +392,71 @@ export function ChatProvider({ session, children }: { session: Session; children
   // so these are laid over its result. `settled` is the reload number at the time the write finished (Infinity while it is still running).
   const pendingMem = useRef(new Map<string, { patch: Partial<Membership>; settled: number; token: object }>());
 
+  const companyUnreadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const loadCompanyUnread = useCallback(async () => {
+    const { data, error } = await supabase.rpc("company_unreads");
+    if (error) return;
+    setCompanyUnread(
+      Object.fromEntries((data ?? []).map((r: { company_id: string; unread_channels: number; mentions: number }) => [r.company_id, { unread: Number(r.unread_channels), mentions: Number(r.mentions) }])),
+    );
+  }, []);
+
+  // The workspace this tab shows. A person can belong to several; each tab keeps its own (sessionStorage), and a new
+  // tab opens the one last used in this browser, else the account's last-used one (profiles.current_company_id).
+  const companyKey = `tm-company:${uid}`;
+  const activeCompanyRef = useRef<string | null>(null);
+  const pickCompany = useCallback(
+    (cos: Company[], fallback: string | null) => {
+      const ids = new Set(cos.map((c) => c.id));
+      let stored: (string | null)[] = [];
+      try {
+        stored = [sessionStorage.getItem(companyKey), localStorage.getItem(companyKey)];
+      } catch {}
+      const co = [activeCompanyRef.current, ...stored, fallback].find((id) => id && ids.has(id)) ?? cos[0]?.id ?? null;
+      activeCompanyRef.current = co;
+      setActiveCompany(co);
+      try {
+        if (co) sessionStorage.setItem(companyKey, co);
+      } catch {}
+      return co;
+    },
+    [companyKey],
+  );
+
   const reload = useCallback(async () => {
     const seq = ++reloadSeq.current;
-    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: cos }, { data: dir }, { data: sa }, , { data: planRows }] = await Promise.all([
+    // First which workspace: everything after it (directory, channels) is that workspace's
+    const [{ data: own }, { data: cos }, { data: sa }] = await Promise.all([
+      supabase.from("profiles").select("current_company_id").eq("id", uid).maybeSingle(),
+      supabase.from("companies").select("*").order("name"),
+      supabase.rpc("is_super_admin"),
+    ]);
+    // Every company the user is active in (super admins: every company)
+    const mine = cos ?? [];
+    const before = activeCompanyRef.current;
+    const co = pickCompany(mine, own?.current_company_id ?? null);
+    // The workspace on screen went away (left, removed, deactivated, deleted) and another one took its place:
+    // nothing open belongs to it any more
+    if (before && co && before !== co) {
+      setActiveId(null);
+      setOpenedId(null);
+      setThread(null);
+      setMemberCard(null);
+      setChannelDetails(null);
+      setViewState(null);
+      setProjectId(null);
+      setTaskId(null);
+    }
+    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: dir }, , { data: planRows }] = await Promise.all([
       supabase.from("profiles").select("*"),
       supabase.from("channel_members").select("*").eq("user_id", uid),
       supabase.rpc("unread_counts"),
       supabase.rpc("channel_previews"),
-      supabase.from("companies").select("*").order("name"),
       supabase.rpc("company_directory"),
-      supabase.rpc("is_super_admin"),
       loadThreadUnread(),
       supabase.from("plans").select("*"),
+      loadCompanyUnread(),
     ]);
-    const co = (profs ?? []).find((p) => p.id === uid)?.current_company_id ?? null;
     // Super admins get every conversation in the company so they can open any of them; the sidebar still lists only their own
     const chanQuery = supabase.from("channels").select("*").eq("company_id", co ?? crypto.randomUUID());
     const { data: chans } = await (sa ? chanQuery : chanQuery.in("id", (allMems ?? []).map((m) => m.channel_id)));
@@ -421,14 +475,17 @@ export function ChatProvider({ session, children }: { session: Session; children
       else if (memMap[id]) memMap[id] = { ...memMap[id], ...p.patch };
     }
     setSuperAdmin(!!sa);
-    setCompanies(cos ?? []);
-    setCompany((cos ?? []).find((c) => c.id === co) ?? null);
+    setCompanies(mine);
+    setCompany(mine.find((c) => c.id === co) ?? null);
     setPlans(Object.fromEntries(((planRows ?? []) as Plan[]).map((p) => [p.id, p])));
     setMembers(dirMap);
     // The database treats super admins as owner of every company
     setProfiles(
       Object.fromEntries(
-        (profs ?? []).filter((p) => p.id === uid || dirMap[p.id]).map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member") }]),
+        (profs ?? [])
+          .filter((p) => p.id === uid || dirMap[p.id])
+          // The account's current_company_id is its last-used workspace; on this tab, the one on screen
+          .map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member"), ...(p.id === uid && co ? { current_company_id: co } : {}) }]),
       ),
     );
     setMemberships(memMap);
@@ -447,15 +504,24 @@ export function ChatProvider({ session, children }: { session: Session; children
       ),
     );
     setLoaded(true);
-  }, [uid, loadThreadUnread]);
+  }, [uid, loadThreadUnread, loadCompanyUnread, pickCompany]);
 
   const switchCompany = useCallback(
     async (id: string) => {
+      // Also the account's last-used workspace, which new devices open on; it checks membership too
       const { error } = await supabase.rpc("switch_company", { p_company: id });
       if (error) {
         showAlert(error.message);
         return false;
       }
+      activeCompanyRef.current = id;
+      setActiveCompany(id);
+      try {
+        sessionStorage.setItem(companyKey, id);
+        localStorage.setItem(companyKey, id);
+        // The last conversation belongs to the workspace being left
+        localStorage.removeItem("tm:active");
+      } catch {}
       setActiveId(null);
       setOpenedId(null);
       setThread(null);
@@ -468,7 +534,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       await reload();
       return true;
     },
-    [reload, resetNavigation],
+    [reload, resetNavigation, companyKey],
   );
 
   const markThreadRead = useCallback(
@@ -619,16 +685,43 @@ export function ChatProvider({ session, children }: { session: Session; children
       const from = params.get("from");
       if (ringId && from && live.current.huddle !== ringId) {
         const where = params.get("where") ?? `a ${call}`;
-        setHuddleTitles((t) => ({ ...t, [ringId]: where }));
-        setRing({ channelId: ringId, from, title: where });
+        const showRing = () => {
+          setHuddleTitles((t) => ({ ...t, [ringId]: where }));
+          setRing({ channelId: ringId, from, title: where });
+        };
+        // A call in another of the user's workspaces is answered in that workspace's call room: switch first
+        if (live.current.channels[ringId]) showRing();
+        else
+          supabase
+            .from("channels")
+            .select("company_id")
+            .eq("id", ringId)
+            .maybeSingle()
+            .then(async ({ data }) => {
+              if (data && data.company_id !== activeCompanyRef.current && !(await switchCompany(data.company_id))) return;
+              showRing();
+            });
       }
       const task = params.get("task");
       if (task) setTaskId(task);
       const c = params.get("c");
       if (!c) return false;
-      setActive(c, params.get("m"));
-      const t = params.get("t");
-      if (t) setThread({ id: t, channelId: c });
+      const open = () => {
+        setActive(c, params.get("m"));
+        const t = params.get("t");
+        if (t) setThread({ id: t, channelId: c });
+      };
+      if (live.current.channels[c]) return open(), true;
+      // Maybe in another of the user's workspaces (a notification from there): switch to it first
+      supabase
+        .from("channels")
+        .select("company_id")
+        .eq("id", c)
+        .maybeSingle()
+        .then(async ({ data }) => {
+          if (data && data.company_id !== activeCompanyRef.current && !(await switchCompany(data.company_id))) return;
+          open();
+        });
       return true;
     },
   );
@@ -724,7 +817,14 @@ export function ChatProvider({ session, children }: { session: Session; children
         const msg = m as Message;
         const { activeId, memberships, channels, profiles } = live.current;
         const mem = memberships[msg.channel_id];
-        if (!mem) return;
+        // Somewhere else, maybe another workspace: refresh the switcher's badges (batched)
+        if (!mem) {
+          if (msg.user_id !== uid || msg.bot_name) {
+            clearTimeout(companyUnreadTimer.current);
+            companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
+          }
+          return;
+        }
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) onThreadReply(msg);
         if (msg.parent_id && !msg.also_in_channel) return;
         setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at, bot_name: msg.bot_name } }));
@@ -780,7 +880,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     return () => {
       supabase.removeChannel(db);
     };
-  }, [uid, reload, setActive, loadThreadUnread, pushToast]);
+  }, [uid, reload, setActive, loadThreadUnread, loadCompanyUnread, pushToast]);
 
   // Catch-up: anything that happened while Realtime was down (sleep, network change, server restart) is fetched
   // again once it is back, instead of waiting for a reload. The status callback above only covers that channel;
@@ -1275,6 +1375,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             company,
             plan,
             companies,
+            companyUnread,
             members,
             superAdmin,
             switchCompany,
@@ -1340,7 +1441,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, companyUnread, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

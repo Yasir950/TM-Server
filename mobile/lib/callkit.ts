@@ -51,10 +51,11 @@ async function declineRing(channel: string, from?: string) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) return;
   const uid = data.session.user.id;
-  // The company's private rings room (huddles:<company id>)
-  const { data: me } = await supabase.from("profiles").select("current_company_id").eq("id", uid).maybeSingle();
-  if (me?.current_company_id) {
-    const room = supabase.channel(`huddles:${me.current_company_id}`, { config: { private: true } });
+  // The rings room of the call's own company (huddles:<company id>): with several workspaces, the call can be in a
+  // different one from the workspace this device shows
+  const { data: ch } = await supabase.from("channels").select("company_id").eq("id", channel).maybeSingle();
+  if (ch?.company_id) {
+    const room = supabase.channel(`huddles:${ch.company_id}`, { config: { private: true } });
     if (from) await room.send({ type: "broadcast", event: "decline", payload: { to: from, from: uid, channelId: channel } });
     await room.send({ type: "broadcast", event: "ring-handled", payload: { to: uid, channelId: channel } });
     supabase.removeChannel(room);

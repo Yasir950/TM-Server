@@ -12,7 +12,7 @@ type Found = { id: string; name: string; logo_url: string | null; member_count: 
 export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
   const C = useColors();
   const field = useField();
-  const { reload, superAdmin } = useChat();
+  const { reload, superAdmin, switchCompany } = useChat();
   const [tab, setTab] = useState<"create" | "invite" | "find">("create");
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -33,16 +33,17 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
     supabase.from("join_requests").select("company_id,status").then(({ data }) => setRequests(data ?? []));
   }, [superAdmin]);
 
-  const run = async (p: () => PromiseLike<{ error: { message: string; code?: string; details?: string } | null }>) => {
+  // create_company and accept_invite answer with the company's id: open it on this device
+  const run = async (p: () => PromiseLike<{ data: unknown; error: { message: string; code?: string; details?: string } | null }>) => {
     if (busy) return;
     setError("");
     setBusy(true);
-    const { error } = await p();
+    const { data, error } = await p();
     if (error) {
       setBusy(false);
       return setError(friendlyError(error));
     }
-    await reload();
+    if (typeof data !== "string" || !(await switchCompany(data))) await reload();
     setBusy(false);
     onDone?.();
   };

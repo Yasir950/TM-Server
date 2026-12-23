@@ -89,7 +89,7 @@ const Ctx = createContext<CallState | null>(null);
 export const useCall = () => useContext(Ctx)!;
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company } = useChat();
+  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company, companies, switchCompany } = useChat();
   // Rings, call presence and call rooms are private topics scoped to the company (can_use_topic in the database)
   const companyId = company?.id ?? null;
   const [huddle, setHuddle] = useState<string | null>(null);
@@ -105,9 +105,20 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // Answered or hung up on the phone's own call screen (CallKit on iOS, the full-screen notification on Android)
   const joinRef = useRef<(id: string | null) => void>(() => {});
+  // A call from another of the user's workspaces: switch this device to it first, since the call's room is that
+  // workspace's. True when it switched (the provider then re-renders onto the new room).
+  const toCallCompany = useRef(async (_channel: string) => false);
+  toCallCompany.current = async (channel: string) => {
+    if (channels[channel]) return false;
+    const { data } = await supabase.from("channels").select("company_id").eq("id", channel).maybeSingle();
+    if (!data || data.company_id === companyId || !companies.some((c) => c.id === data.company_id)) return false;
+    return switchCompany(data.company_id);
+  };
   useEffect(() => {
-    const offAnswer = onSystemAnswer((a) => {
-      if (a.answered) joinRef.current(a.channel);
+    const offAnswer = onSystemAnswer(async (a) => {
+      const switched = await toCallCompany.current(a.channel).catch(() => false);
+      // After a switch, join once the provider has moved to the new workspace's room
+      if (a.answered) setTimeout(() => joinRef.current(a.channel), switched ? 300 : 0);
       // Navigation may still be mounting after a cold start
       setTimeout(() => router.push(a.answered ? `/call/${a.channel}` : `/call/${a.channel}?from=${a.from ?? ""}`), 300);
     });

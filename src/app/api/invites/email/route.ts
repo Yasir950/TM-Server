@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { asCaller } from "@/lib/company-header";
 import { APP_NAME } from "@/lib/brand";
 import { mailConfigured, sendMail } from "@/lib/mailer";
 import { renderEmail, renderText, type EmailContent } from "@/lib/email-layout";
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
 
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },
-    global: { headers: { Authorization: `Bearer ${jwt}` } },
+    global: { headers: asCaller(req, jwt) },
   });
   const { data, error } = await supabase.rpc("claim_invite_emails", { p_tokens: tokens });
   if (error) return Response.json({ error: error.message }, { status: 400 });

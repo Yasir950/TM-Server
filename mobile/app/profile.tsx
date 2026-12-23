@@ -20,7 +20,6 @@ export default function Profile() {
   const [phoneVisible, setPhoneVisible] = useState(mine?.phone_visible ?? false);
   const [email, setEmail] = useState("");
   const [authEmail, setAuthEmail] = useState({ current: "", pending: "" });
-  const [password, setPassword] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -70,11 +69,6 @@ export default function Profile() {
         setAuthEmail({ current: authEmail.current, pending: nextEmail });
         extra = ` Check ${authEmail.current || "your old inbox"} and ${nextEmail} to confirm the new email address.`;
       } else extra = ` Email not changed: ${error.message}`;
-    }
-    if (password) {
-      const { error } = await supabase.auth.updateUser({ password });
-      extra += error ? ` Password not changed: ${error.message}` : " Password updated.";
-      if (!error) setPassword("");
     }
     await reload();
     setBusy(false);
@@ -128,8 +122,6 @@ export default function Profile() {
         {!!authEmail.pending && <Text style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>Waiting for confirmation of {authEmail.pending}</Text>}
       </View>
       <View>
-        <Label>New password (optional)</Label>
-        <TextInput style={field} value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" placeholder="At least 6 characters" />
       </View>
       {!!notice && <Text style={{ color: notice.startsWith("Saved") ? C.greenText : C.red }}>{notice}</Text>}
       <Button title={busy ? "Saving…" : "Save"} disabled={busy} onPress={save} />

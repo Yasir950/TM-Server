@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { EmailOtpType, Session } from "@supabase/supabase-js";
-import { supabase, openedFromRecoveryLink } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import Auth, { DesktopSignIn } from "@/components/Auth";
 import { LoadingScreen } from "@/components/ui";
 import { ChatProvider } from "@/components/chat/store";
@@ -40,15 +40,13 @@ function Home() {
   // in light mode.
   useApplyTheme();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  // Opened from a reset email: ask for a new password before entering the app
-  const [recovering, setRecovering] = useState(openedFromRecoveryLink);
   // Keyed by user, not access token: token refreshes and other session events don't re-run the check
   const [accessResult, setAccessResult] = useState<{ userId: string; error: string | null; transient?: boolean } | null>(null);
   // Failed checks (usually a network blip) retry on their own; this counts attempts and lets "Try again" force one
   const [accessAttempt, setAccessAttempt] = useState(0);
 
-  // Confirmation and reset emails (supabase/templates) link straight here with ?token_hash=…&type=…, so the email
-  // carries only the app's own domain; the app verifies the token itself instead of bouncing through supabase.co
+  // Sign-in is by emailed code now, but confirmation and reset emails sent before that link here with
+  // ?token_hash=…&type=…: verifying one still signs the person in (a reset link no longer asks for a password)
   const [verifying, setVerifying] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("token_hash"));
   useEffect(() => {
     if (!verifying) return;
@@ -60,15 +58,6 @@ function Home() {
     supabase.auth.verifyOtp({ token_hash: tokenHash, type }).then(({ error }) => {
       if (error) url.hash = `error_description=${encodeURIComponent(error.message)}`;
       window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-      // A reset first sets the new password here; finishRecovery then goes back to the desktop sign-in page if it started there
-      if (!error && type === "recovery") {
-        setRecovering(true);
-        return setVerifying(false);
-      }
-      // Sign-up from the desktop app's browser page (app/desktop-auth) goes back there once confirmed
-      const back = localStorage.getItem("tm-after-confirm");
-      localStorage.removeItem("tm-after-confirm");
-      if (!error && back && new URL(back, window.location.href).origin === window.location.origin) return window.location.replace(back);
       setVerifying(false);
     });
   }, [verifying]);
@@ -76,8 +65,6 @@ function Home() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
-      if (e === "PASSWORD_RECOVERY") setRecovering(true);
-      if (e === "SIGNED_OUT") setRecovering(false);
       // The hourly token refresh (and the SIGNED_IN that tabs fire when they regain focus) is the same person: keep
       // the session object, so the app below doesn't re-render from the top or reset anything. The app reads
       // fresh tokens from supabase.auth.getSession() when it calls the API.
@@ -141,7 +128,7 @@ function Home() {
   const accessChecked = !session || accessResult?.userId === session.user.id;
   const accessError = session && accessChecked ? accessResult?.error : null;
   const accessRetrying = !!accessResult?.transient;
-  const toSite = session === null && !recovering && showPublicSite(params.size > 0);
+  const toSite = session === null && showPublicSite(params.size > 0);
   useEffect(() => {
     if (toSite) router.replace("/");
   }, [toSite, router]);
@@ -179,19 +166,8 @@ function Home() {
       </div>
     );
   }
-  // New password saved: back to the desktop app's browser sign-in page if the reset started there, else into the app
-  function finishRecovery() {
-    let back: string | null = null;
-    try {
-      back = localStorage.getItem("tm-after-reset");
-      localStorage.removeItem("tm-after-reset");
-    } catch {}
-    if (back && new URL(back, window.location.href).origin === window.location.origin) return window.location.replace(back);
-    setRecovering(false);
-  }
   // Desktop builds with browser sign-in show only a sign-in button; older ones keep the form
   if (!session) return window.workchime?.signIn ? <DesktopSignIn /> : <Auth key={params.has("signup") ? "signup" : "signin"} signup={params.has("signup")} />;
-  if (recovering) return <Auth recovery onDone={finishRecovery} />;
   return (
     <ChatProvider key={session.user.id} session={session}>
       <Chat />

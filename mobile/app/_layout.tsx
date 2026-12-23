@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import * as Linking from "expo-linking";
 import { DefaultTheme, Stack, ThemeProvider as NavThemeProvider, router } from "expo-router";
@@ -140,6 +140,7 @@ function App() {
         <Stack.Screen name="tasks" options={{ title: "My tasks" }} />
         <Stack.Screen name="call/[id]" options={{ headerShown: false, presentation: "fullScreenModal", ...ownInsets }} />
         <Stack.Screen name="workspace" options={{ title: "Add a company", presentation: "modal" }} />
+        <Stack.Screen name="workspaces" options={{ title: "Workspaces", presentation: "modal" }} />
         <Stack.Screen name="company" options={{ title: "Company" }} />
         <Stack.Screen name="invite" options={{ title: "Invite people", presentation: "modal" }} />
         <Stack.Screen name="admin" options={{ title: "Admin" }} />
@@ -155,18 +156,18 @@ function App() {
 
 // Registers for push once signed in, and opens the conversation a tapped notification points at
 function Signals() {
-  const { uid, reload } = useChat();
+  const { uid, reload, switchCompany } = useChat();
   const url = Linking.useURL();
 
   // Invite links opened in the app (workchime://app?invite=…) join the company right away
   useEffect(() => {
     const token = url && new URLSearchParams(url.split("?")[1] ?? "").get("invite");
     if (!token) return;
-    supabase.rpc("accept_invite", { p_token: token }).then(({ error }) => {
+    supabase.rpc("accept_invite", { p_token: token }).then(async ({ data, error }) => {
       if (error) Alert.alert("Couldn't join", friendlyError(error));
-      else reload();
+      else if (!data || !(await switchCompany(data))) reload();
     });
-  }, [url, reload]);
+  }, [url, reload, switchCompany]);
 
   useEffect(() => {
     if (!isExpoGo) enablePush();
@@ -175,18 +176,41 @@ function Signals() {
   return isExpoGo ? null : <PushSignals />;
 }
 
+// The workspace a notification belongs to, from its conversation or task: null when it can't be told
+async function companyOf(channel: string | null, task: string | null): Promise<string | null> {
+  if (channel) return (await supabase.from("channels").select("company_id").eq("id", channel).maybeSingle()).data?.company_id ?? null;
+  if (!task) return null;
+  const { data } = await supabase.from("tasks").select("projects(company_id)").eq("id", task).maybeSingle();
+  const project = data?.projects as { company_id: string } | { company_id: string }[] | null | undefined;
+  return (Array.isArray(project) ? project[0] : project)?.company_id ?? null;
+}
+
 function PushSignals() {
+  const { me, companies, switchCompany } = useChat();
   const last = Notifications.useLastNotificationResponse();
+  // Read when a notification is opened, not as dependencies: a switch changes them and must not reopen it
+  const here = useRef({ current: me.current_company_id, companies, switchCompany });
+  here.current = { current: me.current_company_id, companies, switchCompany };
   useEffect(() => {
     const data = (last?.notification.request.content.data ?? {}) as { url?: string; kind?: string; channel?: string; from?: string; expires?: number };
+    if (!last) return;
+    // From another of the user's workspaces: switch this device to it first, so the screen opens with its people
+    // and conversations, and a call joins that workspace's call room
+    const go = async (to: string, channel: string | null, task: string | null) => {
+      const { current, companies, switchCompany } = here.current;
+      const co = await companyOf(channel, task).catch(() => null);
+      if (co && co !== current && companies.some((c) => c.id === co)) await switchCompany(co);
+      router.push(to);
+    };
     // An incoming-call push opens the ring screen while the ring is still live; later it's just the conversation
     if (data.kind === "call" && data.channel) {
-      if (!data.expires || Date.now() < data.expires) router.push(`/call/${data.channel}?from=${data.from ?? ""}`);
-      else router.push(`/c/${data.channel}`);
+      if (!data.expires || Date.now() < data.expires) go(`/call/${data.channel}?from=${data.from ?? ""}`, data.channel, null);
+      else go(`/c/${data.channel}`, data.channel, null);
       return;
     }
     const to = routeFor(data.url);
-    if (to) router.push(to);
+    const q = new URLSearchParams((data.url ?? "").split("?")[1] ?? "");
+    if (to) go(to, q.get("c") ?? q.get("ring"), q.get("task"));
   }, [last]);
 
   return null;

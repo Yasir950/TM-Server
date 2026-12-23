@@ -23,7 +23,7 @@ Database schema, security rules and server-side jobs live in [`supabase/migratio
 
 | Doc | What it covers |
 | --- | --- |
-| [Authentication](authentication.md) | Sign up, sign in, password reset, desktop sign-in, account deletion |
+| [Authentication](authentication.md) | Sign up and sign in with an emailed code, desktop and mobile sign-in through the browser, account deletion |
 | [Companies and members](companies-and-members.md) | Workspaces, invites, roles, removing users, SCIM |
 | [Plans and billing](plans-and-billing.md) | Free / Pro / Enterprise limits and the upgrade flow |
 

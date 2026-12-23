@@ -1,6 +1,6 @@
 # Email
 
-Workchime sends two families of email. **Auth emails** (signup confirmation and password reset) are sent by Supabase Auth using the HTML templates in `supabase/templates/`. **App emails** (contact form, reviews, upgrade requests, invites, task assignments, activity digests, announcement campaigns) are sent by the Next.js server through [Resend](https://resend.com) using one mailer module and one branded HTML layout. There is no inbound email handling.
+Workchime sends two families of email. **Auth emails** (the sign-up and sign-in codes) are sent by Supabase Auth using the HTML templates in `supabase/templates/`. **App emails** (contact form, reviews, upgrade requests, invites, task assignments, activity digests, announcement campaigns) are sent by the Next.js server through [Resend](https://resend.com) using one mailer module and one branded HTML layout. There is no inbound email handling.
 
 ## What users can do
 
@@ -8,8 +8,8 @@ Users never configure email; they receive it:
 
 | Email | Recipient | Trigger | Sender code |
 | --- | --- | --- | --- |
-| Confirm your email | New user | Signup (Supabase Auth) | [confirmation.html](../supabase/templates/confirmation.html) |
-| Reset your password | User | "Forgot password" (Supabase Auth) | [recovery.html](../supabase/templates/recovery.html) |
+| Your sign-up code | New user | Create an account (Supabase Auth, "Confirm signup") | [confirmation.html](../supabase/templates/confirmation.html) |
+| Your sign-in code | User | Sign in (Supabase Auth, "Magic Link") | [magic_link.html](../supabase/templates/magic_link.html) |
 | Company invite | Invitee | Admin sends email invites | [/api/invites/email](../src/app/api/invites/email/route.ts) |
 | Task assigned | Assignee | Task assigned to someone else | `email_to()` -> [/api/email/send](../src/app/api/email/send/route.ts) |
 | Activity tracker daily summary | Company owners/admins who opted in | `tracking_daily()` cron | `email_to()` -> `/api/email/send` |

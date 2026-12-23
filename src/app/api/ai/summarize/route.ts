@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { asCaller } from "@/lib/company-header";
 import { checkAiAccess, generateText, readJsonObject, UUID_RE } from "@/lib/ai";
 
 const SYSTEM_PROMPT =
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest) {
 
   const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { headers: asCaller(req, token) },
   });
   // AI summaries are a paid-plan feature of the conversation's company
   const denied = await checkAiAccess(supabase, channelId, "ai_summaries", "AI summaries are available on the Pro plan. Ask an admin to upgrade.");

@@ -1,28 +1,37 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { signOut } from "@/lib/push";
 import { Logo, btn, input } from "./ui";
-import { Icon } from "./icons";
 import { APP_NAME } from "@/lib/brand";
 import { appHref, domainHref } from "@/lib/domains";
 
-type Mode = "signin" | "signup" | "forgot" | "reset";
+type Mode = "signin" | "signup";
 
 const copy: Record<Mode, { title: string; subtitle: string; submit: string }> = {
-  signin: { title: "Sign in to your workspace", subtitle: "We suggest using the email address you use at work.", submit: "Sign in" },
-  signup: { title: "Create your account", subtitle: "We suggest using the email address you use at work.", submit: "Create account" },
-  forgot: { title: "Reset your password", subtitle: "Enter your email and we'll send you a link to choose a new password.", submit: "Send reset link" },
-  reset: { title: "Choose a new password", subtitle: "Use at least 6 characters.", submit: "Update password" },
+  signin: { title: "Sign in to your workspace", subtitle: "We'll email you a code to sign in. No password needed.", submit: "Continue" },
+  signup: { title: "Create your account", subtitle: "We suggest using the email address you use at work.", submit: "Continue" },
 };
 
-// A failed reset link (expired or already used) comes back with the reason in the URL hash
+// Digits in the emailed code: supabase/config.toml otp_length, and the hosted project's Email provider setting
+const CODE_LENGTH = 6;
+
+// How long before another code can be requested; Supabase refuses sooner sends anyway (Auth > Rate limits)
+const RESEND_SECONDS = 60;
+
+// An old confirmation or reset link (sent before sign-in moved to codes) that failed comes back with the reason in the URL hash
 function linkError() {
   if (typeof window === "undefined") return null;
   const text = new URLSearchParams(window.location.hash.slice(1)).get("error_description");
-  return text ? { error: true, text: `${text.replace(/\+/g, " ")}. Request a new link below.` } : null;
+  return text ? { error: true, text: `${text.replace(/\+/g, " ")}. Sign in with a code instead.` } : null;
+}
+
+// Supabase's wording for the two failures people actually hit, in plain words
+function codeError(message: string) {
+  if (/expired|invalid|otp/i.test(message)) return "That code is wrong or has expired. Check the latest email, or send a new code.";
+  if (/rate|too many|security purposes/i.test(message)) return "Too many attempts. Wait a minute, then try again.";
+  return message;
 }
 
 // Desktop app: signing in (or up) happens in the browser at app/desktop-auth, which sends back a one-time token
@@ -67,103 +76,78 @@ export function DesktopSignIn() {
   );
 }
 
-// recovery: the user arrived from a reset email and already has a session; onDone lets them into the app
-// redirectTo: where confirmation and reset emails link back to (default: the app)
+// Passwordless: an email address, then the 6-digit code Supabase emails to it (supabase/templates). Signing up is the
+// same, except that it may create the account; signing in never does.
+// redirectTo: the page the form is on when it isn't the app (app/desktop-auth); it hides "Back to home"
 // signup: open on "Create an account" (the public site's Get started buttons)
-export default function Auth({ recovery, onDone, redirectTo, signup }: { recovery?: boolean; onDone?: () => void; redirectTo?: string; signup?: boolean }) {
-  const initialError = recovery ? null : linkError();
-  const [mode, setMode] = useState<Mode>(recovery ? "reset" : initialError ? "forgot" : signup ? "signup" : "signin");
+export default function Auth({ redirectTo, signup }: { redirectTo?: string; signup?: boolean }) {
+  const [mode, setMode] = useState<Mode>(signup ? "signup" : "signin");
+  const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [fullName, setFullName] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ error?: boolean; text: string; resend?: boolean } | null>(initialError);
-
-  // Confirmation emails can be delayed or filtered; let people ask for another instead of being stuck
-  async function resendConfirmation() {
-    setBusy(true);
-    const { error } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: redirectTo ?? appHref("/") } });
-    setBusy(false);
-    setMsg(
-      error
-        ? { error: true, text: error.message, resend: true }
-        : { text: `We sent another confirmation email to ${email}. It can take a few minutes; check your spam folder too.`, resend: true },
-    );
-  }
+  const [msg, setMsg] = useState<{ error?: boolean; text: string; toSignup?: boolean } | null>(linkError);
+  // Seconds until "Send a new code" works again
+  const [wait, setWait] = useState(0);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(t);
+  }, [wait]);
 
   function switchMode(m: Mode) {
     setMode(m);
+    setStep("email");
+    setCode("");
     setMsg(null);
   }
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function sendCode(m: Mode = mode) {
     setMsg(null);
-    if (mode === "reset" && password !== confirm) return setMsg({ error: true, text: "Passwords don't match." });
     setBusy(true);
-    if (mode === "forgot") {
-      // Reset emails link to the app (supabase/templates), not here: remember to come back once the new password is set
-      if (redirectTo) localStorage.setItem("tm-after-reset", redirectTo);
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirectTo ?? appHref("/") });
-      setBusy(false);
-      if (error) setMsg({ error: true, text: error.message });
-      else setMsg({ text: "If an account exists for that email, a reset link is on its way. Check your inbox." });
-      return;
-    }
-    if (mode === "reset") {
-      const { error } = await supabase.auth.updateUser({ password });
-      setBusy(false);
-      if (error) setMsg({ error: true, text: error.message });
-      else onDone?.();
-      return;
-    }
-    if (mode === "signup" && redirectTo) localStorage.setItem("tm-after-confirm", redirectTo);
-    const { data, error } =
-      mode === "signin"
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName }, emailRedirectTo: redirectTo ?? appHref("/") } });
+    const address = email.trim().toLowerCase();
+    const { error } = await supabase.auth.signInWithOtp({
+      email: address,
+      options: { shouldCreateUser: m === "signup", emailRedirectTo: redirectTo ?? appHref("/") },
+    });
     setBusy(false);
-    if (error) setMsg({ error: true, text: error.message, resend: /not confirmed/i.test(error.message) });
-    // Supabase answers a sign-up for a registered email with a stand-in user with no identities and sends nothing:
-    // send them to sign in, email kept
-    else if (mode === "signup" && data.user && data.user.identities?.length === 0) {
-      setMode("signin");
-      setPassword("");
-      setMsg({ error: true, text: `${email} is already registered. Sign in instead, or reset your password if you've forgotten it.` });
-    } else if (mode === "signup" && !data.session)
-      setMsg({ text: `Check your email (${email}) for a link to confirm your account. It can take a few minutes; check your spam folder too.`, resend: true });
+    if (error) {
+      // Signing in with an address that has no account: offer to create one with it, the address kept
+      if (m === "signin" && /signups? not allowed|not found/i.test(error.message))
+        return setMsg({ error: true, text: `There's no ${APP_NAME} account for ${address} yet.`, toSignup: true });
+      return setMsg({ error: true, text: codeError(error.message) });
+    }
+    setEmail(address);
+    // A second code on the code screen: say so, since the screen itself doesn't change
+    if (step === "code") setMsg({ text: "We sent you a new code." });
+    setStep("code");
+    setCode("");
+    setWait(RESEND_SECONDS);
   }
 
-  const passwordField = (value: string, onChange: (v: string) => void, placeholder: string, autoComplete: string) => (
-    <div className="relative">
-      <input
-        className={`${input} pr-11`}
-        type={showPassword ? "text" : "password"}
-        placeholder={placeholder}
-        autoComplete={autoComplete}
-        minLength={6}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required
-      />
-      <button
-        type="button"
-        onClick={() => setShowPassword(!showPassword)}
-        className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-zinc-400 transition hover:text-zinc-700"
-        aria-label={showPassword ? "Hide password" : "Show password"}
-        title={showPassword ? "Hide password" : "Show password"}
-      >
-        <Icon name={showPassword ? "eyeOff" : "eye"} size={18} />
-      </button>
-    </div>
-  );
+  // Runs as soon as the last digit is in (typed or pasted); a wrong code empties the boxes for another try
+  async function verify(token: string) {
+    if (busy) return;
+    setMsg(null);
+    setBusy(true);
+    const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+    // On success the session arrives through onAuthStateChange and the page moves on
+    setBusy(false);
+    if (error) {
+      setMsg({ error: true, text: codeError(error.message) });
+      setCode("");
+    }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!busy) sendCode();
+  }
 
   // A way back to the public site, for browsers only: the desktop app and the installed home-screen app are just the app,
-  // and the desktop sign-in page (app/desktop-auth, the only caller with redirectTo) shouldn't be left halfway
+  // and the desktop/mobile sign-in page (app/desktop-auth, the only caller with redirectTo) shouldn't be left halfway
   const siteUrl = domainHref("site", "/");
-  const toSite = mode !== "reset" && !redirectTo && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
+  const toSite = !redirectTo && !window.workchime && !window.matchMedia("(display-mode: standalone)").matches;
 
   return (
     <div className="tm-screen relative flex flex-col items-center justify-center-safe bg-tm-card px-4 pt-[max(4.5rem,calc(env(safe-area-inset-top)+3.5rem))] pb-[max(3rem,env(safe-area-inset-bottom))] sm:pt-20 sm:pb-12">
@@ -179,69 +163,157 @@ export default function Auth({ recovery, onDone, redirectTo, signup }: { recover
       ) : (
         <Logo height={60} />
       )}
-      <h1 className="mt-8 text-center text-3xl font-bold">{copy[mode].title}</h1>
-      <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">{copy[mode].subtitle}</p>
-      <form onSubmit={submit} className="mt-8 w-full max-w-sm space-y-3">
-        {mode === "signup" && (
-          <input className={input} placeholder="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-        )}
-        {mode !== "reset" && (
-          <input
-            className={input}
-            type="email"
-            placeholder="name@work-email.com"
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        )}
-        {(mode === "signin" || mode === "signup") &&
-          passwordField(password, setPassword, "Password", mode === "signin" ? "current-password" : "new-password")}
-        {mode === "reset" && (
-          <>
-            {passwordField(password, setPassword, "New password", "new-password")}
-            {passwordField(confirm, setConfirm, "Confirm new password", "new-password")}
-          </>
-        )}
-        {mode === "signin" && (
-          <div className="flex justify-end">
-            <button type="button" className="text-sm font-medium text-tm-blue hover:underline" onClick={() => switchMode("forgot")}>
-              Forgot password?
-            </button>
+      {step === "code" ? (
+        <div className="mt-8 flex w-full max-w-xl flex-col items-center text-center">
+          <h1 className="text-3xl font-bold sm:text-4xl">We emailed you a code</h1>
+          <p className="mt-3 max-w-lg text-zinc-600">
+            We&apos;ve sent an email to <b className="text-zinc-900">{email}</b>. Enter the code here to continue. If you can&apos;t see the email, check your spam or junk folder.
+          </p>
+          <CodeBoxes value={code} onChange={(v) => (setCode(v), setMsg(null))} onComplete={verify} disabled={busy} />
+          <p className="mt-3 h-5 text-sm" role={msg?.error ? "alert" : "status"}>
+            {busy ? <span className="text-zinc-500">Checking…</span> : msg && <span className={msg.error ? "text-red-600" : "text-tm-green"}>{msg.text}</span>}
+          </p>
+          <div className="mt-4 flex items-center gap-8 text-sm text-zinc-600">
+            <a href="https://mail.google.com/mail/u/0/#search/Workchime+code" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-zinc-900 hover:underline">
+              <GmailMark /> Open Gmail
+            </a>
+            <a href="https://outlook.office.com/mail/" target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-zinc-900 hover:underline">
+              <OutlookMark /> Open Outlook
+            </a>
           </div>
-        )}
-        <button className={`${btn} w-full py-2.5`} disabled={busy}>
-          {busy ? "Please wait…" : copy[mode].submit}
-        </button>
-        {msg && <p className={`text-sm ${msg.error ? "text-red-600" : "text-tm-green"}`}>{msg.text}</p>}
-        {msg?.resend && email && (
-          <button type="button" className="text-sm font-semibold text-tm-blue hover:underline disabled:opacity-50" disabled={busy} onClick={resendConfirmation}>
-            Resend confirmation email
-          </button>
-        )}
-      </form>
+          <p className="mt-10 text-sm text-zinc-700">
+            Can&apos;t find your code?{" "}
+            <button type="button" className="text-tm-blue hover:underline disabled:text-zinc-400 disabled:no-underline" disabled={busy || wait > 0} onClick={() => sendCode()}>
+              {wait > 0 ? `Request a new code in ${wait}s` : "Request a new code."}
+            </button>
+          </p>
+          <p className="mt-3 text-sm text-zinc-700">
+            Wrong email?{" "}
+            <button type="button" className="text-tm-blue hover:underline" onClick={() => (setStep("email"), setCode(""), setMsg(null))}>
+              Use a different one
+            </button>
+          </p>
+        </div>
+      ) : (
+        <>
+          <h1 className="mt-8 text-center text-3xl font-bold">{copy[mode].title}</h1>
+          <p className="mt-2 max-w-sm text-center text-sm text-zinc-500">{copy[mode].subtitle}</p>
+          <form onSubmit={submit} className="mt-8 w-full max-w-sm space-y-3">
+            <input
+              className={input}
+              type="email"
+              placeholder="name@work-email.com"
+              autoComplete="email"
+              autoFocus
+              value={email}
+              onChange={(e) => (setEmail(e.target.value), setMsg(null))}
+              required
+            />
+            <button className={`${btn} w-full py-2.5`} disabled={busy}>
+              {busy ? "Please wait…" : copy[mode].submit}
+            </button>
+            {msg && <p className={`text-sm ${msg.error ? "text-red-600" : "text-tm-green"}`} role={msg.error ? "alert" : "status"}>{msg.text}</p>}
+            {msg?.toSignup && (
+              <button type="button" className="text-sm font-semibold text-tm-blue hover:underline disabled:opacity-50" disabled={busy} onClick={() => (setMode("signup"), sendCode("signup"))}>
+                Create an account with this email
+              </button>
+            )}
+          </form>
+        </>
+      )}
+      {step === "email" && (
       <p className="mt-6 text-sm text-zinc-500">
-        {mode === "reset" ? (
-          <button className="font-semibold text-tm-blue hover:underline" onClick={signOut}>
-            Cancel and sign out
-          </button>
-        ) : mode === "forgot" ? (
-          <>
-            Remembered it?{" "}
-            <button className="font-semibold text-tm-blue hover:underline" onClick={() => switchMode("signin")}>
-              Back to sign in
-            </button>
-          </>
-        ) : (
-          <>
-            {mode === "signin" ? `New to ${APP_NAME}? ` : "Already have an account? "}
-            <button className="font-semibold text-tm-blue hover:underline" onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}>
-              {mode === "signin" ? "Create an account" : "Sign in"}
-            </button>
-          </>
-        )}
+        {mode === "signin" ? `New to ${APP_NAME}? ` : "Already have an account? "}
+        <button className="font-semibold text-tm-blue hover:underline" onClick={() => switchMode(mode === "signin" ? "signup" : "signin")}>
+          {mode === "signin" ? "Create an account" : "Sign in"}
+        </button>
       </p>
+      )}
     </div>
   );
 }
+
+// One box per digit, in two groups of three. Typing moves on, Backspace moves back, arrows move between boxes, and
+// pasting the whole code (or the phone's one-time-code autofill into the first box) fills them all.
+function CodeBoxes({ value, onChange, onComplete, disabled }: { value: string; onChange: (v: string) => void; onComplete: (v: string) => void; disabled?: boolean }) {
+  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const digits = Array.from({ length: CODE_LENGTH }, (_, i) => value[i] ?? "");
+  const focus = (i: number) => refs.current[Math.max(0, Math.min(CODE_LENGTH - 1, i))]?.focus();
+  // Back to the first box when the code is cleared (a wrong code, or a new one requested)
+  useEffect(() => {
+    if (!value) focus(0);
+  }, [value]);
+
+  // Puts `text` in from box i on; the code is complete when every box has a digit
+  const fill = (i: number, text: string) => {
+    const typed = text.replace(/\D/g, "");
+    if (!typed) return;
+    const next = (value.slice(0, i).padEnd(i, " ") + typed).slice(0, CODE_LENGTH).replace(/ /g, "");
+    onChange(next);
+    if (next.length === CODE_LENGTH) {
+      refs.current[CODE_LENGTH - 1]?.blur();
+      onComplete(next);
+    } else focus(i + typed.length);
+  };
+
+  const box = (i: number) => (
+    <input
+      key={i}
+      ref={(el) => {
+        refs.current[i] = el;
+      }}
+      value={digits[i]}
+      disabled={disabled}
+      inputMode="numeric"
+      autoComplete={i === 0 ? "one-time-code" : "off"}
+      autoFocus={i === 0}
+      aria-label={`Digit ${i + 1} of ${CODE_LENGTH}`}
+      // Wide enough for an autofilled or pasted code to land in the first box before it's spread out
+      maxLength={i === 0 ? CODE_LENGTH : 1}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => {
+        const v = e.target.value;
+        if (!v) return onChange(value.slice(0, i) + value.slice(i + 1));
+        fill(i, v.length > 1 ? (v.length >= CODE_LENGTH ? v : v.replace(digits[i], "")) : v);
+      }}
+      onPaste={(e) => {
+        e.preventDefault();
+        fill(i, e.clipboardData.getData("text"));
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Backspace" && !digits[i] && i > 0) {
+          e.preventDefault();
+          onChange(value.slice(0, i - 1));
+          focus(i - 1);
+        } else if (e.key === "ArrowLeft") focus(i - 1);
+        else if (e.key === "ArrowRight") focus(i + 1);
+      }}
+      className={`h-16 w-12 border-y border-l border-tm-line-strong bg-tm-card text-center text-3xl font-semibold text-tm-ink outline-none transition first:rounded-l-lg last:rounded-r-lg last:border-r focus:relative focus:z-10 focus:border-2 focus:border-tm-blue disabled:opacity-60 sm:h-20 sm:w-16 sm:text-4xl`}
+    />
+  );
+  const half = Math.ceil(CODE_LENGTH / 2);
+  return (
+    <div className="mt-8 flex items-center gap-3 sm:gap-4">
+      <div className="flex">{digits.slice(0, half).map((_, i) => box(i))}</div>
+      <span className="text-2xl text-zinc-400" aria-hidden>
+        –
+      </span>
+      <div className="flex">{digits.slice(half).map((_, i) => box(i + half))}</div>
+    </div>
+  );
+}
+
+// Small stand-ins for the two mail services' marks, beside their links
+const GmailMark = () => (
+  <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden>
+    <path d="M1.5 2.5v12h4V7l5.5 4 5.5-4v7.5h4v-12l-2-1.5L11 7 3.5 1z" fill="#EA4335" />
+  </svg>
+);
+const OutlookMark = () => (
+  <svg width="22" height="20" viewBox="0 0 22 20" aria-hidden>
+    <rect x="8" y="4" width="13" height="11" rx="1" fill="#28A8EA" />
+    <path d="M8 5l6.5 5L21 5" fill="none" stroke="#fff" strokeWidth="1.4" />
+    <rect x="1" y="2" width="11" height="15" rx="1.5" fill="#0364B8" />
+    <ellipse cx="6.5" cy="9.5" rx="2.6" ry="3.4" fill="none" stroke="#fff" strokeWidth="1.6" />
+  </svg>
+);

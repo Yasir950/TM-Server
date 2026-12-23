@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, Share, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
-import { supabase, isAdmin, webAppUrl, WEB_URL, type Role } from "@/lib/supabase";
+import { supabase, isAdmin, webAppUrl, WEB_URL, type Role, companyHeaders } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
 import Choice from "@/components/Choice";
@@ -30,7 +30,7 @@ async function emailInvites(tokens: string[]): Promise<{ sent: string[]; failed:
   const { data: s } = await supabase.auth.getSession();
   const res = await fetch(`${WEB_URL}/api/invites/email`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
     body: JSON.stringify({ tokens }),
   }).catch(() => null);
   const body = (await res?.json().catch(() => null)) as { sent?: string[]; failed?: string[]; error?: string } | null;

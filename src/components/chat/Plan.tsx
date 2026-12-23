@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { supabase, fmtBytes, isAdmin, type Plan } from "@/lib/supabase";
+import { supabase, companyHeaders, fmtBytes, isAdmin, type Plan } from "@/lib/supabase";
 import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { btn, btnGhost, input } from "../ui";
 import { Icon } from "../icons";
@@ -97,7 +97,7 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
     const { data: s } = await supabase.auth.getSession();
     const res = await fetch("/api/contact", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
       body: JSON.stringify({ kind: "upgrade", plan: next, message: note }),
     });
     const out = await res.json().catch(() => ({}));

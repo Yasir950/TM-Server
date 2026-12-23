@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, type Editor } from "@tiptap/react";
-import { supabase, displayName, fmtBytes, isAdmin, type Attachment, type Message, type Profile } from "@/lib/supabase";
+import { supabase, companyHeaders, displayName, fmtBytes, isAdmin, type Attachment, type Message, type Profile } from "@/lib/supabase";
 import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
 import { resolveMentions } from "@/lib/mentions";
 import { Avatar, EmojiPopover } from "../ui";
@@ -164,7 +164,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       const { data: s } = await supabase.auth.getSession();
       const res = await fetch("/api/ai/rewrite", {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
         body: JSON.stringify({ channelId, text: original, mode }),
       });
       const out = await res.json().catch(() => ({}));
