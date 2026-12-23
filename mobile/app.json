@@ -101,7 +101,8 @@
         }
       ],
       "@bacons/apple-targets",
-      "./plugins/withVoip"
+      "./plugins/withVoip",
+      "./plugins/withKeepRules"
     ],
     "experiments": {
       "typedRoutes": false

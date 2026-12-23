@@ -69,7 +69,7 @@ export default function Projects() {
           <View style={{ flex: 1 }}>
             <Text style={{ fontWeight: "800", fontSize: 16 }}>{p.name}</Text>
             <Text style={{ color: C.muted, fontSize: 12 }}>
-              {p.key} · {p.project_members.length} people{p.lead_id ? ` · Lead ${displayName(profiles[p.lead_id])}` : ""}
+              {p.key} · {p.project_members.length} {p.project_members.length === 1 ? "person" : "people"}{p.lead_id ? ` · Lead ${displayName(profiles[p.lead_id])}` : ""}
             </Text>
           </View>
         </View>

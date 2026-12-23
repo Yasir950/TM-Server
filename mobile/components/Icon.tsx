@@ -11,8 +11,10 @@ type IconColor = string | Exclude<ColorValue, string | number | null>;
 export function Icon({ name, size = 18, color: tint, style }: { name: IconName; size?: number; color?: IconColor; style?: StyleProp<TextStyle> }) {
   const C = useColors();
   const color = tint ?? C.muted;
-  if (name in extra) return <MaterialCommunityIcons name={extra[name as keyof typeof extra]} size={size} color={color} style={style} />;
-  return <Feather name={name as keyof typeof Feather.glyphMap} size={size} color={color} style={style} />;
+  // Decorative: the glyph is a private-use character, which screen readers read out as a blank ", " before the label
+  const a11y = { accessible: false, importantForAccessibility: "no" as const, accessibilityElementsHidden: true };
+  if (name in extra) return <MaterialCommunityIcons name={extra[name as keyof typeof extra]} size={size} color={color} style={style} {...a11y} />;
+  return <Feather name={name as keyof typeof Feather.glyphMap} size={size} color={color} style={style} {...a11y} />;
 }
 
 // Header title for a channel: lock/hash icon + name (DMs have no icon)

@@ -257,7 +257,7 @@ function Pinned({ channelId }: { channelId: string }) {
           <Text style={{ color: C.muted, fontSize: 12 }}>
             {m.bot_name ?? displayName(profiles[m.user_id])} · {timeOf(m.created_at)}
           </Text>
-          <Text numberOfLines={3}>{m.body || "Attachment"}</Text>
+          <Text numberOfLines={3} style={m.deleted_at ? { fontStyle: "italic", color: C.muted } : undefined}>{m.deleted_at ? "This message was deleted." : m.body || "Attachment"}</Text>
         </Pressable>
       ))}
     </>

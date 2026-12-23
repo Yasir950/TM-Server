@@ -114,7 +114,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
             {msg.attachments?.map((a) => <AttachmentView key={a.path} a={a} />)}
           </>
         )}
-        {!!reactions.length && (
+        {!!reactions.length && !msg.deleted_at && (
           <View style={s.chips}>
             {groups.map(([e, users]) => (
               <Pressable

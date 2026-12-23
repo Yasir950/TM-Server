@@ -236,6 +236,9 @@ export function ChatProvider({ session, children }: { session: Session; children
   // The call another tab of this browser holds: { tab, channelId }
   const [elsewhere, setElsewhere] = useState<{ tab: string; channelId: string } | null>(null);
   const [huddles, setHuddles] = useState<Record<string, string[]>>({});
+  // Read by the ring timeout, which outlives the render that set it
+  const huddlesRef = useRef(huddles);
+  huddlesRef.current = huddles;
   const [ring, setRing] = useState<Ring | null>(null);
   // The browser notification shown for the current ring, closed when the ring ends
   const ringNote = useRef<Notification | null>(null);
@@ -1144,7 +1147,12 @@ export function ChatProvider({ session, children }: { session: Session; children
       // Their phone rings for 30 seconds; a newer ring of the same person outlives this one
       const at = Date.now();
       setRung((r) => ({ ...r, ...Object.fromEntries(to.map((id) => [id, at])) }));
-      setTimeout(() => setRung((r) => Object.fromEntries(Object.entries(r).filter(([, t]) => t !== at))), 30_000);
+      setTimeout(() => {
+        setRung((r) => Object.fromEntries(Object.entries(r).filter(([, t]) => t !== at)));
+        // Unanswered: take the ring down on phones whose app is closed (their notification has no timer of its own)
+        const missed = to.filter((id) => !(huddlesRef.current[channelId] ?? []).includes(id));
+        if (missed.length) supabase.rpc("push_cancel_ring", { p_channel: channelId, p_to: missed }).then();
+      }, 30_000);
     },
     [uid, channels, dmMembers, profiles, huddleTitles],
   );

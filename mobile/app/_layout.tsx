@@ -18,7 +18,8 @@ import { useFonts } from "@expo-google-fonts/inter";
 import { FONT, INTER_FONTS, Text } from "@/components/Text";
 import { isExpoGo } from "@/lib/runtime";
 import { ThemeProvider, useThemePref } from "@/lib/theme";
-import { KeyboardArea, KeyboardProvider } from "@/lib/keyboard";
+import { KeyboardArea, KeyboardProvider, useKeyboardHeight } from "@/lib/keyboard";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // The branded splash (app.json) stays up until Inter and the saved session are ready, so text never flashes in the system font
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -72,6 +73,12 @@ function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // Inter (the brand typeface) ships inside the app, so this resolves almost at once; on an error the system font is used
   const [fontsLoaded, fontError] = useFonts(INTER_FONTS);
+  // Edge to edge: screens draw under the gesture bar, so the last thing on a page (a Create button, a comment's Edit /
+  // Delete) sat on it. Every stack screen is padded by the bottom inset; not while the keyboard is open, since its
+  // height (KeyboardArea's padding) already covers the bar. Screens that handle the inset themselves opt out below.
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  const ownInsets = { contentStyle: { backgroundColor: C.bg } };
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -107,10 +114,10 @@ function App() {
         </View>
       )}
       <Signals />
-      <Stack screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, contentStyle: { backgroundColor: C.bg }, headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="c/[id]" />
-        <Stack.Screen name="t/[id]" options={{ title: "Thread" }} />
+      <Stack screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, contentStyle: { backgroundColor: C.bg, paddingBottom: keyboard > 0 ? 0 : insets.bottom }, headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, ...ownInsets }} />
+        <Stack.Screen name="c/[id]" options={ownInsets} />
+        <Stack.Screen name="t/[id]" options={{ title: "Thread", ...ownInsets }} />
         <Stack.Screen name="details/[id]" options={{ title: "Details" }} />
         <Stack.Screen name="member/[id]" options={{ title: "Profile" }} />
         <Stack.Screen name="browse" options={{ title: "Browse channels" }} />
@@ -131,7 +138,7 @@ function App() {
         <Stack.Screen name="new-task" options={{ title: "Create a task", presentation: "modal" }} />
         <Stack.Screen name="task/[id]" options={{ title: "Task" }} />
         <Stack.Screen name="tasks" options={{ title: "My tasks" }} />
-        <Stack.Screen name="call/[id]" options={{ headerShown: false, presentation: "fullScreenModal" }} />
+        <Stack.Screen name="call/[id]" options={{ headerShown: false, presentation: "fullScreenModal", ...ownInsets }} />
         <Stack.Screen name="workspace" options={{ title: "Add a company", presentation: "modal" }} />
         <Stack.Screen name="company" options={{ title: "Company" }} />
         <Stack.Screen name="invite" options={{ title: "Invite people", presentation: "modal" }} />

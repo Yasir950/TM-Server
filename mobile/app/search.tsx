@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { supabase, displayName, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import ResultCard from "@/components/ResultCard";
+import { Icon, channelIcon } from "@/components/Icon";
 import { Avatar, Empty, useColors, useField } from "@/components/ui";
 
 // Prefix match on every word ("check" finds "checklist"), all words required, as on the web. "quoted words" must appear
@@ -99,11 +100,11 @@ export default function Search() {
           ...Object.values(channels)
             .filter((c) => memberships[c.id] && channelTitle(c).toLowerCase().includes(ql))
             .slice(0, 5)
-            .map((c) => ({ key: c.id, label: c.kind === "dm" ? channelTitle(c) : `#${c.name}`, go: () => router.replace(`/c/${c.id}`), p: undefined })),
+            .map((c) => ({ key: c.id, label: c.kind === "dm" ? channelTitle(c) : c.name, kind: c.kind, go: () => router.replace(`/c/${c.id}`), p: undefined })),
           ...Object.values(profiles)
             .filter((p) => `${p.full_name} ${p.username}`.toLowerCase().includes(ql))
             .slice(0, 5)
-            .map((p) => ({ key: p.id, label: displayName(p), go: () => router.replace(`/member/${p.id}`), p })),
+            .map((p) => ({ key: p.id, label: displayName(p), kind: "", go: () => router.replace(`/member/${p.id}`), p })),
         ]
       : [];
 
@@ -127,7 +128,8 @@ export default function Search() {
         <ScrollView keyboardShouldPersistTaps="handled">
           {jump.map((j) => (
             <Pressable key={j.key} onPress={j.go} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 }}>
-              {j.p ? <Avatar p={j.p} size={28} /> : <Text style={{ width: 28, textAlign: "center", color: C.muted }}>#</Text>}
+              {/* The icon was a literal "#" for every conversation: DMs and private channels too, and doubled with "#name" */}
+              {j.p ? <Avatar p={j.p} size={28} /> : <View style={{ width: 28, alignItems: "center" }}><Icon name={channelIcon(j.kind)} size={18} /></View>}
               <Text style={{ fontSize: 16 }}>{j.label}</Text>
             </Pressable>
           ))}

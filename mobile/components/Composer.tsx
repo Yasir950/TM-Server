@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
-import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { ActionSheetIOS, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
@@ -46,6 +46,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
   const [files, setFiles] = useState<Pending[]>([]);
   const [alsoSend, setAlsoSend] = useState(false);
   const [sending, setSending] = useState(false);
+  const [attachSheet, setAttachSheet] = useState(false);
   const [notice, setNotice] = useState("");
   // Why a file couldn't be attached; cleared when the attachments change
   const [error, setError] = useState("");
@@ -120,32 +121,33 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
     if (ok.length) setFiles((f) => [...f, ...ok]);
   };
 
-  async function attach() {
-    const options = ["Photo or video library", "Take photo", "Record video clip", "File", "Cancel"];
-    const run = async (i: number) => {
-      if (i === 0) {
-        const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true, quality: 0.85 });
-        if (!r.canceled) add(r.assets);
-      } else if (i === 1 || i === 2) {
-        if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) return Alert.alert("Camera access is off", "Allow it in Settings to take photos.");
-        // A clip is cut off at the length that should fit the plan's file limit (Free: 10 MB), and recorded at low quality
-        // on iOS, where the picker allows it. Without this a clip over about 80 seconds could never be sent on Free.
-        const secs = clipSeconds(plan?.max_file_bytes);
-        if (i === 2 && secs < MAX_CLIP_SECONDS) setNotice(`Clips on the ${plan?.name ?? "current"} plan record up to about ${secs} seconds so they fit the ${fmtBytes(plan!.max_file_bytes!)} file limit.`);
-        const r = await ImagePicker.launchCameraAsync({
-          mediaTypes: i === 1 ? ["images"] : ["videos"],
-          quality: 0.85,
-          videoMaxDuration: secs,
-          ...(i === 2 && plan?.max_file_bytes ? { videoQuality: ImagePicker.UIImagePickerControllerQualityType.Low } : {}),
-        });
-        if (!r.canceled) add(r.assets, i === 2 ? "Video clip" : undefined);
-      } else if (i === 3) {
-        const r = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
-        if (!r.canceled) add(r.assets);
-      }
-    };
-    if (Platform.OS === "ios") ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 4 }, run);
-    else Alert.alert("Attach", undefined, [...options.slice(0, 4).map((text, i) => ({ text, onPress: () => run(i) })), { text: "Cancel", style: "cancel" as const }]);
+  const ATTACH_OPTIONS = ["Photo or video library", "Take photo", "Record video clip", "File"];
+  async function pick(i: number) {
+    if (i === 0) {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images", "videos"], allowsMultipleSelection: true, quality: 0.85 });
+      if (!r.canceled) add(r.assets);
+    } else if (i === 1 || i === 2) {
+      if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) return Alert.alert("Camera access is off", "Allow it in Settings to take photos.");
+      // A clip is cut off at the length that should fit the plan's file limit (Free: 10 MB), and recorded at low quality
+      // on iOS, where the picker allows it. Without this a clip over about 80 seconds could never be sent on Free.
+      const secs = clipSeconds(plan?.max_file_bytes);
+      if (i === 2 && secs < MAX_CLIP_SECONDS) setNotice(`Clips on the ${plan?.name ?? "current"} plan record up to about ${secs} seconds so they fit the ${fmtBytes(plan!.max_file_bytes!)} file limit.`);
+      const r = await ImagePicker.launchCameraAsync({
+        mediaTypes: i === 1 ? ["images"] : ["videos"],
+        quality: 0.85,
+        videoMaxDuration: secs,
+        ...(i === 2 && plan?.max_file_bytes ? { videoQuality: ImagePicker.UIImagePickerControllerQualityType.Low } : {}),
+      });
+      if (!r.canceled) add(r.assets, i === 2 ? "Video clip" : undefined);
+    } else if (i === 3) {
+      const r = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
+      if (!r.canceled) add(r.assets);
+    }
+  }
+  function attach() {
+    // Android's Alert shows at most three buttons, which dropped "File" and "Cancel": use a sheet there
+    if (Platform.OS === "ios") ActionSheetIOS.showActionSheetWithOptions({ options: [...ATTACH_OPTIONS, "Cancel"], cancelButtonIndex: 4 }, pick);
+    else setAttachSheet(true);
   }
 
   // Voice clip: tap to record, tap again to attach it (the web app's Clips use the same attachment fields)
@@ -318,6 +320,17 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
           </Pressable>
         )}
       </View>
+      <Modal visible={attachSheet} transparent animationType="slide" onRequestClose={() => setAttachSheet(false)}>
+        <Pressable style={s.backdrop} onPress={() => setAttachSheet(false)} accessibilityLabel="Cancel" />
+        <View style={s.sheet}>
+          <Text style={s.sheetTitle}>Attach</Text>
+          {ATTACH_OPTIONS.map((text, i) => (
+            <Pressable key={text} style={s.sheetItem} accessibilityRole="button" onPress={() => { setAttachSheet(false); pick(i); }}>
+              <Text style={{ fontSize: 16, color: C.text }}>{text}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -335,6 +348,10 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   also: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
   notice: { backgroundColor: C.blueLight, borderRadius: 8, padding: 10, marginBottom: 8 },
   error: { backgroundColor: C.redBg, borderRadius: 8, padding: 10, marginBottom: 8 },
+  backdrop: { flex: 1, backgroundColor: C.scrim },
+  sheet: { backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 30, paddingTop: 8 },
+  sheetTitle: { fontSize: 13, fontWeight: "700", color: C.muted, paddingHorizontal: 20, paddingVertical: 10 },
+  sheetItem: { paddingHorizontal: 20, paddingVertical: 14 },
 });
 const useStyles = () => {
   const C = useColors();

@@ -136,7 +136,8 @@ async function showIncomingCall(r: Ring) {
   await notifee.displayNotification({
     id: callNotification(r.channel),
     title: `${r.caller ?? "Someone"} is calling`,
-    body: r.where ? `in ${r.where}` : "Meet",
+    // `where` is "#channel" for a channel; for a DM it lists everyone in it, the person called included
+    body: r.where?.startsWith("#") ? `in ${r.where}` : "Meet",
     data: { channel: r.channel, from: r.from ?? "" },
     android: {
       channelId: "incoming-calls",
@@ -146,7 +147,8 @@ async function showIncomingCall(r: Ring) {
       ongoing: true,
       loopSound: true,
       autoCancel: false,
-      timeoutAfter: Math.max(1000, (r.expires ?? Date.now() + 30_000) - Date.now()),
+      // No timeoutAfter: Android cancels it within seconds of posting (seen on API 37, any value). The ring
+      // comes down on the caller's cancel push when it times out, or on the timer in the push task below.
       // Over the lock screen, like a phone call
       fullScreenAction: { id: "default", launchActivity: "default" },
       pressAction: { id: "default", launchActivity: "default" },
@@ -205,6 +207,11 @@ if (Platform.OS === "android") {
       // An open app rings in-app over Realtime instead
       if (AppState.currentState === "active" || (r.expires && Date.now() > r.expires)) return;
       await showIncomingCall(r);
+      // Fallback if the cancel push never comes (the caller's app closed mid-ring): keep the task, and its
+      // timers, alive until the ring expires, then take it down
+      const left = Math.min(45_000, Math.max(0, (r.expires ?? Date.now() + 30_000) - Date.now()));
+      await new Promise((done) => setTimeout(done, left));
+      await cancelIncomingCall(r.channel);
     } else if (r.kind === "cancel" || r.kind === "handled") await cancelIncomingCall(r.channel);
   });
   Notifications.registerTaskAsync(CALL_TASK).catch(() => {});

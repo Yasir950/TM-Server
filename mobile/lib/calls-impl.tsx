@@ -200,7 +200,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       supabase.rpc("push_ring", { p_channel: channelId, p_to: to }).then();
       const at = Date.now();
       setRung((r) => ({ ...r, ...Object.fromEntries(to.map((id) => [id, at])) }));
-      setTimeout(() => setRung((r) => Object.fromEntries(Object.entries(r).filter(([, t]) => t !== at))), 30_000);
+      setTimeout(() => {
+        setRung((r) => Object.fromEntries(Object.entries(r).filter(([, t]) => t !== at)));
+        // Unanswered: take the ring down on phones whose app is closed (their notification has no timer of its own)
+        const missed = to.filter((id) => !(live.current.huddles[channelId] ?? []).includes(id));
+        if (missed.length) supabase.rpc("push_cancel_ring", { p_channel: channelId, p_to: missed }).then();
+      }, 30_000);
     },
     [uid, callName],
   );

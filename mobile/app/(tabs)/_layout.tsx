@@ -13,7 +13,8 @@ const NEW: [string, string][] = [
 function newMenu() {
   if (Platform.OS === "ios")
     ActionSheetIOS.showActionSheetWithOptions({ options: [...NEW.map(([t]) => t), "Cancel"], cancelButtonIndex: NEW.length }, (i) => NEW[i] && router.push(NEW[i][1]));
-  else Alert.alert("New", undefined, [...NEW.map(([text, to]) => ({ text, onPress: () => router.push(to) })), { text: "Cancel", style: "cancel" as const }]);
+  // Android's Alert shows at most three buttons (a Cancel after them was dropped): back or a tap outside cancels
+  else Alert.alert("New", undefined, NEW.map(([text, to]) => ({ text, onPress: () => router.push(to) })), { cancelable: true });
 }
 
 const icon = (name: IconName) => ({ color }: { color: ColorValue }) => <Icon name={name} size={22} color={typeof color === "string" ? color : undefined} />;
@@ -37,7 +38,7 @@ export default function TabsLayout() {
           tabBarLabel: "Home",
           tabBarIcon: icon("home"),
           headerRight: () => (
-            <Pressable onPress={newMenu} hitSlop={10} style={{ marginRight: 16 }}>
+            <Pressable onPress={newMenu} hitSlop={10} style={{ marginRight: 16 }} accessibilityRole="button" accessibilityLabel="New message or channel">
               <Icon name="plus" size={24} color="#fff" />
             </Pressable>
           ),

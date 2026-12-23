@@ -28,7 +28,8 @@ export default function ResultCard({ m, label, count, onPress, names, muted }: {
         </Text>
         <Text style={{ fontWeight: "700" }}>{m.bot_name ?? displayName(profiles[m.user_id])}</Text>
         <Text numberOfLines={3} style={{ color: C.text }}>
-          {(names ? withMentionNames(plainText(m.body), profiles) : plainText(m.body)) || "Attachment"}
+          {/* A deleted message has an empty body, which read as "Attachment" (seen in Saved) */}
+          {m.deleted_at ? <Text style={{ fontStyle: "italic", color: C.muted }}>This message was deleted.</Text> : (names ? withMentionNames(plainText(m.body), profiles) : plainText(m.body)) || "Attachment"}
         </Text>
       </View>
       {!!count && <Badge n={count} />}
