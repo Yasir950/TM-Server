@@ -89,9 +89,10 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
         <Text style={{ fontSize: 20, fontWeight: "800" }}>{start.getDate()}</Text>
       </View>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[{ fontWeight: "700", fontSize: 15 }, !!m.cancelled_at && { textDecorationLine: "line-through" }]}>
-          {m.title} {live && <Text style={{ color: C.greenText }}>● Live</Text>}
-          {m.cancelled_at && <Text style={{ color: C.muted, fontWeight: "400" }}> Cancelled</Text>}
+        <Text style={{ fontWeight: "700", fontSize: 15 }}>
+          <Text style={!!m.cancelled_at && { textDecorationLine: "line-through" }}>{m.title}</Text>{" "}
+          {live && <Text style={{ color: C.greenText }}>● Live</Text>}
+          {!!m.cancelled_at && <Text style={{ color: C.muted, fontWeight: "400" }}> Cancelled</Text>}
         </Text>
         <Text style={{ color: C.muted }}>
           {dayOf(m.starts_at)} · {timeOf(m.starts_at)}–{timeOf(new Date(meetingEnd(m)).toISOString())} · {where}

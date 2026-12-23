@@ -1,6 +1,6 @@
 // Loaded through calls.tsx only when the native call modules are available.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Platform } from "react-native";
+import { Alert, AppState, PermissionsAndroid, Platform } from "react-native";
 import { router } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, MediaStream, mediaDevices, type MediaStreamTrack } from "react-native-webrtc";
@@ -544,6 +544,11 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
         setLocal((l) => [mic, l[1], l[2]]);
         // Android: keeps the microphone and the app running when the person leaves the app
         startOngoingCall(channelId);
+        // Bluetooth headsets: "Nearby devices" is asked here, in a call, never at launch
+        if (Platform.OS === "android" && Number(Platform.Version) >= 31) {
+          const bt = PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT;
+          PermissionsAndroid.check(bt).then((ok) => { if (!ok) return PermissionsAndroid.request(bt); }).catch(() => {});
+        }
       } catch {
         setError("Microphone unavailable. You can still listen.");
       }

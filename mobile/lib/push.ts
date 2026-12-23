@@ -7,6 +7,7 @@ import { randomUUID } from "expo-crypto";
 import { supabase } from "./supabase";
 import { supportsNativePush } from "./runtime";
 import { resetSaved } from "./saved";
+import { askFullScreenCallsOnce } from "./fullScreenCalls";
 
 // Shown while the app is open too; the in-app list already updates, so no sound then
 if (supportsNativePush)
@@ -48,6 +49,7 @@ export async function enablePush() {
     token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     await supabase.rpc("save_device_token", { p_token: token, p_platform: Platform.OS, p_device: device });
   } catch {}
+  askFullScreenCallsOnce();
 }
 
 // Stops pushes to this device for this user, then signs out

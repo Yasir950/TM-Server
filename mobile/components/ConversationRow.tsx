@@ -42,7 +42,7 @@ export default function ConversationRow({ c, preview }: { c: Channel; preview?: 
         </Text>
         {preview && p && (
           <Text style={s.preview} numberOfLines={1}>
-            {p.user_id === uid ? "You" : displayName(profiles[p.user_id])}: {plainText(p.body) || "Sent an attachment"}
+            {p.bot_name ?? (p.user_id === uid ? "You" : displayName(profiles[p.user_id]))}: {plainText(p.body) || "Sent an attachment"}
           </Text>
         )}
       </View>

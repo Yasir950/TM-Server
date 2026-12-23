@@ -7,7 +7,7 @@ import { supabase, displayName, mentionsMe, type AppNotification, type Meeting, 
 type Counts = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows
 type ThreadCounts = Record<string, { channelId: string; unread: number; mentions: number }>;
-type Preview = { body: string; user_id: string; created_at: string };
+type Preview = { body: string; user_id: string; created_at: string; bot_name?: string | null };
 
 type ChatState = {
   uid: string;
@@ -234,7 +234,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
         if (!mems.current[msg.channel_id]) return;
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) loadThreadUnread();
         if (msg.parent_id && !msg.also_in_channel) return;
-        setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at } }));
+        setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at, bot_name: msg.bot_name } }));
         // Bot posts made for you (Reminders) are news; your own messages and your own Meetings posts ("Cancelled …")
         // aren't, as unread_counts() decides on the server
         if ((msg.user_id === uid && (!msg.bot_name || msg.bot_name === "Meetings")) || msg.channel_id === open.current) return;

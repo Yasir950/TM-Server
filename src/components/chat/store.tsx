@@ -13,7 +13,7 @@ import { emitResync, onResync } from "./useMessages";
 type Unread = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows (started, replied to, or mentioned in)
 type ThreadUnread = Record<string, { channelId: string; unread: number; mentions: number }>;
-type Preview = { body: string; user_id: string; created_at: string };
+type Preview = { body: string; user_id: string; created_at: string; bot_name?: string | null };
 export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "admin" | "tracking" | "members" | "company" | "platform" | null;
 export type Thread = { id: string; channelId: string };
 export type ChatTab = "home" | "dms" | "activity";
@@ -710,7 +710,7 @@ export function ChatProvider({ session, children }: { session: Session; children
               const row = (data as (Preview & { channel_id: string })[] | null)?.find((r) => r.channel_id === msg.channel_id);
               setPreviews((q) => {
                 const next = { ...q };
-                if (row) next[msg.channel_id] = { body: row.body, user_id: row.user_id, created_at: row.created_at };
+                if (row) next[msg.channel_id] = { body: row.body, user_id: row.user_id, created_at: row.created_at, bot_name: row.bot_name };
                 else delete next[msg.channel_id];
                 return next;
               });
@@ -727,7 +727,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         if (!mem) return;
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) onThreadReply(msg);
         if (msg.parent_id && !msg.also_in_channel) return;
-        setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at } }));
+        setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at, bot_name: msg.bot_name } }));
         // Bot posts made for you (Reminders) are news; your own Meetings posts ("Cancelled …") aren't, as unread_counts()
         if (msg.user_id === uid && (!msg.bot_name || msg.bot_name === "Meetings")) return;
         if (msg.channel_id === activeId && document.visibilityState === "visible") return;

@@ -828,7 +828,7 @@ function DmList({ onNew }: { onNew: () => void }) {
                         <span className="font-semibold">Draft:</span> {plainText(readDraft(draftKey(me.id, c.id)))}
                       </>
                     ) : pv ? (
-                      `${pv.user_id === me.id ? "You: " : ""}${pv.body || "Attachment"}`
+                      `${pv.bot_name ? `${pv.bot_name}: ` : pv.user_id === me.id ? "You: " : ""}${pv.body || "Attachment"}`
                     ) : (
                       "No messages yet"
                     )}
