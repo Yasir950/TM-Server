@@ -1,8 +1,8 @@
 node_modules/
 .expo/
 dist/
-ios/
-android/
+/ios/
+/android/
 .env
 *.jks
 *.p8
@@ -11,3 +11,4 @@ android/
 *.mobileprovision
 play-service-account.json
 google-services.json
+modules/*/android/build/
