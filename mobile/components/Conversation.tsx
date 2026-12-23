@@ -4,6 +4,7 @@ import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable,
 import { Text } from "@/components/Text";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { supabase, displayName, meetingEnd, meetingLive, type Channel, type Reaction } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
@@ -47,6 +48,9 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
   const lastTyped = useRef(0);
   const list = useRef<FlatList>(null);
   const headerHeight = useHeaderHeight();
+  // On Android the bottom safe-area inset already includes an open keyboard (it is the gesture bar while the keyboard is
+  // closed, and the keyboard's height while it is open), so it is all the bottom spacing the composer needs
+  const insets = useSafeAreaInsets();
   // Read cursor when the conversation opened, for the "New" divider. While the conversation is open the cursor keeps
   // moving forward as messages are read, so only a move backwards (Mark unread) shows the divider at once.
   const [readAt, setReadAt] = useState(() => memberships[channelId]?.last_read_at ?? "");
@@ -149,8 +153,14 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />;
   const typers = Object.keys(typing).map((id) => displayName(profiles[id]));
 
+  // Edge-to-edge (required from Android 15) no longer shrinks the window for the keyboard, which then covered the
+  // composer. KeyboardAvoidingView's padding came out a status bar short there, so Android pads by the inset instead.
+  const Wrap = Platform.OS === "ios" ? KeyboardAvoidingView : View;
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={headerHeight}>
+    <Wrap
+      style={{ flex: 1, backgroundColor: C.bg, paddingBottom: Platform.OS === "ios" ? 0 : insets.bottom }}
+      {...(Platform.OS === "ios" ? { behavior: "padding" as const, keyboardVerticalOffset: headerHeight } : {})}
+    >
       {!parentId && <MeetingBanner channelId={channelId} />}
       <View style={{ flex: 1 }}>
       <FlatList
@@ -168,7 +178,6 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
           list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
           setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 300);
         }}
-        ListEmptyComponent={<Text style={s.empty}>No messages yet. Say hello</Text>}
         renderItem={({ item, index }) => {
           const older = messages[index + 1];
           const newDay = !older || dayLabel(older.created_at) !== dayLabel(item.created_at);
@@ -196,6 +205,12 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
           );
         }}
       />
+      {/* Outside the list: an inverted list flips its empty component too (both axes on Android), which mirrored this text */}
+      {!loading && messages.length === 0 && (
+        <View style={s.emptyWrap} pointerEvents="none">
+          <Text style={s.empty}>No messages yet. Say hello</Text>
+        </View>
+      )}
       {(unseen > 0 || away) && (
         <Pressable onPress={jumpToLatest} style={s.latest}>
           <Icon name="arrow-down" size={14} color={C.onBlue} />
@@ -224,7 +239,7 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
       ) : (
         <Composer channelId={channelId} parentId={parentId} onSent={upsert} onTyping={onTyping} />
       )}
-    </KeyboardAvoidingView>
+    </Wrap>
   );
 }
 
@@ -258,7 +273,8 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   join: { backgroundColor: C.blue, color: C.onBlue, fontWeight: "700", paddingHorizontal: 12, paddingVertical: 4, borderRadius: 6, overflow: "hidden" },
   notice: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, padding: 14, margin: 8, borderRadius: 12, backgroundColor: C.surface },
   day: { textAlign: "center", color: C.muted, fontSize: 12, fontWeight: "600", marginVertical: 10 },
-  empty: { textAlign: "center", color: C.muted, padding: 30, transform: [{ scaleY: -1 }] },
+  emptyWrap: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, justifyContent: "flex-end" },
+  empty: { textAlign: "center", color: C.muted, padding: 30 },
   typing: { fontSize: 12, color: C.muted, paddingHorizontal: 14, height: 16 },
   focus: { backgroundColor: C.amberBg },
   newRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, marginTop: 8 },

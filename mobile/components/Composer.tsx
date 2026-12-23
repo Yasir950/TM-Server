@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
-import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { ActionSheetIOS, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/components/Text";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
@@ -54,6 +55,20 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
   const input = useRef<React.ComponentRef<typeof TextInput>>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const rec = useAudioRecorderState(recorder, 200);
+  // iOS: keep the box above the home indicator while the keyboard is closed (an open keyboard already sits above it).
+  // Android's bottom spacing, keyboard included, comes from the conversation around the composer.
+  const insets = useSafeAreaInsets();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const show = Keyboard.addListener("keyboardWillShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardWillHide", () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  const bottomInset = Platform.OS === "ios" && !keyboardOpen ? insets.bottom : 0;
 
   // Drafts survive leaving the conversation, like the web app's
   useEffect(() => {
@@ -226,7 +241,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
 
   const canSend = !!text.trim() || files.length > 0;
   return (
-    <View style={s.wrap}>
+    <View style={[s.wrap, { paddingBottom: 10 + bottomInset }]}>
       {!!notice && (
         <Pressable onPress={() => setNotice("")} style={s.notice}>
           <Text style={{ color: C.text }}>{notice}</Text>

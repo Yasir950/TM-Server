@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/components/Text";
 import { supabase, webAppUrl } from "@/lib/supabase";
 import { Button, useColors } from "./ui";
@@ -42,13 +43,18 @@ export default function SignIn() {
     else if (mode === "signup" && !("session" in res.data && res.data.session)) setMsg({ text: "Check your email to confirm your account, then sign in." });
   }
 
+  // Android's bottom inset includes an open keyboard, so padding by it keeps the form above the keyboard (edge-to-edge no
+  // longer shrinks the window for it, and the button was half hidden); iOS keeps KeyboardAvoidingView
+  const insets = useSafeAreaInsets();
+  const Wrap = Platform.OS === "ios" ? KeyboardAvoidingView : View;
+
   const switchTo = (m: Mode) => {
     setMode(m);
     setMsg(null);
   };
 
   return (
-    <KeyboardAvoidingView style={s.wrap} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <Wrap style={[s.wrap, Platform.OS !== "ios" && { paddingBottom: 24 + insets.bottom }]} {...(Platform.OS === "ios" ? { behavior: "padding" as const } : {})}>
       <Text style={s.logo}>Workchime</Text>
       <Text style={s.title}>{mode === "signin" ? "Sign in to your workspace" : mode === "signup" ? "Create your account" : "Reset your password"}</Text>
       <View style={{ gap: 12, marginTop: 24 }}>
@@ -60,7 +66,7 @@ export default function SignIn() {
         {mode === "signin" && <Link text="Forgot password?" onPress={() => switchTo("forgot")} />}
         <Link text={mode === "signin" ? "New to Workchime? Create an account" : "Back to sign in"} onPress={() => switchTo(mode === "signin" ? "signup" : "signin")} />
       </View>
-    </KeyboardAvoidingView>
+    </Wrap>
   );
 }
 
