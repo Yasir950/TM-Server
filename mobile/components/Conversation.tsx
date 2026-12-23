@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Palette } from "@/lib/theme";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Text } from "@/components/Text";
-import { useHeaderHeight } from "expo-router/react-navigation";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardHeight } from "@/lib/keyboard";
@@ -48,10 +47,9 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
   const [typing, setTyping] = useState<Record<string, number>>({});
   const lastTyped = useRef(0);
   const list = useRef<FlatList>(null);
-  const headerHeight = useHeaderHeight();
-  // Android: the app root makes room for an open keyboard (lib/keyboard); with it closed the composer has to clear the
-  // gesture bar, which edge-to-edge draws over the bottom of the screen. (The inset itself grows to include an open
-  // keyboard, so it is only used while the keyboard is closed.)
+  // The app root makes room for an open keyboard (lib/keyboard). With it closed the composer has to clear the gesture bar
+  // (Android) or home indicator (iOS), which the screen extends under. (On Android the inset itself grows to include an
+  // open keyboard, so it is only used while the keyboard is closed.)
   const insets = useSafeAreaInsets();
   const keyboard = useKeyboardHeight();
   // Read cursor when the conversation opened, for the "New" divider. While the conversation is open the cursor keeps
@@ -156,12 +154,8 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />;
   const typers = Object.keys(typing).map((id) => displayName(profiles[id]));
 
-  const Wrap = Platform.OS === "ios" ? KeyboardAvoidingView : View;
   return (
-    <Wrap
-      style={{ flex: 1, backgroundColor: C.bg, paddingBottom: Platform.OS === "ios" || keyboard > 0 ? 0 : insets.bottom }}
-      {...(Platform.OS === "ios" ? { behavior: "padding" as const, keyboardVerticalOffset: headerHeight } : {})}
-    >
+    <View style={{ flex: 1, backgroundColor: C.bg, paddingBottom: keyboard > 0 ? 0 : insets.bottom }}>
       {!parentId && <MeetingBanner channelId={channelId} />}
       <View style={{ flex: 1 }}>
       <FlatList
@@ -240,7 +234,7 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
       ) : (
         <Composer channelId={channelId} parentId={parentId} onSent={upsert} onTyping={onTyping} />
       )}
-    </Wrap>
+    </View>
   );
 }
 
