@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { useColors, type Palette } from "@/lib/theme";
 import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
+import { KeyboardArea } from "@/lib/keyboard";
 
 // A compact picker; the keyboard's emoji key covers anything not listed (type it into search and tap Use)
 const EMOJI = "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤔 🤐 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 😴 😷 🤒 🤯 🥳 😎 🤓 😕 😟 😮 😲 😳 🥺 😢 😭 😱 😤 😡 👍 👎 👌 ✌️ 🤞 🤝 👏 🙌 🙏 💪 👀 👋 ✋ 👉 👈 ☝️ 👆 👇 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 💯 ✅ ❌ ⚠️ ❓ ❗ 🔥 ✨ ⭐ 🎉 🎊 🎁 🏆 🚀 💡 📌 📎 📅 ⏰ ☕ 🍕 🍰 🍻 🌟 🌈 ☀️ 🌧️ ⚡ 💤 💬 👑 🙈 🙉 🙊 🐛 🤖 💻 📈 📉 💰".split(" ");
@@ -18,6 +19,8 @@ export default function EmojiPicker({ visible, onClose, onPick }: { visible: boo
   };
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      {/* A Modal is its own window: lift the sheet above the keyboard while its search box is in use */}
+      <KeyboardArea>
       <Pressable style={{ flex: 1, backgroundColor: C.scrim }} onPress={onClose} />
       <View style={s.sheet}>
         <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
@@ -39,6 +42,7 @@ export default function EmojiPicker({ visible, onClose, onPick }: { visible: boo
           )}
         />
       </View>
+      </KeyboardArea>
     </Modal>
   );
 }

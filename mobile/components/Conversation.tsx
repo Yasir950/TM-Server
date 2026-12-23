@@ -5,6 +5,7 @@ import { Text } from "@/components/Text";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useKeyboardHeight } from "@/lib/keyboard";
 import { supabase, displayName, meetingEnd, meetingLive, type Channel, type Reaction } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
@@ -48,9 +49,11 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
   const lastTyped = useRef(0);
   const list = useRef<FlatList>(null);
   const headerHeight = useHeaderHeight();
-  // On Android the bottom safe-area inset already includes an open keyboard (it is the gesture bar while the keyboard is
-  // closed, and the keyboard's height while it is open), so it is all the bottom spacing the composer needs
+  // Android: the app root makes room for an open keyboard (lib/keyboard); with it closed the composer has to clear the
+  // gesture bar, which edge-to-edge draws over the bottom of the screen. (The inset itself grows to include an open
+  // keyboard, so it is only used while the keyboard is closed.)
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
   // Read cursor when the conversation opened, for the "New" divider. While the conversation is open the cursor keeps
   // moving forward as messages are read, so only a move backwards (Mark unread) shows the divider at once.
   const [readAt, setReadAt] = useState(() => memberships[channelId]?.last_read_at ?? "");
@@ -153,12 +156,10 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />;
   const typers = Object.keys(typing).map((id) => displayName(profiles[id]));
 
-  // Edge-to-edge (required from Android 15) no longer shrinks the window for the keyboard, which then covered the
-  // composer. KeyboardAvoidingView's padding came out a status bar short there, so Android pads by the inset instead.
   const Wrap = Platform.OS === "ios" ? KeyboardAvoidingView : View;
   return (
     <Wrap
-      style={{ flex: 1, backgroundColor: C.bg, paddingBottom: Platform.OS === "ios" ? 0 : insets.bottom }}
+      style={{ flex: 1, backgroundColor: C.bg, paddingBottom: Platform.OS === "ios" || keyboard > 0 ? 0 : insets.bottom }}
       {...(Platform.OS === "ios" ? { behavior: "padding" as const, keyboardVerticalOffset: headerHeight } : {})}
     >
       {!parentId && <MeetingBanner channelId={channelId} />}

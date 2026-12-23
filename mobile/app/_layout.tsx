@@ -18,6 +18,7 @@ import { useFonts } from "@expo-google-fonts/inter";
 import { FONT, INTER_FONTS, Text } from "@/components/Text";
 import { isExpoGo } from "@/lib/runtime";
 import { ThemeProvider, useThemePref } from "@/lib/theme";
+import { KeyboardArea, KeyboardProvider } from "@/lib/keyboard";
 
 // The branded splash (app.json) stays up until Inter and the saved session are ready, so text never flashes in the system font
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -46,14 +47,24 @@ const LoadFailed = ({ retry }: { retry: () => void }) => {
 );
 };
 
-// The theme (Light / Dark / System, saved on this device) wraps everything, the sign-in screen included
+// The theme (Light / Dark / System, saved on this device) wraps everything, the sign-in screen included. So does the
+// keyboard area: on Android every screen shrinks to the space above an open keyboard (see lib/keyboard).
 export default function Root() {
   return (
     <ThemeProvider>
-      <App />
+      <KeyboardProvider>
+        <Page>
+          <App />
+        </Page>
+      </KeyboardProvider>
     </ThemeProvider>
   );
 }
+
+const Page = ({ children }: { children: React.ReactNode }) => {
+  const C = useColors();
+  return <KeyboardArea style={{ backgroundColor: C.bg }}>{children}</KeyboardArea>;
+};
 
 function App() {
   const C = useColors();

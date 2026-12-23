@@ -16,6 +16,7 @@ import BlockKit, { Unfurl } from "./BlockKit";
 import EmojiPicker from "./EmojiPicker";
 import { Avatar, Button, useColors } from "./ui";
 import { Icon } from "./Icon";
+import { KeyboardArea } from "@/lib/keyboard";
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀", "✅"];
 
@@ -211,7 +212,8 @@ function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
   };
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={s.center}>
+      {/* A Modal is its own window: keep the dialog centred in the space above the keyboard */}
+      <KeyboardArea style={s.center}>
         <View style={s.dialog}>
           <Text style={{ fontWeight: "800", fontSize: 17 }}>Edit message</Text>
           <TextInput style={s.input} multiline autoFocus value={text} onChangeText={setText} />
@@ -220,7 +222,7 @@ function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
             <Text style={{ textAlign: "center", color: C.muted, padding: 6 }}>Cancel</Text>
           </Pressable>
         </View>
-      </View>
+      </KeyboardArea>
     </Modal>
   );
 }

@@ -26,8 +26,10 @@ export default function TabsLayout() {
     Object.values(threadUnread).reduce((n, t) => n + t.mentions, 0) +
     notifications.filter((x) => !x.read_at).length;
   const dmUnread = Object.entries(unread).filter(([id, u]) => channels[id]?.kind === "dm" && u.unread && !memberships[id]?.muted && !dmClosed(memberships[id], previews[id])).length;
+  // The tab bar steps aside for the keyboard: on Android it would otherwise sit on top of it, padded by an inset that
+  // grows to the keyboard's height
   return (
-    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, headerTitleStyle: { fontFamily: FONT.semibold }, tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.line }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11, backgroundColor: C.redFill, color: "#ffffff" }, tabBarActiveTintColor: C.blue, tabBarInactiveTintColor: C.muted }}>
+    <Tabs screenOptions={{ tabBarHideOnKeyboard: true, headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, headerTitleStyle: { fontFamily: FONT.semibold }, tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.line }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11, backgroundColor: C.redFill, color: "#ffffff" }, tabBarActiveTintColor: C.blue, tabBarInactiveTintColor: C.muted }}>
       <Tabs.Screen
         name="index"
         options={{

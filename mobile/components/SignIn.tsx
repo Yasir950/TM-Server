@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/components/Text";
 import { supabase, webAppUrl } from "@/lib/supabase";
 import { Button, useColors } from "./ui";
@@ -43,9 +42,7 @@ export default function SignIn() {
     else if (mode === "signup" && !("session" in res.data && res.data.session)) setMsg({ text: "Check your email to confirm your account, then sign in." });
   }
 
-  // Android's bottom inset includes an open keyboard, so padding by it keeps the form above the keyboard (edge-to-edge no
-  // longer shrinks the window for it, and the button was half hidden); iOS keeps KeyboardAvoidingView
-  const insets = useSafeAreaInsets();
+  // On Android the app root makes room for the keyboard (lib/keyboard); iOS keeps KeyboardAvoidingView
   const Wrap = Platform.OS === "ios" ? KeyboardAvoidingView : View;
 
   const switchTo = (m: Mode) => {
@@ -54,7 +51,7 @@ export default function SignIn() {
   };
 
   return (
-    <Wrap style={[s.wrap, Platform.OS !== "ios" && { paddingBottom: 24 + insets.bottom }]} {...(Platform.OS === "ios" ? { behavior: "padding" as const } : {})}>
+    <Wrap style={s.wrap} {...(Platform.OS === "ios" ? { behavior: "padding" as const } : {})}>
       <Text style={s.logo}>Workchime</Text>
       <Text style={s.title}>{mode === "signin" ? "Sign in to your workspace" : mode === "signup" ? "Create your account" : "Reset your password"}</Text>
       <View style={{ gap: 12, marginTop: 24 }}>
