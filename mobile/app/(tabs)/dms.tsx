@@ -1,6 +1,6 @@
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 import { useMemo } from "react";
-import { type Palette } from "@/lib/theme";
+import { SidebarTheme, type Palette } from "@/lib/theme";
 import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import { dmClosed, useChat } from "@/lib/store";
@@ -10,6 +10,15 @@ import { Avatar, useColors } from "@/components/ui";
 
 // Recent DMs with previews, and everyone else in the workspace to start one with
 export default function DMs() {
+  return (
+    <SidebarTheme>
+      <DMList />
+    </SidebarTheme>
+  );
+}
+
+// The navy list, like the web's sidebar
+function DMList() {
   const s = useStyles();
   const C = useColors();
   const { uid, channels, memberships, previews, profiles, dmMembers, online, reload } = useChat();

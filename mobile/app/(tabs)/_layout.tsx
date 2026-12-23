@@ -29,7 +29,7 @@ export default function TabsLayout() {
   // The tab bar steps aside for the keyboard: on Android it would otherwise sit on top of it, padded by an inset that
   // grows to the keyboard's height
   return (
-    <Tabs screenOptions={{ tabBarHideOnKeyboard: true, headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, headerTitleStyle: { fontFamily: FONT.semibold }, tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.line }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11, backgroundColor: C.redFill, color: "#ffffff" }, tabBarActiveTintColor: C.blue, tabBarInactiveTintColor: C.muted }}>
+    <Tabs screenOptions={{ tabBarHideOnKeyboard: true, headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, headerTitleStyle: { fontFamily: FONT.semibold }, tabBarStyle: { backgroundColor: C.rail, borderTopColor: "rgba(255,255,255,0.14)" }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11, backgroundColor: C.redFill, color: "#ffffff" }, tabBarActiveTintColor: "#ffffff", tabBarInactiveTintColor: "#c7cbf0" }}>
       <Tabs.Screen
         name="index"
         options={{

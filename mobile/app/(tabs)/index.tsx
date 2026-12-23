@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMemo } from "react";
-import { type Palette } from "@/lib/theme";
+import { SidebarTheme, type Palette } from "@/lib/theme";
 import { Pressable, RefreshControl, ScrollView, SectionList, StyleSheet, View } from "react-native";
 import { Text } from "@/components/Text";
 import { router } from "expo-router";
@@ -16,8 +16,7 @@ import { Icon, type IconName } from "@/components/Icon";
 export default function Home() {
   const s = useStyles();
   const C = useColors();
-  const { me, company, channels, memberships, previews, channelTitle, reload } = useChat();
-  const [refreshing, setRefreshing] = useState(false);
+  const { me, company } = useChat();
   // Deactivated in the company this account was using: say why instead of an empty welcome (the web does the same)
   const [deactivated, setDeactivated] = useState(false);
   const lastCompany = me.current_company_id;
@@ -48,6 +47,19 @@ export default function Home() {
       </ScrollView>
     );
 
+  return (
+    <SidebarTheme>
+      <ChannelList />
+    </SidebarTheme>
+  );
+}
+
+// The navy list, like the web's sidebar
+function ChannelList() {
+  const s = useStyles();
+  const C = useColors();
+  const { channels, memberships, previews, channelTitle, reload } = useChat();
+  const [refreshing, setRefreshing] = useState(false);
   const list = Object.values(channels).filter((c) => !c.archived && memberships[c.id] && !(c.kind === "dm" && dmClosed(memberships[c.id], previews[c.id])));
   const byName = (a: (typeof list)[0], b: (typeof list)[0]) => channelTitle(a).localeCompare(channelTitle(b));
   const recent = (a: (typeof list)[0], b: (typeof list)[0]) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at);
@@ -67,6 +79,7 @@ export default function Home() {
       renderItem={({ item }) => <ConversationRow c={item} />}
       refreshControl={
         <RefreshControl
+          tintColor={C.muted}
           refreshing={refreshing}
           onRefresh={async () => {
             setRefreshing(true);

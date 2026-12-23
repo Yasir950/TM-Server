@@ -8,9 +8,19 @@ import { useChat } from "@/lib/store";
 import ResultCard, { ago } from "@/components/ResultCard";
 import { Avatar, Empty, useColors } from "@/components/ui";
 import { Icon } from "@/components/Icon";
+import { SidebarTheme } from "@/lib/theme";
 
 // Mentions and task notifications in one timeline, newest first (port of ActivityList in src/components/chat/Chat.tsx)
 export default function Activity() {
+  return (
+    <SidebarTheme>
+      <ActivityList />
+    </SidebarTheme>
+  );
+}
+
+// The navy list, as Activity sits in the web's sidebar
+function ActivityList() {
   const C = useColors();
   const { uid, me, profiles, channels, memberships, unread, threadUnread, notifications, markNotificationsRead } = useChat();
   const [items, setItems] = useState<Message[] | null>(null);

@@ -193,6 +193,32 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
+// The navy sidebar palette, in light and dark alike: the web's .tm-sidebar overrides (src/app/globals.css) on the rail
+export const sidebarPalette = (C: Palette): Palette => ({
+  ...C,
+  dark: true,
+  bg: C.rail,
+  page: C.rail,
+  surface: "rgba(255,255,255,0.08)",
+  line: "rgba(255,255,255,0.14)",
+  lineStrong: "rgba(255,255,255,0.3)",
+  ring: C.rail,
+  blue: "#8cc4ff",
+  blueDark: "#ffffff",
+  blueLight: "rgba(255,255,255,0.12)",
+  onBlue: "#06182e",
+  text: "#ffffff",
+  muted: "#c7cbf0",
+  faint: "#c7cbf0",
+});
+
+// Everything inside uses the sidebar palette (the Home and DMs lists, which are the web's sidebar)
+export function SidebarTheme({ children }: { children: ReactNode }) {
+  const ctx = useContext(ThemeContext);
+  const value = useMemo(() => ({ ...ctx, colors: sidebarPalette(ctx.colors) }), [ctx]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
 // The palette for the theme showing now; components re-render when it changes
 export const useColors = () => useContext(ThemeContext).colors;
 export const useThemePref = () => useContext(ThemeContext);
