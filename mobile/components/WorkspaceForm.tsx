@@ -3,12 +3,15 @@ import { Image, Pressable, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { supabase } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { Button, C, GhostButton, Label, Segmented, field } from "./ui";
+import { friendlyError } from "@/lib/errors";
+import { Button, GhostButton, Label, Segmented, useField, useColors } from "./ui";
 
 type Found = { id: string; name: string; logo_url: string | null; member_count: number };
 
 // Port of Onboarding (src/components/chat/Company.tsx): create a company, join with an invite, or (super admins) find one by handle
 export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
+  const C = useColors();
+  const field = useField();
   const { reload, superAdmin } = useChat();
   const [tab, setTab] = useState<"create" | "invite" | "find">("create");
   const [name, setName] = useState("");
@@ -17,17 +20,30 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
   const [found, setFound] = useState<Found | null | undefined>();
   const [requests, setRequests] = useState<{ company_id: string; status: string }[]>([]);
   const [error, setError] = useState("");
+  // While a create or join is on its way the button says so and can't send it twice
+  const [busy, setBusy] = useState(false);
+  // An error belongs to what was tried: switching tabs or editing a field clears it
+  const edit = <T,>(setter: (v: T) => void) => (v: T) => {
+    setError("");
+    setter(v);
+  };
 
   useEffect(() => {
     if (!superAdmin) return;
     supabase.from("join_requests").select("company_id,status").then(({ data }) => setRequests(data ?? []));
   }, [superAdmin]);
 
-  const run = async (p: PromiseLike<{ error: { message: string } | null }>) => {
+  const run = async (p: () => PromiseLike<{ error: { message: string; code?: string; details?: string } | null }>) => {
+    if (busy) return;
     setError("");
-    const { error } = await p;
-    if (error) return setError(error.message);
+    setBusy(true);
+    const { error } = await p();
+    if (error) {
+      setBusy(false);
+      return setError(friendlyError(error));
+    }
     await reload();
+    setBusy(false);
     onDone?.();
   };
 
@@ -41,7 +57,7 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
           ...(superAdmin ? [["find", "Find"] as ["find", string]] : []),
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={edit(setTab)}
       />
       {tab === "create" && (
         <>
@@ -51,31 +67,34 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
             placeholder="e.g. Acme Inc."
             value={name}
             onChangeText={(v) => {
+              setError("");
               setName(v);
               setHandle(v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 39));
             }}
           />
           <Label>Company handle</Label>
-          <TextInput style={field} autoCapitalize="none" value={handle} onChangeText={(v) => setHandle(v.toLowerCase())} />
+          <TextInput style={field} autoCapitalize="none" value={handle} onChangeText={edit((v: string) => setHandle(v.toLowerCase()))} />
           <Text style={{ color: C.muted, fontSize: 12 }}>Lowercase letters, numbers and dashes. Teammates use it to find you.</Text>
-          <Button title="Create company" disabled={!name.trim() || !/^[a-z0-9][a-z0-9-]{1,38}$/.test(handle)} onPress={() => run(supabase.rpc("create_company", { p_name: name, p_handle: handle }))} />
+          <Button title={busy ? "Creating…" : "Create company"} disabled={busy || !name.trim() || !/^[a-z0-9][a-z0-9-]{1,38}$/.test(handle)} onPress={() => run(() => supabase.rpc("create_company", { p_name: name, p_handle: handle }))} />
         </>
       )}
       {tab === "invite" && (
         <>
           <Label>Invite link or code</Label>
-          <TextInput style={field} autoCapitalize="none" placeholder="https://…/?invite=…" value={token} onChangeText={setToken} />
-          <Button title="Join company" disabled={!token.trim()} onPress={() => run(supabase.rpc("accept_invite", { p_token: token.trim().split("invite=").pop() }))} />
+          <TextInput style={field} autoCapitalize="none" placeholder="https://…/?invite=…" value={token} onChangeText={edit(setToken)} />
+          <Button title={busy ? "Joining…" : "Join company"} disabled={busy || !token.trim()} onPress={() => run(() => supabase.rpc("accept_invite", { p_token: token.trim().split("invite=").pop() }))} />
         </>
       )}
       {tab === "find" && superAdmin && (
         <>
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <TextInput style={[field, { flex: 1 }]} autoCapitalize="none" placeholder="Company handle, e.g. acme" value={handle} onChangeText={setHandle} />
+            <TextInput style={[field, { flex: 1 }]} autoCapitalize="none" placeholder="Company handle, e.g. acme" value={handle} onChangeText={edit(setHandle)} />
             <GhostButton
               title="Search"
               onPress={async () => {
-                const { data } = await supabase.rpc("find_company", { p_handle: handle });
+                setError("");
+                const { data, error } = await supabase.rpc("find_company", { p_handle: handle });
+                if (error) return setError(friendlyError(error));
                 setFound(data?.[0] ?? null);
               }}
             />
@@ -90,13 +109,14 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
               </View>
               <Pressable
                 onPress={async () => {
+                  setError("");
                   const { error } = await supabase.rpc("request_join", { p_company: found.id });
-                  setError(error?.message ?? "");
+                  setError(friendlyError(error));
                   if (!error) setRequests((r) => [...r.filter((x) => x.company_id !== found.id), { company_id: found.id, status: "pending" }]);
                 }}
-                style={{ backgroundColor: C.brand, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}
+                style={{ backgroundColor: C.blue, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 }}
               >
-                <Text style={{ color: "#fff", fontWeight: "700" }}>Request to join</Text>
+                <Text style={{ color: C.onBlue, fontWeight: "700" }}>Request to join</Text>
               </Pressable>
             </View>
           )}

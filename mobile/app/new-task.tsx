@@ -7,12 +7,14 @@ import { useChat } from "@/lib/store";
 import { PRIORITIES, TYPES, dateValue, writableProjects } from "@/lib/tasks";
 import Choice from "@/components/Choice";
 import WhenPicker from "@/components/WhenPicker";
-import { Button, C, GhostButton, Label, field } from "@/components/ui";
+import { Button, GhostButton, Label, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { taskError } from "@/lib/format";
 
 // Port of CreateTask; ?p= project, ?s= status column
 export default function NewTask() {
+  const C = useColors();
+  const field = useField();
   const params = useLocalSearchParams<{ p?: string; s?: TaskStatus }>();
   const { me, profiles, projects } = useChat();
   const writable = writableProjects(me, projects);
@@ -65,11 +67,11 @@ export default function NewTask() {
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Label>Type</Label>
-          <Choice value={type} options={TYPES.map((t) => ({ value: t.id, label: t.label, icon: <Icon name={t.icon} size={16} color={t.color} /> }))} onChange={setType} />
+          <Choice value={type} options={TYPES.map((t) => ({ value: t.id, label: t.label, icon: <Icon name={t.icon} size={16} color={C[t.color] as string} /> }))} onChange={setType} />
         </View>
         <View style={{ flex: 1 }}>
           <Label>Priority</Label>
-          <Choice value={priority} options={PRIORITIES.map((p) => ({ value: p.id, label: p.label, icon: <Icon name={p.icon} size={16} color={p.color} /> }))} onChange={setPriority} />
+          <Choice value={priority} options={PRIORITIES.map((p) => ({ value: p.id, label: p.label, icon: <Icon name={p.icon} size={16} color={C[p.color] as string} /> }))} onChange={setPriority} />
         </View>
       </View>
       <View>

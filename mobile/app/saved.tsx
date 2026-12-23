@@ -1,29 +1,48 @@
 import { useEffect, useState } from "react";
-import { FlatList } from "react-native";
+import { FlatList, View } from "react-native";
+import { Text } from "@/components/Text";
 import { supabase, type Message } from "@/lib/supabase";
-import { useSavedIds } from "@/lib/saved";
+import { toggleSaved, useSavedIds } from "@/lib/saved";
 import ResultCard from "@/components/ResultCard";
-import { C, Empty } from "@/components/ui";
+import { Empty, TapText, useColors } from "@/components/ui";
+import { Icon } from "@/components/Icon";
 
 export default function Saved() {
+  const C = useColors();
   const savedIds = useSavedIds();
-  const [items, setItems] = useState<Message[] | null>(null);
+  // message is null when it can no longer be read (left a private channel, past the plan's history window)
+  const [items, setItems] = useState<{ message_id: string; message: Message | null }[] | null>(null);
   useEffect(() => {
     supabase
       .from("saved_items")
-      .select("created_at, messages(*)")
+      .select("message_id, created_at, messages(*)")
       .order("created_at", { ascending: false })
-      .then(({ data }) => setItems(((data ?? []) as unknown as { messages: Message }[]).map((r) => r.messages).filter(Boolean)));
+      .then(({ data }) =>
+        setItems(((data ?? []) as unknown as { message_id: string; messages: Message | null }[]).map((r) => ({ message_id: r.message_id, message: r.messages }))),
+      );
   }, []);
   // Unsaving from a message's menu removes it here right away
-  const shown = items?.filter((m) => savedIds?.has(m.id) ?? true);
+  const shown = items?.filter((r) => savedIds?.has(r.message_id) ?? true);
   return (
     <FlatList
       style={{ backgroundColor: C.bg }}
       data={shown ?? []}
-      keyExtractor={(m) => m.id}
+      keyExtractor={(r) => r.message_id}
       ListEmptyComponent={shown ? <Empty icon="bookmark" text="Nothing saved yet. Long-press a message → Save for later." /> : undefined}
-      renderItem={({ item }) => <ResultCard m={item} />}
+      renderItem={({ item: { message_id, message: m } }) =>
+        // A deleted message has no row to open, so it shows a placeholder with its own Remove (it used to be stuck here)
+        m && (!m.deleted_at || m.reply_count > 0) ? (
+          <ResultCard m={m} />
+        ) : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 14, borderBottomWidth: 1, borderColor: C.line }}>
+            <Icon name="bookmark" size={20} color={C.muted} />
+            <Text style={{ flex: 1, color: C.muted, fontStyle: "italic" }}>{m ? "This message was deleted." : "This message is no longer available."}</Text>
+            <TapText onPress={() => toggleSaved(message_id)} label="Remove from saved" style={{ color: C.blue }}>
+              Remove
+            </TapText>
+          </View>
+        )
+      }
     />
   );
 }

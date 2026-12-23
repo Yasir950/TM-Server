@@ -3,11 +3,13 @@ import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, fmtBytes, WEB_URL, type Membership, type Message } from "@/lib/supabase";
+import { supabase, displayName, fmtBytes, isGeneral, WEB_URL, type Membership, type Message } from "@/lib/supabase";
+import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
+import { onResync } from "@/lib/resync";
 import { slug, timeOf } from "@/lib/format";
 import PeoplePicker from "@/components/PeoplePicker";
-import { Avatar, Button, C, Empty, GhostButton, Label, Segmented, field } from "@/components/ui";
+import { Avatar, Button, Empty, GhostButton, Label, Segmented, useColors, useField } from "@/components/ui";
 import { ChannelTitle } from "@/components/Icon";
 
 type Tab = "about" | "members" | "pinned" | "files" | "integrations";
@@ -15,42 +17,84 @@ type Webhook = { id: string; name: string; token: string; created_by: string };
 
 // Port of ChannelDetails (src/components/chat/Modals.tsx)
 export default function Details() {
+  const C = useColors();
+  const field = useField();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { uid, channels, memberships, profiles, online, reload, updateMembership, channelTitle, superAdmin } = useChat();
+  const { uid, channels, memberships, profiles, online, reload, updateMembership, closeDm, channelTitle, superAdmin } = useChat();
   const channel = channels[id];
   const [tab, setTab] = useState<Tab>("about");
   const [members, setMembers] = useState<string[]>([]);
-  const [name, setName] = useState(channel?.name ?? "");
-  const [topic, setTopic] = useState(channel?.topic ?? "");
+  // Only what this person is editing is held here (null: show the live value). Each field saves on its own, so a stale
+  // copy of the other field can never be written back over someone else's change.
+  const [nameEdit, setName] = useState<string | null>(null);
+  const [topicEdit, setTopic] = useState<string | null>(null);
+  const name = nameEdit ?? channel?.name ?? "";
+  const topic = topicEdit ?? channel?.topic ?? "";
   const [adding, setAdding] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [newName, setNewName] = useState("");
 
+  // Refetched when anyone joins or leaves, so the list doesn't go stale while the details stay open.
+  // DELETE can't be filtered by channel (the old row only carries its key), so every removal triggers a refetch.
   useEffect(() => {
-    supabase
-      .from("channel_members")
-      .select("user_id")
-      .eq("channel_id", id)
-      .then(({ data }) => setMembers((data ?? []).map((r) => r.user_id)));
+    const load = () =>
+      supabase
+        .from("channel_members")
+        .select("user_id")
+        .eq("channel_id", id)
+        .then(({ data, error }) => !error && setMembers((data ?? []).map((r) => r.user_id)));
+    load();
+    const ch = supabase
+      .channel(`details-members:${id}:${Math.random().toString(36).slice(2)}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "channel_members", filter: `channel_id=eq.${id}` }, load)
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "channel_members" }, load)
+      .subscribe();
+    const off = onResync(load);
+    return () => {
+      off();
+      supabase.removeChannel(ch);
+    };
   }, [id]);
 
   if (!channel) return null;
   const mem = memberships[id];
   const isDM = channel.kind === "dm";
+  const general = isGeneral(channel);
+  // Database errors about a channel's name, in words
+  const nameError = (e: { message: string; code?: string }) =>
+    e.message.includes("channels_name_key")
+      ? "That name is already taken."
+      : e.message.includes("channels_name_not_blank") || e.message.includes("channel name is required")
+        ? "Give the channel a name."
+        : e.message.includes("channel name is too long")
+          ? "Channel names can be at most 80 characters."
+          : friendlyError(e);
 
-  async function saveAbout() {
+  async function saveField(which: "name" | "topic") {
     setError("");
     const patch: Record<string, string> = {};
-    if (topic !== channel.topic) patch.topic = topic;
-    if (!isDM && slug(name) && slug(name) !== channel.name) patch.name = slug(name);
-    if (!Object.keys(patch).length) return;
+    if (which === "topic") {
+      if (topicEdit === null) return;
+      if (topicEdit !== channel.topic) patch.topic = topicEdit;
+    } else {
+      if (nameEdit === null || isDM || general) return;
+      const next = slug(nameEdit).slice(0, 80);
+      if (!next) {
+        setName(null);
+        return setError("Channel names can't be empty.");
+      }
+      if (next !== channel.name) patch.name = next;
+    }
+    if (!Object.keys(patch).length) return which === "topic" ? setTopic(null) : setName(null);
     const { error } = await supabase.from("channels").update(patch).eq("id", id);
-    if (error) setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (error) return setError(nameError(error));
+    if (which === "topic") setTopic(null);
+    else setName(null);
   }
   async function addPeople() {
     if (adding?.length) {
       const { error } = await supabase.from("channel_members").insert(adding.map((user_id) => ({ channel_id: id, user_id })));
-      if (error) return Alert.alert("Couldn't add", error.message);
+      if (error) return Alert.alert("Couldn't add", friendlyError(error));
       setMembers([...members, ...adding]);
     }
     setAdding(null);
@@ -62,7 +106,8 @@ export default function Details() {
         text: "Leave",
         style: "destructive",
         onPress: async () => {
-          await supabase.from("channel_members").delete().match({ channel_id: id, user_id: uid });
+          const { error } = await supabase.from("channel_members").delete().match({ channel_id: id, user_id: uid });
+          if (error) return setError(friendlyError(error));
           await reload();
           router.dismissAll();
         },
@@ -71,12 +116,20 @@ export default function Details() {
   const archive = () =>
     Alert.alert(channel.archived ? `Unarchive #${channel.name}?` : `Archive #${channel.name}?`, channel.archived ? undefined : "Its history stays readable but nobody can post.", [
       { text: "Cancel", style: "cancel" },
-      { text: channel.archived ? "Unarchive" : "Archive", onPress: () => supabase.from("channels").update({ archived: !channel.archived }).eq("id", id).then(() => reload()) },
+      {
+        text: channel.archived ? "Unarchive" : "Archive",
+        onPress: async () => {
+          setError("");
+          const { error } = await supabase.from("channels").update({ archived: !channel.archived }).eq("id", id);
+          if (error) return setError(friendlyError(error));
+          await reload();
+        },
+      },
     ]);
   async function convert() {
     if (!slug(newName)) return;
     const { error } = await supabase.rpc("convert_dm_to_channel", { p_id: id, p_name: slug(newName) });
-    if (error) return setError(error.message.includes("channels_name_key") ? "That name is already taken." : error.message);
+    if (error) return setError(nameError(error));
     setNewName("");
     await reload();
   }
@@ -114,13 +167,14 @@ export default function Details() {
             {!isDM && (
               <View>
                 <Label>Channel name</Label>
-                <TextInput style={field} value={name} onChangeText={setName} onBlur={saveAbout} autoCapitalize="none" />
+                <TextInput style={field} value={name} onChangeText={setName} onBlur={() => saveField("name")} editable={!general && !!mem} autoCapitalize="none" />
+                {general && <Text style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>#general is the channel everyone is in. It can't be renamed, archived or left.</Text>}
               </View>
             )}
             {!isDM && (
               <View>
                 <Label>Topic</Label>
-                <TextInput style={field} value={topic} onChangeText={setTopic} onBlur={saveAbout} placeholder="Add a topic" />
+                <TextInput style={field} value={topic} onChangeText={setTopic} onBlur={() => saveField("topic")} placeholder="Add a topic" />
               </View>
             )}
             <View>
@@ -149,8 +203,9 @@ export default function Details() {
                 <GhostButton title="Convert" onPress={convert} />
               </View>
             )}
-            {!isDM && <GhostButton icon="archive" title={channel.archived ? "Unarchive" : "Archive"} onPress={archive} />}
-            {!isDM && mem && <GhostButton title="Leave channel" danger onPress={leave} />}
+            {isDM && mem && <GhostButton icon="x" title="Close conversation" onPress={() => { closeDm(id); router.dismissAll(); }} />}
+            {!isDM && !general && <GhostButton icon="archive" title={channel.archived ? "Unarchive" : "Archive"} onPress={archive} />}
+            {!isDM && !general && mem && <GhostButton title="Leave channel" danger onPress={leave} />}
           </>
         )}
         {tab === "members" && (
@@ -160,6 +215,7 @@ export default function Details() {
                 <Text style={{ color: C.blue, fontWeight: "700" }}>+ Add people</Text>
               </Pressable>
             )}
+            {!members.length && <Text style={{ color: C.muted }}>No members to show.</Text>}
             {members.map((m) => (
               <Pressable key={m} onPress={() => router.push(`/member/${m}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                 <Avatar p={profiles[m]} size={32} online={online.has(m)} />
@@ -180,6 +236,7 @@ export default function Details() {
 }
 
 function Pinned({ channelId }: { channelId: string }) {
+  const C = useColors();
   const { profiles } = useChat();
   const [pins, setPins] = useState<Message[] | null>(null);
   useEffect(() => {
@@ -196,7 +253,7 @@ function Pinned({ channelId }: { channelId: string }) {
   return (
     <>
       {pins?.map((m) => (
-        <Pressable key={m.id} onPress={() => router.push(`/c/${channelId}?m=${m.id}`)} style={{ backgroundColor: "#f6f6f6", borderRadius: 10, padding: 12 }}>
+        <Pressable key={m.id} onPress={() => router.push(`/c/${channelId}?m=${m.id}`)} style={{ backgroundColor: C.surface, borderRadius: 10, padding: 12 }}>
           <Text style={{ color: C.muted, fontSize: 12 }}>
             {m.bot_name ?? displayName(profiles[m.user_id])} · {timeOf(m.created_at)}
           </Text>
@@ -208,6 +265,7 @@ function Pinned({ channelId }: { channelId: string }) {
 }
 
 function Files({ channelId }: { channelId: string }) {
+  const C = useColors();
   const { profiles } = useChat();
   const [msgs, setMsgs] = useState<Message[] | null>(null);
   useEffect(() => {
@@ -227,7 +285,7 @@ function Files({ channelId }: { channelId: string }) {
     <>
       {files.map(({ a, m }) => (
         <Pressable key={a.path} onPress={() => router.push(`/c/${channelId}?m=${m.id}`)} style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-          <View style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: "#e8effe", alignItems: "center", justifyContent: "center" }}>
+          <View style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: C.blueLight, alignItems: "center", justifyContent: "center" }}>
             <Text style={{ fontSize: 10, fontWeight: "800", color: C.blue }}>{a.name.split(".").pop()?.slice(0, 4).toUpperCase()}</Text>
           </View>
           <View style={{ flex: 1 }}>
@@ -246,6 +304,8 @@ function Files({ channelId }: { channelId: string }) {
 
 // Incoming webhooks: anything that POSTs to the URL posts into the channel
 function Webhooks({ channelId }: { channelId: string }) {
+  const C = useColors();
+  const field = useField();
   const { profiles } = useChat();
   const [hooks, setHooks] = useState<Webhook[]>([]);
   const [name, setName] = useState("");

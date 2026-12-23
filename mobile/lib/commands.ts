@@ -1,5 +1,5 @@
 import { router } from "expo-router";
-import { supabase, WEB_URL, type Channel, type Profile } from "./supabase";
+import { supabase, isGeneral, WEB_URL, type Channel, type Profile } from "./supabase";
 
 // Port of src/components/chat/commands.ts
 export type CommandCtx = { me: Profile; channel?: Channel; profiles: Record<string, Profile>; reload: () => Promise<void> };
@@ -7,7 +7,7 @@ export type CommandCtx = { me: Profile; channel?: Channel; profiles: Record<stri
 export type CommandResult = { body?: string; notice?: string };
 
 export const COMMANDS: [string, string][] = [
-  ["/remind", "me in 20m <text> · me at 15:30 <text> · me tomorrow <text>"],
+  ["/remind", "me in 20m <text> · me at 3:30pm <text> · me tomorrow <text>"],
   ["/reminders", "List your reminders"],
   ["/status", "<emoji> <text> · clear"],
   ["/dnd", "30m · 2h · off"],
@@ -18,6 +18,9 @@ export const COMMANDS: [string, string][] = [
   ["/shrug", "<text>"],
   ["/summarize", "AI summary of recent messages here"],
 ];
+
+// These need a channel (room() below), so the picker doesn't offer them in DMs
+export const CHANNEL_ONLY = new Set(["/topic", "/invite", "/leave"]);
 
 const fail = (notice: string): never => {
   throw new Error(notice);
@@ -37,12 +40,17 @@ function parseWhen(s: string): { at: Date; rest: string } | null {
     const ms = parseDuration(m[1]);
     return ms ? { at: new Date(Date.now() + ms), rest: m[2] } : null;
   }
-  m = /^at\s+(\d{1,2}):(\d{2})\s+([\s\S]+)$/i.exec(s);
-  if (m) {
+  // "at 15:30", "at 3:30pm", "at 3pm"; a bare "at 3" is left out, since it could be either
+  m = /^at\s+(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s+([\s\S]+)$/i.exec(s);
+  if (m && (m[2] !== undefined || m[3])) {
+    const [, h, min = "00", ampm, rest] = m;
+    const pm = ampm?.[0].toLowerCase() === "p";
+    // setHours(25, 99) would roll over into tomorrow instead of failing
+    if (ampm ? +h < 1 || +h > 12 || +min > 59 : +h > 23 || +min > 59) fail(`${h}:${min}${ampm ?? ""} isn't a valid time. Use 15:30 or 3:30pm.`);
     const at = new Date();
-    at.setHours(+m[1], +m[2], 0, 0);
+    at.setHours(ampm ? (+h % 12) + (pm ? 12 : 0) : +h, +min, 0, 0);
     if (at <= new Date()) at.setDate(at.getDate() + 1);
-    return { at, rest: m[3] };
+    return { at, rest };
   }
   m = /^tomorrow\s+([\s\S]+)$/i.exec(s);
   if (m) {
@@ -54,7 +62,8 @@ function parseWhen(s: string): { at: Date; rest: string } | null {
   return null;
 }
 
-export const when = (d: Date) => d.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+// "Tue, Dec 22, 3:30 PM": a weekday alone was ambiguous for anything more than a week away
+export const when = (d: Date) => d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export async function runCommand(input: string, ctx: CommandCtx): Promise<CommandResult | null> {
   // As on the web: the name ends at a space or the end, so "/usr/bin is full" is sent as text
@@ -72,8 +81,11 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
       // Each line in italics: one _..._ can't span lines
       return arg ? { body: arg.split("\n").map((l) => (l.trim() ? `_${l.trim()}_` : l)).join("\n") } : fail("Usage: /me <action>");
     case "remind": {
-      const w = parseWhen(arg.replace(/^me\s+/i, "")) ?? fail("Usage: /remind me in 20m <text> · at 15:30 <text> · tomorrow <text>");
+      const w = parseWhen(arg.replace(/^me\s+/i, "")) ?? fail("Usage: /remind me in 20m <text> · at 3:30pm <text> · tomorrow <text>");
       const text = w.rest.replace(/^to\s+/i, "").trim();
+      // The reminders table holds 1 to 1000 characters; say so rather than show the raw check-constraint error
+      if (!text) fail("What should I remind you about? /remind me in 20m <text>");
+      if (text.length > 1000) fail(`Reminders can be up to 1,000 characters (this one is ${text.length.toLocaleString()}).`);
       const { error } = await supabase.from("reminders").insert({ text, remind_at: w.at.toISOString() });
       if (error) throw error;
       return { notice: `I'll remind you “${text}” ${when(w.at)}` };
@@ -83,24 +95,29 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
       return {};
     case "status": {
       if (arg.toLowerCase() === "clear") {
-        await supabase.from("profiles").update({ status_emoji: "", status_text: "", status_expires_at: null }).eq("id", me.id);
+        const { error } = await supabase.from("profiles").update({ status_emoji: "", status_text: "", status_expires_at: null }).eq("id", me.id);
+        if (error) throw error;
         return { notice: "Status cleared" };
       }
       const [first, ...rest] = arg.split(/\s+/);
       const emoji = /\p{Extended_Pictographic}/u.test(first ?? "") ? first : "";
       const text = (emoji ? rest.join(" ") : arg).slice(0, 100);
       if (!emoji && !text) fail("Usage: /status <emoji> <text> · /status clear");
-      await supabase.from("profiles").update({ status_emoji: emoji, status_text: text, status_expires_at: null }).eq("id", me.id);
-      return { notice: `Status set to ${emoji} ${text}` };
+      const { error } = await supabase.from("profiles").update({ status_emoji: emoji, status_text: text, status_expires_at: null }).eq("id", me.id);
+      if (error) throw error;
+      return { notice: `Status set to ${[emoji, text].filter(Boolean).join(" ")}` };
     }
     case "dnd": {
       if (arg.toLowerCase() === "off") {
-        await supabase.from("profiles").update({ dnd_until: null }).eq("id", me.id);
+        const { error } = await supabase.from("profiles").update({ dnd_until: null }).eq("id", me.id);
+        if (error) throw error;
         return { notice: "Notifications resumed" };
       }
-      const ms = parseDuration(arg || "1h") ?? fail("Usage: /dnd 30m · /dnd 2h · /dnd off");
+      // || rather than ??: "/dnd 0m" would pause until now
+      const ms = parseDuration(arg || "1h") || fail("Usage: /dnd 30m · /dnd 2h · /dnd off");
       const until = new Date(Date.now() + ms);
-      await supabase.from("profiles").update({ dnd_until: until.toISOString() }).eq("id", me.id);
+      const { error } = await supabase.from("profiles").update({ dnd_until: until.toISOString() }).eq("id", me.id);
+      if (error) throw error;
       return { notice: `Notifications paused until ${when(until)}` };
     }
     case "topic": {
@@ -111,15 +128,20 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     case "invite": {
       const c = room();
       const names = [...arg.matchAll(/@?([\w.-]+)/g)].map((x) => x[1].toLowerCase());
-      const ids = Object.values(ctx.profiles).filter((p) => names.includes(p.username.toLowerCase())).map((p) => p.id);
-      if (!ids.length) fail("Usage: /invite @user [@user…]");
-      const { error } = await supabase.from("channel_members").upsert(ids.map((user_id) => ({ channel_id: c.id, user_id })), { ignoreDuplicates: true });
+      if (!names.length) fail("Usage: /invite @user [@user…]");
+      const found = Object.values(ctx.profiles).filter((p) => names.includes(p.username.toLowerCase()));
+      // Names that match no one are listed instead of silently dropped
+      const unknown = names.filter((n) => !found.some((p) => p.username.toLowerCase() === n)).map((n) => `@${n}`);
+      if (!found.length) fail(`No one in this workspace is called ${unknown.join(", ")}. Usage: /invite @user [@user…]`);
+      const { error } = await supabase.from("channel_members").upsert(found.map((p) => ({ channel_id: c.id, user_id: p.id })), { ignoreDuplicates: true });
       if (error) throw error;
-      return { notice: `Added ${ids.length} ${ids.length === 1 ? "person" : "people"} to #${c.name}` };
+      return { notice: `Added ${found.length} ${found.length === 1 ? "person" : "people"} to #${c.name}${unknown.length ? `. No one is called ${unknown.join(", ")}.` : ""}` };
     }
     case "leave": {
       const c = room();
-      await supabase.from("channel_members").delete().match({ channel_id: c.id, user_id: me.id });
+      if (isGeneral(c)) fail("Everyone stays in #general, so it can't be left");
+      const { error } = await supabase.from("channel_members").delete().match({ channel_id: c.id, user_id: me.id });
+      if (error) throw error;
       await ctx.reload();
       router.back();
       return {};

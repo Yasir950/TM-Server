@@ -8,13 +8,14 @@ import { useChat } from "@/lib/store";
 import { REACTIONS, useCall, type Person } from "@/lib/calls";
 import { useNow } from "@/lib/useNow";
 import PeoplePicker from "@/components/PeoplePicker";
-import { Avatar, Button, C } from "@/components/ui";
+import { Avatar, Button, useColors } from "@/components/ui";
 import { Icon, type IconName } from "@/components/Icon";
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 // The native call screen. Opening it joins the call, unless it came from a ring (?from=), which shows Answer/Decline first.
 export default function CallScreen() {
+  const C = useColors();
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const { profiles } = useChat();
   const call = useCall();
@@ -40,8 +41,8 @@ export default function CallScreen() {
         <Text style={s.sub}>{call.callName(id)}</Text>
         {from && (
           <View style={{ flexDirection: "row", gap: 40, marginTop: 30 }}>
-            <Round color={C.red} icon="phone-off" label="Decline" onPress={() => (call.dismissRing(true), router.back())} />
-            <Round color={C.green} icon="phone" label="Answer" onPress={() => call.join(id)} />
+            <Round color={C.redFill} icon="phone-off" label="Decline" onPress={() => (call.dismissRing(true), router.back())} />
+            <Round color={C.greenFill} icon="phone" label="Answer" onPress={() => call.join(id)} />
           </View>
         )}
       </View>
@@ -57,6 +58,21 @@ export default function CallScreen() {
     );
 
   const others = call.people.filter((p) => !p.self);
+  // "Calling…" only while someone is actually being rung; "Declined" / "No answer" only for a first call nobody joined
+  const sub =
+    call.status === "calling"
+      ? "Calling…"
+      : call.status === "declined"
+        ? "Declined"
+        : call.status === "unanswered"
+          ? "No answer"
+          : call.status === "reconnecting"
+            ? "Reconnecting…"
+            : call.connectedAt
+              ? clock((now - call.connectedAt) / 1000)
+              : others.length
+                ? "Connecting…"
+                : "Waiting for others to join";
   return (
     <View style={s.dark}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -68,12 +84,13 @@ export default function CallScreen() {
         </Pressable>
         <View style={{ flex: 1, alignItems: "center" }}>
           <Text style={s.title}>{call.callName(id)}</Text>
-          <Text style={s.sub}>{call.connectedAt ? clock((now - call.connectedAt) / 1000) : others.length ? "Connecting…" : "Calling…"}</Text>
+          <Text style={s.sub}>{sub}</Text>
         </View>
         <Pressable onPress={() => setInviting([])} hitSlop={10}>
           <Icon name="user-plus" size={22} color="#fff" />
         </Pressable>
       </View>
+      {(call.linkDown || call.peerLost) && <Text style={s.notice}>{call.linkDown ? "Connection lost. Reconnecting…" : "Someone's connection dropped. Reconnecting…"}</Text>}
       {!!call.notice && <Text style={s.notice}>{call.notice}</Text>}
       {!!call.error && <Text style={s.notice}>{call.error}</Text>}
       <FlatList
@@ -102,7 +119,7 @@ export default function CallScreen() {
         <Round color={call.me.sharing ? "#fff" : "#333"} dark={call.me.sharing} icon="monitor" label={call.me.sharing ? "Stop share" : "Share"} onPress={() => call.shareScreen(showPicker)} />
         <Round color={call.me.hand ? "#fff" : "#333"} dark={call.me.hand} icon="hand" label="Hand" onPress={() => call.toggle("hand")} />
         <Round color="#333" icon="smile" label="React" onPress={() => setReacting(!reacting)} />
-        <Round color={C.red} icon="phone-off" label="Leave" onPress={() => (call.join(null), router.back())} />
+        <Round color={C.redFill} icon="phone-off" label="Leave" onPress={() => (call.join(null), router.back())} />
       </View>
     </View>
   );

@@ -1,16 +1,19 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
+import { useColors, type Palette } from "@/lib/theme";
 import { Linking, StyleSheet, View } from "react-native";
 import { Text, MONO } from "@/components/Text";
 import { useChat } from "@/lib/store";
-import { C } from "./ui";
 
 // Native rendering of Slack-style mrkdwn, same rules as src/lib/format.ts renderBody:
 // *bold* _italic_ ~strike~ `code` ```block``` > quote, - / 1. lists, [text](url), bare links, @mentions, #channels
 export default function Body({ text }: { text: string }) {
+  const s = useStyles();
+  const C = useColors();
+  const st = useMemo(() => makeInline(C), [C]);
   const { profiles, channels } = useChat();
   const users = new Set(Object.values(profiles).map((p) => p.username.toLowerCase()));
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
-  const fmt = (s: string, k: string) => inline(s, k, users, chans);
+  const fmt = (s: string, k: string) => inline(s, k, users, chans, st);
 
   const out: ReactNode[] = [];
   text.split(/```/).forEach((part, i) => {
@@ -62,7 +65,7 @@ const LIST = /^( *)(?:[-•]|(\d+)\.) (.*)$/;
 // A bare url stops before "<", ">" or '"', as on the web ("<https://x.com>" links just the address)
 const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])|(?<=^|[\s(])\*([^*\n]+)\*|(?<=^|[\s(])_([^\s_](?:[^\n]*?[^\s_])??)_(?![a-z0-9_])|(?<=^|[\s(])~([^~\n]+)~|(?<=^|\s)@([a-z0-9_.-]+)|(?<=^|\s)#([a-z0-9_-]+)/gi;
 
-function inline(s: string, key: string, users: Set<string>, chans: Set<string>): ReactNode[] {
+function inline(s: string, key: string, users: Set<string>, chans: Set<string>, st: ReturnType<typeof makeInline>): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
@@ -74,23 +77,42 @@ function inline(s: string, key: string, users: Set<string>, chans: Set<string>):
     if (code) out.push(<Text key={k} style={st.code}>{code}</Text>);
     else if (ltext) out.push(<Text key={k} style={st.link} onPress={() => Linking.openURL(lurl)}>{ltext}</Text>);
     else if (url) out.push(<Text key={k} style={st.link} onPress={() => Linking.openURL(url)}>{url}</Text>);
-    else if (bold) out.push(<Text key={k} style={{ fontWeight: "700" }}>{inline(bold, k, users, chans)}</Text>);
-    else if (ital) out.push(<Text key={k} style={{ fontStyle: "italic" }}>{inline(ital, k, users, chans)}</Text>);
-    else if (strike) out.push(<Text key={k} style={{ textDecorationLine: "line-through" }}>{inline(strike, k, users, chans)}</Text>);
-    else if (at) out.push(users.has(at.toLowerCase()) || at === "channel" || at === "here" ? <Text key={k} style={st.mention}>@{at}</Text> : <Fragment key={k}>{m[0]}</Fragment>);
+    else if (bold) out.push(<Text key={k} style={{ fontWeight: "700" }}>{inline(bold, k, users, chans, st)}</Text>);
+    else if (ital) out.push(<Text key={k} style={{ fontStyle: "italic" }}>{inline(ital, k, users, chans, st)}</Text>);
+    else if (strike) out.push(<Text key={k} style={{ textDecorationLine: "line-through" }}>{inline(strike, k, users, chans, st)}</Text>);
+    else if (at) {
+      // Read the way notifications are: a trailing "." or "-" is punctuation unless it is part of a real username,
+      // and @channel / @here end at a word boundary ("@channel," and "@here." still mention)
+      let name = at;
+      while (name && !users.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
+      if (!name || !users.has(name.toLowerCase())) name = /^(channel|here)(?![a-z0-9_])/i.exec(at)?.[1] ?? "";
+      if (name && (users.has(name.toLowerCase()) || /^(channel|here)$/i.test(name))) {
+        out.push(
+          <Fragment key={k}>
+            <Text style={st.mention}>@{name}</Text>
+            {at.slice(name.length)}
+          </Fragment>,
+        );
+      } else out.push(<Fragment key={k}>{m[0]}</Fragment>);
+    }
     else if (hash) out.push(chans.has(hash.toLowerCase()) ? <Text key={k} style={st.mention}>#{hash}</Text> : <Fragment key={k}>{m[0]}</Fragment>);
   }
   if (last < s.length) out.push(s.slice(last));
   return out;
 }
 
-const st = StyleSheet.create({
-  code: { fontFamily: MONO, backgroundColor: "#f6f6f6", color: "#c01343", fontSize: 13 },
-  link: { color: C.blue },
-  mention: { color: C.blue, backgroundColor: "#e8effe", fontWeight: "600" },
-});
-const s = StyleSheet.create({
+const makeInline = (C: Palette) =>
+  StyleSheet.create({
+    code: { fontFamily: MONO, backgroundColor: C.surface, color: C.codeFg, fontSize: 13 },
+    link: { color: C.blue },
+    mention: { color: C.mentionFg, backgroundColor: C.mentionBg, fontWeight: "600" },
+  });
+const makeStyles = (C: Palette) => StyleSheet.create({
   text: { fontSize: 15, color: C.text, lineHeight: 21 },
-  pre: { fontFamily: MONO, fontSize: 13, backgroundColor: "#f8f8f8", borderWidth: 1, borderColor: C.line, borderRadius: 6, padding: 8, marginVertical: 4 },
-  quote: { borderLeftWidth: 4, borderColor: "#ddd", paddingLeft: 10, marginVertical: 2 },
+  pre: { fontFamily: MONO, fontSize: 13, backgroundColor: C.surface, borderWidth: 1, borderColor: C.line, borderRadius: 6, padding: 8, marginVertical: 4 },
+  quote: { borderLeftWidth: 4, borderColor: C.lineStrong, paddingLeft: 10, marginVertical: 2 },
 });
+const useStyles = () => {
+  const C = useColors();
+  return useMemo(() => makeStyles(C), [C]);
+};

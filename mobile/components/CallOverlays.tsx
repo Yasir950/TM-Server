@@ -4,11 +4,12 @@ import { router, usePathname } from "expo-router";
 import { displayName } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { useCall } from "@/lib/calls";
-import { Avatar, C } from "./ui";
+import { Avatar, useColors } from "./ui";
 import { Icon } from "./Icon";
 
 // Incoming call sheet (rings that arrive over realtime while the app is open) and the "in a call" bar
 export default function CallOverlays() {
+  const C = useColors();
   const { profiles } = useChat();
   const call = useCall();
   const path = usePathname();
@@ -25,7 +26,7 @@ export default function CallOverlays() {
               <Text style={{ color: "#fff", fontSize: 20, fontWeight: "800" }}>{r.meeting ? `${r.title} is starting` : `${displayName(profiles[r.from])} is calling`}</Text>
               <Text style={{ color: "#aaa" }}>{r.meeting ? `Organized by ${displayName(profiles[r.from])}` : `in ${r.title}`}</Text>
               <View style={{ flexDirection: "row", gap: 16, marginTop: 16 }}>
-                <Pressable onPress={() => call.dismissRing(true)} style={{ backgroundColor: C.red, borderRadius: 28, paddingHorizontal: 28, paddingVertical: 14 }}>
+                <Pressable onPress={() => call.dismissRing(true)} style={{ backgroundColor: C.redFill, borderRadius: 28, paddingHorizontal: 28, paddingVertical: 14 }}>
                   <Text style={{ color: "#fff", fontWeight: "800" }}>Decline</Text>
                 </Pressable>
                 <Pressable
@@ -33,7 +34,7 @@ export default function CallOverlays() {
                     call.join(r.channelId);
                     router.push(`/call/${r.channelId}`);
                   }}
-                  style={{ backgroundColor: C.green, borderRadius: 28, paddingHorizontal: 28, paddingVertical: 14 }}
+                  style={{ backgroundColor: C.greenFill, borderRadius: 28, paddingHorizontal: 28, paddingVertical: 14 }}
                 >
                   <Text style={{ color: "#fff", fontWeight: "800" }}>{r.meeting ? "Join" : "Answer"}</Text>
                 </Pressable>
@@ -43,7 +44,7 @@ export default function CallOverlays() {
         </View>
       </Modal>
       {call.huddle && !onCallScreen && (
-        <Pressable onPress={() => router.push(`/call/${call.huddle}`)} style={{ position: "absolute", left: 12, right: 12, bottom: 96, backgroundColor: C.green, borderRadius: 12, padding: 12, flexDirection: "row", alignItems: "center", gap: 10, elevation: 6, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 8 }}>
+        <Pressable onPress={() => router.push(`/call/${call.huddle}`)} style={{ position: "absolute", left: 12, right: 12, bottom: 96, backgroundColor: C.greenFill, borderRadius: 12, padding: 12, flexDirection: "row", alignItems: "center", gap: 10, elevation: 6, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 8 }}>
           <Icon name="headphones" size={16} color="#fff" />
           <Text style={{ color: "#fff", fontWeight: "800", flex: 1 }} numberOfLines={1}>
             In {call.callName(call.huddle)} · {call.people.length} {call.people.length === 1 ? "person" : "people"}

@@ -5,14 +5,38 @@ import { router } from "expo-router";
 import { supabase, displayName, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import ResultCard from "@/components/ResultCard";
-import { Avatar, C, Empty, field } from "@/components/ui";
+import { Avatar, Empty, useColors, useField } from "@/components/ui";
+
+// Prefix match on every word ("check" finds "checklist"), all words required, as on the web. "quoted words" must appear
+// together in that order and -word leaves out messages containing that word. Text splits on anything but letters and
+// digits, as Postgres' parser does, so nothing typed can break the tsquery syntax.
+const words = (s: string) => s.split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+const searchQuery = (text: string) => {
+  const parts: string[] = [];
+  for (const [, phrase, token] of text.matchAll(/"([^"]*)"?|(\S+)/g)) {
+    if (phrase !== undefined) {
+      const w = words(phrase);
+      if (w.length) parts.push(w.length === 1 ? `${w[0]}:*` : `(${w.join(" <-> ")})`);
+    } else if (token.length > 1 && token.startsWith("-")) parts.push(...words(token).map((w) => `!${w}`));
+    else parts.push(...words(token).map((w) => `${w}:*`));
+  }
+  return parts.join(" & ");
+};
+// Midnight starting a YYYY-MM-DD day (plus `add` days) in the user's own time zone, as an instant. A bare date meant
+// midnight UTC, so on:/before:/after: were off by the user's UTC offset.
+const dayStart = (d: string, add = 0) => {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(y, m - 1, day + add).toISOString();
+};
 
 const FILTERS = ["has:link", "has:file", "has:pin", "is:thread"];
 
 // Jump to a conversation or person, and full-text message search with the web app's modifiers:
-// from:@name in:#channel before:/after:/on:YYYY-MM-DD has:link has:file has:pin is:thread
+// from:@name in:#channel before:/after:/on:YYYY-MM-DD "exact phrase" -exclude has:link has:file has:pin is:thread
 export default function Search() {
-  const { profiles, channels, memberships, channelTitle } = useChat();
+  const C = useColors();
+  const field = useField();
+  const { me, profiles, channels, memberships, channelTitle } = useChat();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [results, setResults] = useState<Message[] | null>(null);
@@ -21,38 +45,44 @@ export default function Search() {
     if (!submitted.trim()) return setResults(null);
     let live = true;
     (async () => {
+      const none = "00000000-0000-0000-0000-000000000000";
       let text = submitted;
-      let q = supabase.from("messages").select("*").is("deleted_at", null);
+      // Only the current workspace: RLS also lets through public channels of the person's other companies.
+      // Any channel here the person can read is searched, not only those they have joined.
+      let q = supabase
+        .from("messages")
+        .select("*, channels!inner(company_id, name)")
+        .eq("channels.company_id", me.current_company_id ?? none)
+        .is("deleted_at", null);
       const take = (re: RegExp) => {
         const m = text.match(re);
         if (m) text = text.replace(m[0], " ");
         return m?.[1];
       };
-      const none = "00000000-0000-0000-0000-000000000000";
       const from = take(/\bfrom:@?([\w.-]+)/i);
       if (from) q = q.eq("user_id", Object.values(profiles).find((x) => x.username.toLowerCase() === from.toLowerCase())?.id ?? none);
       const inCh = take(/\bin:#?([\w-]+)/i);
-      if (inCh) q = q.eq("channel_id", Object.values(channels).find((x) => x.name?.toLowerCase() === inCh.toLowerCase())?.id ?? none);
-      const nextDay = (d: string) => new Date(Date.parse(d) + 86400_000).toISOString().slice(0, 10);
+      // Names are stored lowercase
+      if (inCh) q = q.eq("channels.name", inCh.toLowerCase());
       const before = take(/\bbefore:(\d{4}-\d{2}-\d{2})\b/i);
-      if (before) q = q.lt("created_at", before);
+      if (before) q = q.lt("created_at", dayStart(before));
       const after = take(/\bafter:(\d{4}-\d{2}-\d{2})\b/i);
-      if (after) q = q.gte("created_at", nextDay(after));
+      if (after) q = q.gte("created_at", dayStart(after, 1));
       const on = take(/\bon:(\d{4}-\d{2}-\d{2})\b/i);
-      if (on) q = q.gte("created_at", on).lt("created_at", nextDay(on));
+      if (on) q = q.gte("created_at", dayStart(on)).lt("created_at", dayStart(on, 1));
       if (take(/\bhas:file\b()/i) !== undefined) q = q.neq("attachments", "[]");
       if (take(/\bhas:link\b()/i) !== undefined) q = q.ilike("body", "%http%");
       if (take(/\bhas:pin\b()/i) !== undefined) q = q.not("pinned_at", "is", null);
       if (take(/\bis:thread\b()/i) !== undefined) q = q.not("parent_id", "is", null);
-      text = text.trim();
-      if (text) q = q.textSearch("fts", text, { type: "websearch", config: "simple" });
+      const tsquery = searchQuery(text);
+      if (tsquery) q = q.textSearch("fts", tsquery, { config: "simple" });
       const { data } = await q.order("created_at", { ascending: false }).limit(50);
-      if (live) setResults((data as Message[]) ?? []);
+      if (live) setResults((data as unknown as Message[]) ?? []);
     })();
     return () => {
       live = false;
     };
-  }, [submitted, profiles, channels]);
+  }, [submitted, profiles, me.current_company_id]);
 
   const toggle = (f: string) => {
     const words = query.split(/\s+/).filter(Boolean);
@@ -85,13 +115,13 @@ export default function Search() {
           {FILTERS.map((f) => {
             const on = query.split(/\s+/).includes(f);
             return (
-              <Pressable key={f} onPress={() => toggle(f)} style={{ borderWidth: 1, borderColor: on ? C.blue : C.line, backgroundColor: on ? "#e8effe" : "#fff", borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Pressable key={f} onPress={() => toggle(f)} style={{ borderWidth: 1, borderColor: on ? C.blue : C.line, backgroundColor: on ? C.blueLight : C.bg, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 }}>
                 <Text style={{ fontFamily: MONO, fontSize: 12, color: on ? C.blue : C.muted }}>{f}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
-        <Text style={{ color: C.muted, fontSize: 11 }}>Also: from:@name in:#channel before:/after:/on:YYYY-MM-DD</Text>
+        <Text style={{ color: C.muted, fontSize: 11 }}>Also: from:@name in:#channel before:/after:/on:YYYY-MM-DD "exact phrase" -exclude</Text>
       </View>
       {jump.length > 0 ? (
         <ScrollView keyboardShouldPersistTaps="handled">

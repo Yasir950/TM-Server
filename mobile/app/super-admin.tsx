@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { supabase, fmtBytes, type PlanId, type Profile, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import Choice from "@/components/Choice";
-import { Avatar, C, GhostButton, Segmented, field } from "@/components/ui";
+import { Avatar, GhostButton, Segmented, useColors, useField } from "@/components/ui";
 import { Icon, channelIcon } from "@/components/Icon";
 
 // Port of SuperAdminView (src/components/chat/SuperAdmin.tsx): every company and user on the platform
@@ -25,6 +25,7 @@ const ask = (title: string, msg: string, go: () => void) =>
   ]);
 
 export default function SuperAdmin() {
+  const C = useColors();
   const [tab, setTab] = useState<"companies" | "users" | "requests">("companies");
   const [stats, setStats] = useState<Stats | null>(null);
   const [notice, setNotice] = useState("");
@@ -41,7 +42,7 @@ export default function SuperAdmin() {
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
       {!!notice && (
-        <Text onPress={() => setNotice("")} style={{ backgroundColor: "#e8effe", color: "#0544c6", padding: 10, borderRadius: 8, overflow: "hidden" }}>
+        <Text onPress={() => setNotice("")} style={{ backgroundColor: C.blueLight, color: C.blue, padding: 10, borderRadius: 8, overflow: "hidden" }}>
           {notice}
         </Text>
       )}
@@ -82,6 +83,8 @@ export default function SuperAdmin() {
 }
 
 function Companies({ notify }: { notify: (s: string) => void }) {
+  const C = useColors();
+  const field = useField();
   const { company, switchCompany, reload } = useChat();
   const [rows, setRows] = useState<CompanyRow[] | null>(null);
   const [q, setQ] = useState("");
@@ -134,7 +137,7 @@ function Companies({ notify }: { notify: (s: string) => void }) {
             <Text style={{ fontWeight: "800", fontSize: 16 }}>
               {open === c.id ? "▾" : "▸"} {c.name}
               {c.id === company?.id && <Text style={{ color: C.blue, fontSize: 12 }}> Viewing</Text>}
-              {c.upgrade_requested_at && <Text style={{ color: "#a15c00", fontSize: 12 }}> Upgrade requested</Text>}
+              {c.upgrade_requested_at && <Text style={{ color: C.amberText, fontSize: 12 }}> Upgrade requested</Text>}
             </Text>
             <Text style={{ color: C.muted, fontSize: 12 }}>
               @{c.handle} · owner {c.owner_name ?? "–"}
@@ -188,6 +191,7 @@ function Companies({ notify }: { notify: (s: string) => void }) {
 }
 
 function Requests({ notify }: { notify: (s: string) => void }) {
+  const C = useColors();
   const [rows, setRows] = useState<Request[] | null>(null);
   const [showHandled, setShowHandled] = useState(false);
   const load = useCallback(
@@ -236,6 +240,8 @@ function Requests({ notify }: { notify: (s: string) => void }) {
 }
 
 function Users({ notify }: { notify: (s: string) => void }) {
+  const C = useColors();
+  const field = useField();
   const { uid, switchCompany, reload } = useChat();
   const [rows, setRows] = useState<UserRow[] | null>(null);
   const [q, setQ] = useState("");

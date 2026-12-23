@@ -1,33 +1,63 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, View } from "react-native";
 import * as Linking from "expo-linking";
-import { Stack, router } from "expo-router";
+import { DefaultTheme, Stack, ThemeProvider as NavThemeProvider, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { ChatProvider, useChat } from "@/lib/store";
+import { friendlyError } from "@/lib/errors";
 import { enablePush, routeFor } from "@/lib/push";
 import { CallProvider } from "@/lib/calls";
 import CallOverlays from "@/components/CallOverlays";
 import SignIn from "@/components/SignIn";
-import { C } from "@/components/ui";
+import { Button, useColors } from "@/components/ui";
 import { useFonts } from "@expo-google-fonts/inter";
 import { FONT, INTER_FONTS, Text } from "@/components/Text";
 import { isExpoGo } from "@/lib/runtime";
+import { ThemeProvider, useThemePref } from "@/lib/theme";
 
 // The branded splash (app.json) stays up until Inter and the saved session are ready, so text never flashes in the system font
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: true, duration: 200 });
 
-const Loading = () => (
+const Loading = () => {
+  const C = useColors();
+  return (
   <View style={{ flex: 1, justifyContent: "center" }}>
-    <ActivityIndicator color={C.brand} />
+    <ActivityIndicator color={C.blue} />
   </View>
 );
+};
 
+// The first load failed (no connection, server error): say so, with a button, instead of spinning forever.
+// The store keeps retrying on its own and again when the app returns to the foreground.
+const LoadFailed = ({ retry }: { retry: () => void }) => {
+  const C = useColors();
+  return (
+  <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 }}>
+    <Text style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}>Couldn't load your workspace</Text>
+    <Text style={{ color: C.muted, textAlign: "center" }}>Check your connection. We'll keep trying.</Text>
+    <Button title="Try again" onPress={retry} />
+    <ActivityIndicator color={C.blue} />
+  </View>
+);
+};
+
+// The theme (Light / Dark / System, saved on this device) wraps everything, the sign-in screen included
 export default function Root() {
+  return (
+    <ThemeProvider>
+      <App />
+    </ThemeProvider>
+  );
+}
+
+function App() {
+  const C = useColors();
+  const { ready: themeReady } = useThemePref();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // Inter (the brand typeface) ships inside the app, so this resolves almost at once; on an error the system font is used
   const [fontsLoaded, fontError] = useFonts(INTER_FONTS);
@@ -38,26 +68,35 @@ export default function Root() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  const ready = session !== undefined && (fontsLoaded || !!fontError);
+  const ready = session !== undefined && themeReady && (fontsLoaded || !!fontError);
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
 
   if (!ready) return null;
-  if (!session) return <SignIn />;
+  // Screens and navigation chrome follow the theme: headers stay navy (deeper in dark, as on the web), the page, tab bar and borders switch
+  const navTheme = { ...DefaultTheme, dark: C.dark, colors: { primary: C.blue, background: C.bg, card: C.bg, text: C.text, border: C.line, notification: C.redFill } };
+  if (!session)
+    return (
+      <>
+        <StatusBar style={C.dark ? "light" : "dark"} />
+        <SignIn />
+      </>
+    );
   return (
-    <ChatProvider key={session.user.id} uid={session.user.id} fallback={<Loading />}>
+    <NavThemeProvider value={navTheme}>
+    <ChatProvider key={session.user.id} uid={session.user.id} fallback={({ failed, retry }) => (failed ? <LoadFailed retry={retry} /> : <Loading />)}>
       <CallProvider>
       <StatusBar style="light" />
       {isExpoGo && (
-        <View style={{ backgroundColor: "#fff4d6", padding: 8 }}>
-          <Text style={{ color: "#6b5000", textAlign: "center", fontSize: 12 }}>
+        <View style={{ backgroundColor: C.amberBg, padding: 8 }}>
+          <Text style={{ color: C.amberText, textAlign: "center", fontSize: 12 }}>
             Expo Go preview: calls and push notifications are disabled.
           </Text>
         </View>
       )}
       <Signals />
-      <Stack screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
+      <Stack screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, contentStyle: { backgroundColor: C.bg }, headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="c/[id]" />
         <Stack.Screen name="t/[id]" options={{ title: "Thread" }} />
@@ -92,6 +131,7 @@ export default function Root() {
       {!isExpoGo && <CallOverlays />}
       </CallProvider>
     </ChatProvider>
+    </NavThemeProvider>
   );
 }
 
@@ -105,7 +145,7 @@ function Signals() {
     const token = url && new URLSearchParams(url.split("?")[1] ?? "").get("invite");
     if (!token) return;
     supabase.rpc("accept_invite", { p_token: token }).then(({ error }) => {
-      if (error) Alert.alert("Couldn't join", error.message);
+      if (error) Alert.alert("Couldn't join", friendlyError(error));
       else reload();
     });
   }, [url, reload]);

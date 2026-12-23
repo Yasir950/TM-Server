@@ -1,30 +1,61 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
+import { type Palette } from "@/lib/theme";
+import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Text } from "@/components/Text";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { router } from "expo-router";
-import { displayName, meetingEnd, meetingLive, type Reaction } from "@/lib/supabase";
+import { supabase, displayName, meetingEnd, meetingLive, type Channel, type Reaction } from "@/lib/supabase";
+import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
 import { useMessages } from "@/lib/useMessages";
 import { useNow } from "@/lib/useNow";
 import { dayLabel, timeOf } from "@/lib/format";
 import MessageRow from "./MessageRow";
 import Composer from "./Composer";
-import { C } from "./ui";
+import RowBoundary from "./RowBoundary";
+import { useColors } from "./ui";
 import { Icon } from "./Icon";
 import { isExpoGo } from "@/lib/runtime";
 import { joinTyping, sendTyping } from "@/lib/typing";
 
 // A channel's messages (parentId null) or one thread, with a composer. focusId scrolls to that message.
-export default function Conversation({ channelId, parentId, focusId }: { channelId: string; parentId: string | null; focusId?: string }) {
-  const { uid, me, profiles, memberships, setOpen, markRead, markThreadRead } = useChat();
-  const { messages, reactions, upsert, loading, loadOlder, toggleReaction } = useMessages(channelId, parentId);
+// `channel` is given for one the store doesn't hold (a public channel opened from a link without being in it)
+export default function Conversation({ channelId, parentId, focusId, channel }: { channelId: string; parentId: string | null; focusId?: string; channel?: Channel }) {
+  const s = useStyles();
+  const C = useColors();
+  const { uid, me, profiles, memberships, channels, superAdmin, setOpen, markRead, markThreadRead, updateMembership, reload } = useChat();
+  const ch = channels[channelId] ?? channel;
+  const member = !!memberships[channelId];
+  const [joinError, setJoinError] = useState("");
+  const [joining, setJoining] = useState(false);
+  async function join() {
+    if (joining) return;
+    setJoining(true);
+    setJoinError("");
+    const { error } = await supabase.from("channel_members").insert({ channel_id: channelId, user_id: uid });
+    if (error) setJoinError(friendlyError(error));
+    else await reload();
+    setJoining(false);
+  }
+  // Opening a DM this person closed puts it back in their lists
+  const hiddenAt = memberships[channelId]?.hidden_at;
+  useEffect(() => {
+    if (hiddenAt && !parentId) updateMembership(channelId, { hidden_at: null });
+  }, [channelId, hiddenAt, parentId, updateMembership]);
+  const { messages, reactions, upsert, loading, loadingOlder, hasMore, loadOlder, toggleReaction } = useMessages(channelId, parentId);
   const [typing, setTyping] = useState<Record<string, number>>({});
   const lastTyped = useRef(0);
   const list = useRef<FlatList>(null);
   const headerHeight = useHeaderHeight();
-  // Read cursor when the conversation opened, for the "New" divider
-  const [readAt] = useState(() => memberships[channelId]?.last_read_at ?? "");
+  // Read cursor when the conversation opened, for the "New" divider. While the conversation is open the cursor keeps
+  // moving forward as messages are read, so only a move backwards (Mark unread) shows the divider at once.
+  const [readAt, setReadAt] = useState(() => memberships[channelId]?.last_read_at ?? "");
+  const cursor = memberships[channelId]?.last_read_at ?? "";
+  const prevCursor = useRef(cursor);
+  useEffect(() => {
+    if (cursor && prevCursor.current && cursor < prevCursor.current) setReadAt(cursor);
+    prevCursor.current = cursor;
+  }, [cursor]);
 
   // While a conversation is on screen its messages count as read
   useEffect(() => {
@@ -68,11 +99,52 @@ export default function Conversation({ channelId, parentId, focusId }: { channel
     return m;
   }, [reactions]);
 
-  // Jump to a linked message once it's loaded
+  // Jump to a linked message. It may be older than the first page, so earlier pages are loaded until it is there, then
+  // the list scrolls once. Loading more history is held back while the jump runs: an older page arriving mid-scroll
+  // moved the target out from under it.
+  const jumped = useRef<string | null>(null);
+  const jumping = useRef(false);
+  const focusIndex = focusId ? messages.findIndex((x) => x.id === focusId) : -1;
   useEffect(() => {
-    const i = focusId ? messages.findIndex((x) => x.id === focusId) : -1;
-    if (i >= 0) setTimeout(() => list.current?.scrollToIndex({ index: i, viewPosition: 0.5, animated: true }), 300);
-  }, [focusId, loading]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!focusId || loading || jumped.current === focusId) return;
+    if (focusIndex < 0) {
+      jumping.current = true;
+      if (!hasMore && !loadingOlder) jumping.current = false; // not in this conversation (deleted, or no access)
+      // A short pause between pages, so a failing connection retries gently instead of in a tight loop
+      const more = hasMore && !loadingOlder ? setTimeout(loadOlder, 250) : undefined;
+      return () => clearTimeout(more);
+    }
+    jumped.current = focusId;
+    jumping.current = true;
+    const t = setTimeout(() => list.current?.scrollToIndex({ index: focusIndex, viewPosition: 0.5, animated: true }), 300);
+    // Let the scroll (and any re-layout it triggers) settle before history paging resumes
+    const done = setTimeout(() => (jumping.current = false), 1500);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(done);
+    };
+  }, [focusId, loading, focusIndex, hasMore, loadingOlder, loadOlder]);
+
+  // "New messages" / jump-to-latest: the list is inverted, so offset 0 is the newest message
+  const offset = useRef(0);
+  const [away, setAway] = useState(false);
+  const [unseen, setUnseen] = useState(0);
+  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    offset.current = e.nativeEvent.contentOffset.y;
+    const far = offset.current > 400;
+    setAway((a) => (a === far ? a : far));
+    if (offset.current < 80) setUnseen((n) => (n ? 0 : n));
+  }, []);
+  const seenNewest = useRef<string | null>(null);
+  useEffect(() => {
+    // The first load only sets the baseline; later arrivals from other people count while the reader is up in history
+    if (seenNewest.current && newest && newest.id !== seenNewest.current && newest.user_id !== uid && offset.current > 80) setUnseen((n) => n + 1);
+    if (newest) seenNewest.current = newest.id;
+  }, [newest, uid]);
+  const jumpToLatest = () => {
+    list.current?.scrollToOffset({ offset: 0, animated: true });
+    setUnseen(0);
+  };
 
   if (loading) return <ActivityIndicator style={{ flex: 1 }} />;
   const typers = Object.keys(typing).map((id) => displayName(profiles[id]));
@@ -80,14 +152,22 @@ export default function Conversation({ channelId, parentId, focusId }: { channel
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: C.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={headerHeight}>
       {!parentId && <MeetingBanner channelId={channelId} />}
+      <View style={{ flex: 1 }}>
       <FlatList
         ref={list}
         inverted
         data={messages}
         keyExtractor={(m) => m.id}
-        onEndReached={loadOlder}
+        onEndReached={() => !jumping.current && loadOlder()}
         onEndReachedThreshold={0.3}
-        onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: false }), 500)}
+        onScroll={onScroll}
+        scrollEventThrottle={100}
+        ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ marginVertical: 12 }} /> : undefined}
+        // The target wasn't measured yet (rows differ in height): scroll to where it should be, then ask again once the rows around it exist
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+          setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }), 300);
+        }}
         ListEmptyComponent={<Text style={s.empty}>No messages yet. Say hello</Text>}
         renderItem={({ item, index }) => {
           const older = messages[index + 1];
@@ -104,7 +184,9 @@ export default function Conversation({ channelId, parentId, focusId }: { channel
                   <Text style={s.newText}>New</Text>
                 </View>
               )}
-              <MessageRow msg={item} grouped={grouped} inThread={!!parentId} reactions={byMessage[item.id] ?? []} onReact={(e) => toggleReaction(item, e, uid)} />
+              <RowBoundary>
+                <MessageRow msg={item} grouped={grouped} inThread={!!parentId} reactions={byMessage[item.id] ?? []} onReact={(e) => toggleReaction(item, e, uid)} />
+              </RowBoundary>
               {parentId && item.id === parentId && messages.length > 1 && (
                 <Text style={s.replyCount}>
                   {messages.length - 1} {messages.length === 2 ? "reply" : "replies"}
@@ -114,14 +196,42 @@ export default function Conversation({ channelId, parentId, focusId }: { channel
           );
         }}
       />
+      {(unseen > 0 || away) && (
+        <Pressable onPress={jumpToLatest} style={s.latest}>
+          <Icon name="arrow-down" size={14} color={C.onBlue} />
+          <Text style={s.latestText}>{unseen > 0 ? `${unseen} new ${unseen === 1 ? "message" : "messages"}` : "Jump to latest"}</Text>
+        </Pressable>
+      )}
+      </View>
       <Text style={s.typing}>{typers.length ? `${typers.join(", ")} ${typers.length > 1 ? "are" : "is"} typing…` : " "}</Text>
-      <Composer channelId={channelId} parentId={parentId} onSent={upsert} onTyping={onTyping} />
+      {ch?.archived ? (
+        <View style={s.notice}>
+          <Icon name="archive" size={15} color={C.muted} />
+          <Text style={{ color: C.muted, flex: 1 }}>This channel is archived. You can read its history, but no one can post.</Text>
+        </View>
+      ) : ch && !member ? (
+        <View style={s.notice}>
+          <Text style={{ color: C.muted, flex: 1 }}>
+            {superAdmin ? "You're viewing this as a super admin. You aren't a member, so you can read but not post." : `You're viewing #${ch.name}. Join to post and get its notifications.`}
+          </Text>
+          {!superAdmin && (
+            <Text onPress={join} style={s.join}>
+              {joining ? "Joining…" : "Join"}
+            </Text>
+          )}
+          {!!joinError && <Text style={{ color: C.red, width: "100%" }}>{joinError}</Text>}
+        </View>
+      ) : (
+        <Composer channelId={channelId} parentId={parentId} onSent={upsert} onTyping={onTyping} />
+      )}
     </KeyboardAvoidingView>
   );
 }
 
 // Strip at the top while one of this conversation's meetings is live or starts within 15 minutes
 function MeetingBanner({ channelId }: { channelId: string }) {
+  const s = useStyles();
+  const C = useColors();
   const { meetings } = useChat();
   const now = useNow(15_000);
   const m = meetings.find((x) => x.channel_id === channelId && !x.cancelled_at && Date.parse(x.starts_at) - 15 * 60_000 <= now && now < meetingEnd(x));
@@ -143,15 +253,22 @@ function MeetingBanner({ channelId }: { channelId: string }) {
   );
 }
 
-const s = StyleSheet.create({
-  banner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#e8effe", paddingHorizontal: 14, paddingVertical: 8 },
-  join: { backgroundColor: C.blue, color: "#fff", fontWeight: "700", paddingHorizontal: 12, paddingVertical: 4, borderRadius: 6, overflow: "hidden" },
+const makeStyles = (C: Palette) => StyleSheet.create({
+  banner: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: C.blueLight, paddingHorizontal: 14, paddingVertical: 8 },
+  join: { backgroundColor: C.blue, color: C.onBlue, fontWeight: "700", paddingHorizontal: 12, paddingVertical: 4, borderRadius: 6, overflow: "hidden" },
+  notice: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, padding: 14, margin: 8, borderRadius: 12, backgroundColor: C.surface },
   day: { textAlign: "center", color: C.muted, fontSize: 12, fontWeight: "600", marginVertical: 10 },
   empty: { textAlign: "center", color: C.muted, padding: 30, transform: [{ scaleY: -1 }] },
   typing: { fontSize: 12, color: C.muted, paddingHorizontal: 14, height: 16 },
-  focus: { backgroundColor: "#fff8e1" },
+  focus: { backgroundColor: C.amberBg },
   newRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, marginTop: 8 },
   newLine: { flex: 1, height: 1, backgroundColor: C.red },
   newText: { color: C.red, fontSize: 12, fontWeight: "700", marginLeft: 6 },
+  latest: { position: "absolute", bottom: 10, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.blue, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 },
+  latestText: { color: C.onBlue, fontWeight: "700", fontSize: 13 },
   replyCount: { color: C.muted, fontSize: 12, paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1, borderColor: C.line },
 });
+const useStyles = () => {
+  const C = useColors();
+  return useMemo(() => makeStyles(C), [C]);
+};

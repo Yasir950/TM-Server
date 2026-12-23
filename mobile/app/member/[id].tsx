@@ -4,13 +4,16 @@ import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase, activeStatus, displayName, inDnd, isAdmin, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
+import { friendlyError } from "@/lib/errors";
 import Choice from "@/components/Choice";
-import { Avatar, Button, C, GhostButton, Label, field } from "@/components/ui";
+import { Avatar, Button, GhostButton, Label, useExpiry, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { isExpoGo } from "@/lib/runtime";
 
 // Admin section of a member's profile (port of MemberCard's admin box in src/components/chat/Company.tsx)
 function AdminTools({ userId }: { userId: string }) {
+  const C = useColors();
+  const field = useField();
   const { me, profiles, members, reload } = useChat();
   const m = members[userId];
   const name = displayName(profiles[userId]);
@@ -19,7 +22,7 @@ function AdminTools({ userId }: { userId: string }) {
   const [error, setError] = useState("");
   const rpc = async (fn: string, args: object) => {
     const { error } = await supabase.rpc(fn, args);
-    setError(error?.message ?? "");
+    setError(friendlyError(error));
     if (!error) await reload();
     return !error;
   };
@@ -37,7 +40,7 @@ function AdminTools({ userId }: { userId: string }) {
         title="Save details"
         onPress={async () => {
           const { error } = await supabase.from("company_members").update({ designation, department }).eq("company_id", me.current_company_id).eq("user_id", userId);
-          setError(error?.message ?? "");
+          setError(friendlyError(error));
           if (!error) reload();
         }}
       />
@@ -66,16 +69,18 @@ function AdminTools({ userId }: { userId: string }) {
 
 // A person's profile: status, title, contact details the viewer may see, and a Message button
 export default function MemberScreen() {
+  const C = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { uid, me, profiles, members, online, away, reload } = useChat();
   const p = profiles[id];
   const m = members[id];
+  useExpiry(p);
   if (!p) return null;
   const status = activeStatus(p);
 
   async function message() {
     const { data, error } = await supabase.rpc("get_or_create_dm", { p_user_ids: [id] });
-    if (error) return alert(error.message);
+    if (error) return alert(friendlyError(error));
     await reload();
     router.replace(`/c/${data}`);
   }
@@ -98,7 +103,7 @@ export default function MemberScreen() {
         <Text style={{ fontSize: 22, fontWeight: "800" }}>{displayName(p)}</Text>
         {!!m?.designation && <Text style={{ color: C.muted }}>{m.designation}</Text>}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: online.has(id) ? (away.has(id) ? "#e8a72d" : C.green) : "#bbb" }} />
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: online.has(id) ? (away.has(id) ? C.amber : C.green) : C.faint }} />
           <Text style={{ color: C.muted }}>{online.has(id) ? (away.has(id) ? "Away" : "Active") : "Offline"}</Text>
           {inDnd(p) && (
             <>
@@ -117,7 +122,7 @@ export default function MemberScreen() {
           title="Call"
           onPress={async () => {
             const { data, error } = await supabase.rpc("get_or_create_dm", { p_user_ids: [id] });
-            if (error) return alert(error.message);
+            if (error) return alert(friendlyError(error));
             await reload();
             router.replace(`/call/${data}`);
           }}

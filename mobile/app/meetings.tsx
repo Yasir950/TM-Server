@@ -5,9 +5,10 @@ import { supabase, displayName, meetingEnd, meetingLive, type Meeting } from "@/
 import { useChat } from "@/lib/store";
 import { useNow } from "@/lib/useNow";
 import { dayLabel, timeOf } from "@/lib/format";
-import { Avatar, C, Empty, Label } from "@/components/ui";
+import { Avatar, Empty, Label, useColors } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { isExpoGo } from "@/lib/runtime";
+import { friendlyError } from "@/lib/errors";
 
 function dayOf(iso: string) {
   const tomorrow = new Date();
@@ -17,6 +18,7 @@ function dayOf(iso: string) {
 
 // Port of MeetingsView (src/components/chat/Meetings.tsx)
 export default function Meetings() {
+  const C = useColors();
   const { uid, meetings } = useChat();
   const now = useNow(15_000);
   const mine = meetings.filter((m) => m.meeting_invitees.some((i) => i.user_id === uid));
@@ -46,29 +48,35 @@ export default function Meetings() {
 }
 
 function MeetingCard({ m, now }: { m: Meeting; now: number }) {
+  const C = useColors();
   const { uid, profiles, reloadMeetings } = useChat();
   const live = meetingLive(m, now);
   const over = now >= meetingEnd(m);
   const mine = m.meeting_invitees.find((i) => i.user_id === uid);
   const organizer = m.created_by === uid;
   const where = m.channels?.kind === "dm" ? "Direct call" : `#${m.channels?.name ?? "channel"}`;
-  const going = m.meeting_invitees.filter((i) => i.response !== "declined");
+  // Only people who said they're going (the organizer always has); no reply yet isn't "going"
+  const going = m.meeting_invitees.filter((i) => i.response === "accepted");
   const start = new Date(m.starts_at);
 
   const respond = async (response: "accepted" | "declined") => {
     const { error } = await supabase.rpc("respond_meeting", { p_id: m.id, p_response: response });
-    if (error) Alert.alert("Couldn't respond", error.message);
+    if (error) Alert.alert("Couldn't save your answer", friendlyError(error));
     else reloadMeetings();
   };
   const cancel = () =>
     Alert.alert(`Cancel “${m.title}”?`, "Everyone invited will be told.", [
-      { text: "Keep", style: "cancel" },
+      { text: "Keep meeting", style: "cancel" },
       {
         text: "Cancel meeting",
         style: "destructive",
         onPress: async () => {
           const { error } = await supabase.rpc("cancel_meeting", { p_id: m.id });
-          if (error) Alert.alert("Couldn't cancel", error.message);
+          // Cancelled already from another device or a stale card: the server's refusal reads as "only the organizer can"
+          if (error && organizer && /organizer/i.test(error.message)) {
+            Alert.alert("Already cancelled", "This meeting was already cancelled.");
+            reloadMeetings();
+          } else if (error) Alert.alert("Couldn't cancel the meeting", friendlyError(error));
           else reloadMeetings();
         },
       },
@@ -76,13 +84,13 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
 
   return (
     <View style={{ flexDirection: "row", gap: 12, borderWidth: 1, borderColor: live ? C.green : C.line, borderRadius: 14, padding: 12, opacity: over || m.cancelled_at ? 0.6 : 1 }}>
-      <View style={{ width: 48, alignItems: "center", backgroundColor: "#f4f4f4", borderRadius: 10, paddingVertical: 4 }}>
+      <View style={{ width: 48, alignItems: "center", backgroundColor: C.surface, borderRadius: 10, paddingVertical: 4 }}>
         <Text style={{ fontSize: 11, color: C.muted, fontWeight: "700" }}>{start.toLocaleDateString([], { month: "short" }).toUpperCase()}</Text>
         <Text style={{ fontSize: 20, fontWeight: "800" }}>{start.getDate()}</Text>
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[{ fontWeight: "700", fontSize: 15 }, !!m.cancelled_at && { textDecorationLine: "line-through" }]}>
-          {m.title} {live && <Text style={{ color: C.green }}>● Live</Text>}
+          {m.title} {live && <Text style={{ color: C.greenText }}>● Live</Text>}
           {m.cancelled_at && <Text style={{ color: C.muted, fontWeight: "400" }}> Cancelled</Text>}
         </Text>
         <Text style={{ color: C.muted }}>
@@ -104,7 +112,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
         </View>
         <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
           {live && !isExpoGo && (
-            <Pressable onPress={() => router.push(`/call/${m.channel_id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.green, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 6 }}>
+            <Pressable onPress={() => router.push(`/call/${m.channel_id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.greenFill, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 6 }}>
               <Icon name="headphones" size={14} color="#fff" />
               <Text style={{ color: "#fff", fontWeight: "700" }}>Join</Text>
             </Pressable>
@@ -117,7 +125,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
               <Pressable
                 key={r}
                 onPress={() => respond(r)}
-                style={{ borderWidth: 1, borderColor: mine.response === r ? (r === "accepted" ? C.green : "#444") : C.line, backgroundColor: mine.response === r ? (r === "accepted" ? C.green : "#444") : "#fff", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}
+                style={{ borderWidth: 1, borderColor: mine.response === r ? (r === "accepted" ? C.greenFill : C.redFill) : C.line, backgroundColor: mine.response === r ? (r === "accepted" ? C.greenFill : C.redFill) : C.bg, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 }}
               >
                 <Text style={{ color: mine.response === r ? "#fff" : C.text, fontWeight: "600" }}>{r === "accepted" ? "Going" : "Decline"}</Text>
               </Pressable>

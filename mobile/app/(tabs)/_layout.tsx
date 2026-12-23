@@ -1,7 +1,7 @@
 import { ActionSheetIOS, Alert, Platform, Pressable, type ColorValue } from "react-native";
 import { Tabs, router } from "expo-router";
-import { useChat } from "@/lib/store";
-import { C } from "@/components/ui";
+import { dmClosed, useChat } from "@/lib/store";
+import { useColors } from "@/components/ui";
 import { FONT } from "@/components/Text";
 import { Icon, type IconName } from "@/components/Icon";
 
@@ -16,17 +16,18 @@ function newMenu() {
   else Alert.alert("New", undefined, [...NEW.map(([text, to]) => ({ text, onPress: () => router.push(to) })), { text: "Cancel", style: "cancel" as const }]);
 }
 
-const icon = (name: IconName) => ({ color }: { color: ColorValue }) => <Icon name={name} size={22} color={typeof color === "string" ? color : "#616061"} />;
+const icon = (name: IconName) => ({ color }: { color: ColorValue }) => <Icon name={name} size={22} color={typeof color === "string" ? color : undefined} />;
 
 export default function TabsLayout() {
-  const { unread, threadUnread, channels, memberships, company, notifications } = useChat();
+  const C = useColors();
+  const { unread, threadUnread, channels, memberships, previews, company, notifications } = useChat();
   const activity =
     Object.entries(unread).reduce((n, [id, u]) => n + (memberships[id]?.muted || channels[id]?.kind === "dm" ? 0 : u.mentions), 0) +
     Object.values(threadUnread).reduce((n, t) => n + t.mentions, 0) +
     notifications.filter((x) => !x.read_at).length;
-  const dmUnread = Object.entries(unread).filter(([id, u]) => channels[id]?.kind === "dm" && u.unread && !memberships[id]?.muted).length;
+  const dmUnread = Object.entries(unread).filter(([id, u]) => channels[id]?.kind === "dm" && u.unread && !memberships[id]?.muted && !dmClosed(memberships[id], previews[id])).length;
   return (
-    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.brand }, headerTintColor: "#fff", headerTitleStyle: { fontFamily: FONT.semibold }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11 }, tabBarActiveTintColor: C.brand }}>
+    <Tabs screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, headerTitleStyle: { fontFamily: FONT.semibold }, tabBarStyle: { backgroundColor: C.bg, borderTopColor: C.line }, tabBarLabelStyle: { fontFamily: FONT.medium }, tabBarBadgeStyle: { fontFamily: FONT.semibold, fontSize: 11, backgroundColor: C.redFill, color: "#ffffff" }, tabBarActiveTintColor: C.blue, tabBarInactiveTintColor: C.muted }}>
       <Tabs.Screen
         name="index"
         options={{

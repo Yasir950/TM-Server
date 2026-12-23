@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -8,14 +8,17 @@ import { useChat } from "@/lib/store";
 import { PRIORITIES, STATUSES, TYPES, canManage, dateValue, dueLabel, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
 import Choice from "@/components/Choice";
 import WhenPicker from "@/components/WhenPicker";
-import { Avatar, C, Empty, GhostButton, Label, Segmented, field } from "@/components/ui";
+import { Avatar, Empty, GhostButton, Label, Segmented, TapText, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { taskError } from "@/lib/format";
+import { onResync } from "@/lib/resync";
 
 type TaskWithProject = Task & { projects: Project | null };
 
 // Port of TaskDialog (src/components/chat/Projects.tsx)
 export default function TaskScreen() {
+  const C = useColors();
+  const field = useField();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me, profiles, notifications, markNotificationsRead } = useChat();
   const [task, setTask] = useState<TaskWithProject | null | undefined>(undefined);
@@ -25,6 +28,13 @@ export default function TaskScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [label, setLabel] = useState("");
+  // Typing and the other person's saves: a title or description someone else saves must not wipe what is being typed.
+  // `*Synced` is the last version known from the database; a draft still equal to it is untouched and follows live
+  // changes, a draft that differs is left alone. The description's synced value is also what a save is checked against.
+  const titleDraft = useRef("");
+  const titleSynced = useRef("");
+  const descDraft = useRef("");
+  const descBase = useRef("");
 
   // Opening a task reads its notifications, however it was opened
   const unreadHere = notifications.filter((n) => n.task_id === id && !n.read_at).map((n) => n.id).join(",");
@@ -39,11 +49,21 @@ export default function TaskScreen() {
         .select("*, projects(*, project_members(*))")
         .eq("id", id)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          // A failed refetch keeps the task on screen
+          if (error) return;
           setTask((data as TaskWithProject) ?? null);
           if (data) {
-            setTitle(data.title);
-            setDescription(data.description);
+            if (titleDraft.current === titleSynced.current) {
+              titleDraft.current = data.title;
+              setTitle(data.title);
+            }
+            titleSynced.current = data.title;
+            if (descDraft.current === descBase.current) {
+              descDraft.current = data.description;
+              setDescription(data.description);
+              descBase.current = data.description;
+            }
           }
         });
     const loadComments = () =>
@@ -52,17 +72,18 @@ export default function TaskScreen() {
         .select("*")
         .eq("task_id", id)
         .order("created_at")
-        .then(({ data }) => setComments((data as TaskComment[]) ?? []));
+        .then(({ data, error }) => !error && setComments((data as TaskComment[]) ?? []));
     const loadActivity = () =>
       supabase
         .from("task_activity")
         .select("*")
         .eq("task_id", id)
         .order("created_at", { ascending: false })
-        .then(({ data }) => setActivity((data as TaskActivity[]) ?? []));
+        .then(({ data, error }) => !error && setActivity((data as TaskActivity[]) ?? []));
     loadTask();
     loadComments();
     loadActivity();
+    const off = onResync(() => (loadTask(), loadComments(), loadActivity()));
     const ch = supabase
       .channel(`task:${id}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => loadTask())
@@ -71,6 +92,7 @@ export default function TaskScreen() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "task_activity", filter: `task_id=eq.${id}` }, () => loadActivity())
       .subscribe();
     return () => {
+      off();
       supabase.removeChannel(ch);
     };
   }, [id]);
@@ -81,7 +103,9 @@ export default function TaskScreen() {
 
   const key = `${project.key}-${task.number}`;
   const manage = canManage(me, project);
-  const canDelete = manage || task.reporter_id === me.id;
+  // An archived project's tasks are read-only here as on its board; the database refuses changes as well
+  const readOnly = project.archived;
+  const canDelete = (manage || task.reporter_id === me.id) && !readOnly;
 
   const save = async (patch: Partial<Task>) => {
     const before = Object.fromEntries(Object.keys(patch).map((k) => [k, task[k as keyof Task]])) as Partial<Task>;
@@ -91,6 +115,36 @@ export default function TaskScreen() {
       // Put the field back so the task doesn't look saved when it wasn't
       setTask((t) => (t ? { ...t, ...before } : t));
       Alert.alert("Couldn't save", taskError(error.message));
+    }
+    return !error;
+  };
+  // Unless forced, refuses when the stored description is no longer the one the edit started from (someone else saved
+  // meanwhile), so their text isn't replaced without the editor knowing
+  const saveDescription = async (force = false) => {
+    const v = description.trim();
+    if (v === task.description) return;
+    if (!force) {
+      const { data } = await supabase.from("tasks").select("description").eq("id", task.id).maybeSingle();
+      if (data && data.description !== descBase.current) {
+        return Alert.alert("Someone else changed this description", "Save anyway replaces their version with yours. Use theirs discards your changes.", [
+          { text: "Keep editing", style: "cancel" },
+          {
+            text: "Use theirs",
+            onPress: () => {
+              descDraft.current = data.description;
+              descBase.current = data.description;
+              setDescription(data.description);
+              setTask((t) => (t ? { ...t, description: data.description } : t));
+            },
+          },
+          { text: "Save anyway", style: "destructive", onPress: () => saveDescription(true) },
+        ]);
+      }
+    }
+    if (await save({ description: v })) {
+      descBase.current = v;
+      descDraft.current = v;
+      setDescription(v);
     }
   };
   const remove = () =>
@@ -127,12 +181,20 @@ export default function TaskScreen() {
       <Text style={{ color: C.blue }} onPress={() => router.push(`/project/${project.id}`)}>
         {project.name}
       </Text>
+      {readOnly && <Text style={{ padding: 10, borderRadius: 10, backgroundColor: C.surface, color: C.muted }}>This project is archived, so this task is read-only.</Text>}
+      <View pointerEvents={readOnly ? "none" : "auto"} style={{ gap: 14 }}>
       <TextInput
         style={[field, { fontSize: 18, fontWeight: "700" }]}
         multiline
         value={title}
-        onChangeText={setTitle}
-        onBlur={() => title.trim() && title.trim() !== task.title && save({ title: title.trim() })}
+        onChangeText={(v) => {
+          titleDraft.current = v;
+          setTitle(v);
+        }}
+        onBlur={async () => {
+          const v = title.trim();
+          if (v && v !== task.title && (await save({ title: v }))) titleSynced.current = v;
+        }}
       />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
@@ -141,13 +203,13 @@ export default function TaskScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Label>Priority</Label>
-          <Choice value={task.priority} options={PRIORITIES.map((p) => ({ value: p.id, label: p.label, icon: <Icon name={p.icon} size={16} color={p.color} /> }))} onChange={(p) => save({ priority: p })} />
+          <Choice value={task.priority} options={PRIORITIES.map((p) => ({ value: p.id, label: p.label, icon: <Icon name={p.icon} size={16} color={C[p.color] as string} /> }))} onChange={(p) => save({ priority: p })} />
         </View>
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Label>Type</Label>
-          <Choice value={task.type} options={TYPES.map((t) => ({ value: t.id, label: t.label, icon: <Icon name={t.icon} size={16} color={t.color} /> }))} onChange={(t) => save({ type: t })} />
+          <Choice value={task.type} options={TYPES.map((t) => ({ value: t.id, label: t.label, icon: <Icon name={t.icon} size={16} color={C[t.color] as string} /> }))} onChange={(t) => save({ type: t })} />
         </View>
         <View style={{ flex: 1 }}>
           <Label>Estimate (points)</Label>
@@ -187,7 +249,7 @@ export default function TaskScreen() {
         <Label>Labels</Label>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
           {task.labels.map((l) => (
-            <Pressable key={l} onPress={() => save({ labels: task.labels.filter((x) => x !== l) })} style={{ backgroundColor: "#f1f1f1", borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
+            <Pressable key={l} onPress={() => save({ labels: task.labels.filter((x) => x !== l) })} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove label ${l}`} style={{ backgroundColor: C.surface, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
               <Text>{l} ✕</Text>
             </Pressable>
           ))}
@@ -201,9 +263,13 @@ export default function TaskScreen() {
           multiline
           placeholder="Add a description"
           value={description}
-          onChangeText={setDescription}
-          onBlur={() => description !== task.description && save({ description })}
+          onChangeText={(v) => {
+            descDraft.current = v;
+            setDescription(v);
+          }}
+          onBlur={() => saveDescription()}
         />
+      </View>
       </View>
       <Text style={{ color: C.muted, fontSize: 12 }}>
         Reported by {task.reporter_id ? displayName(profiles[task.reporter_id]) : "someone"} · created {when(task.created_at)} · updated {when(task.updated_at)}
@@ -218,12 +284,14 @@ export default function TaskScreen() {
         value={tab}
         onChange={setTab}
       />
-      {tab === "comments" ? <Comments taskId={task.id} comments={comments} canModerate={manage} /> : <History activity={activity} />}
+      {tab === "comments" ? <Comments taskId={task.id} comments={comments} canModerate={manage} readOnly={readOnly} /> : <History activity={activity} />}
     </ScrollView>
   );
 }
 
-function Comments({ taskId, comments, canModerate }: { taskId: string; comments: TaskComment[]; canModerate: boolean }) {
+function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string; comments: TaskComment[]; canModerate: boolean; readOnly: boolean }) {
+  const C = useColors();
+  const field = useField();
   const { me, profiles } = useChat();
   const [body, setBody] = useState("");
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
@@ -231,13 +299,13 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
   async function post() {
     if (!body.trim()) return;
     const { error } = await supabase.from("task_comments").insert({ task_id: taskId, body: body.trim() });
-    if (error) return Alert.alert("Couldn't comment", error.message);
+    if (error) return Alert.alert("Couldn't comment", taskError(error.message));
     setBody("");
   }
   const saveEdit = async () => {
     if (!editing?.body.trim()) return;
     const { error } = await supabase.from("task_comments").update({ body: editing.body.trim() }).eq("id", editing.id);
-    if (error) Alert.alert("Couldn't save", error.message);
+    if (error) return Alert.alert("Couldn't save", taskError(error.message));
     setEditing(null);
   };
   const remove = (cid: string) =>
@@ -248,6 +316,7 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
 
   return (
     <View style={{ gap: 14 }}>
+      {!readOnly && (
       <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
         <Avatar p={me} size={30} />
         <TextInput style={[field, { flex: 1 }]} multiline placeholder="Add a comment" value={body} onChangeText={setBody} />
@@ -255,6 +324,7 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
           Post
         </Text>
       </View>
+      )}
       {comments.map((c) => (
         <View key={c.id} style={{ flexDirection: "row", gap: 8 }}>
           <Avatar p={profiles[c.user_id]} size={30} />
@@ -271,27 +341,27 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
               <>
                 <TextInput style={field} multiline value={editing.body} onChangeText={(b) => setEditing({ id: c.id, body: b })} />
                 <View style={{ flexDirection: "row", gap: 16 }}>
-                  <Text style={{ color: C.blue, fontWeight: "600" }} onPress={saveEdit}>
+                  <TapText style={{ color: C.blue, fontWeight: "600" }} onPress={saveEdit}>
                     Save
-                  </Text>
-                  <Text style={{ color: C.muted }} onPress={() => setEditing(null)}>
+                  </TapText>
+                  <TapText style={{ color: C.muted }} onPress={() => setEditing(null)}>
                     Cancel
-                  </Text>
+                  </TapText>
                 </View>
               </>
             ) : (
               <Text>{c.body}</Text>
             )}
-            {editing?.id !== c.id && (c.user_id === me.id || canModerate) && (
+            {editing?.id !== c.id && !readOnly && (c.user_id === me.id || canModerate) && (
               <View style={{ flexDirection: "row", gap: 16 }}>
                 {c.user_id === me.id && (
-                  <Text style={{ color: C.muted, fontSize: 12 }} onPress={() => setEditing({ id: c.id, body: c.body })}>
+                  <TapText style={{ color: C.muted, fontSize: 12 }} onPress={() => setEditing({ id: c.id, body: c.body })}>
                     Edit
-                  </Text>
+                  </TapText>
                 )}
-                <Text style={{ color: C.muted, fontSize: 12 }} onPress={() => remove(c.id)}>
+                <TapText style={{ color: C.muted, fontSize: 12 }} onPress={() => remove(c.id)}>
                   Delete
-                </Text>
+                </TapText>
               </View>
             )}
           </View>
@@ -302,6 +372,7 @@ function Comments({ taskId, comments, canModerate }: { taskId: string; comments:
 }
 
 function History({ activity }: { activity: TaskActivity[] }) {
+  const C = useColors();
   const { profiles } = useChat();
   const show = (field: string, v: string | null) => {
     if (v === null || v === "") return "none";
@@ -320,7 +391,7 @@ function History({ activity }: { activity: TaskActivity[] }) {
         <View key={a.id} style={{ flexDirection: "row", gap: 8 }}>
           <Avatar p={a.user_id ? profiles[a.user_id] : undefined} size={24} />
           <View style={{ flex: 1 }}>
-            <Text style={{ color: "#555" }}>
+            <Text style={{ color: C.muted }}>
               <Text style={{ fontWeight: "700", color: C.text }}>{a.user_id ? displayName(profiles[a.user_id]) : "Someone"}</Text>{" "}
               {a.field === "created" ? (
                 "created the task"

@@ -3,14 +3,17 @@ import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { router, useLocalSearchParams } from "expo-router";
 import { supabase, displayName, isAdmin } from "@/lib/supabase";
+import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
 import { canManage } from "@/lib/tasks";
 import Choice from "@/components/Choice";
 import PeoplePicker from "@/components/PeoplePicker";
-import { Avatar, Button, C, GhostButton, Label, Segmented, field } from "@/components/ui";
+import { Avatar, Button, GhostButton, Label, Segmented, useColors, useField } from "@/components/ui";
 
 // Port of ProjectSettings: the project's people for everyone in it, details for its admins
 export default function ProjectSettings() {
+  const C = useColors();
+  const field = useField();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me, profiles, projects, reloadProjects } = useChat();
   const project = projects.find((p) => p.id === id);
@@ -21,14 +24,17 @@ export default function ProjectSettings() {
   const [adding, setAdding] = useState<string[] | null>(null);
   const [confirmKey, setConfirmKey] = useState("");
   const [error, setError] = useState("");
+  // "Saved" after details or a role change go through; cleared by the next edit or action
+  const [saved, setSaved] = useState("");
   if (!project) return null;
   const manage = canManage(me, project);
   const memberIds = project.project_members.map((m) => m.user_id);
 
-  const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>) => {
+  const run = async (fn: () => PromiseLike<{ error: { message: string; code?: string } | null }>) => {
     setError("");
+    setSaved("");
     const { error } = await fn();
-    if (error) setError(error.message);
+    if (error) setError(friendlyError(error));
     await reloadProjects();
     return !error;
   };
@@ -40,7 +46,13 @@ export default function ProjectSettings() {
         text: self ? "Leave" : "Remove",
         style: "destructive",
         onPress: async () => {
-          if ((await run(() => supabase.rpc("remove_project_member", { p_project: project.id, p_user: user_id }))) && self && !isAdmin(me)) router.dismissAll();
+          const ok = await run(() => supabase.rpc("remove_project_member", { p_project: project.id, p_user: user_id }));
+          if (!ok) return;
+          // Leaving takes the project (and this screen) away; say so rather than just closing it
+          if (self && !isAdmin(me)) {
+            router.dismissAll();
+            Alert.alert(`You left ${project.name}`, "You no longer have access to its tasks.");
+          } else setSaved(self ? "You left the project." : "Removed.");
         },
       },
     ]);
@@ -77,6 +89,7 @@ export default function ProjectSettings() {
       )}
       <View style={{ padding: 16, paddingTop: manage ? 0 : 16, gap: 12 }}>
         {!!error && <Text style={{ color: C.red }}>{error}</Text>}
+        {!error && !!saved && <Text style={{ color: C.greenText }}>{saved}</Text>}
         {tab === "people" && (
           <>
             {manage && <GhostButton title="+ Add people" onPress={() => setAdding([])} />}
@@ -95,13 +108,15 @@ export default function ProjectSettings() {
                       { value: "member", label: "Member" },
                       { value: "admin", label: "Admin" },
                     ]}
-                    onChange={(role) => run(() => supabase.from("project_members").update({ role }).match({ project_id: project.id, user_id: m.user_id }))}
+                    onChange={async (role) => {
+                      if (await run(() => supabase.from("project_members").update({ role }).match({ project_id: project.id, user_id: m.user_id }))) setSaved("Saved.");
+                    }}
                   />
                 ) : (
                   <Text style={{ color: C.muted }}>{m.role === "admin" ? "Admin" : "Member"}</Text>
                 )}
                 {(manage || m.user_id === me.id) && (
-                  <Pressable onPress={() => removePerson(m.user_id)} hitSlop={8}>
+                  <Pressable onPress={() => removePerson(m.user_id)} hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }} accessibilityRole="button" accessibilityLabel={m.user_id === me.id ? "Leave project" : "Remove from project"}>
                     <Text style={{ color: C.red }}>{m.user_id === me.id ? "Leave" : "✕"}</Text>
                   </Pressable>
                 )}
@@ -113,20 +128,22 @@ export default function ProjectSettings() {
           <>
             <View>
               <Label>Name</Label>
-              <TextInput style={field} maxLength={80} value={name} onChangeText={setName} />
+              <TextInput style={field} maxLength={80} value={name} onChangeText={(v) => (setName(v), setSaved(""))} />
             </View>
             <View>
               <Label>Description</Label>
-              <TextInput style={[field, { minHeight: 80, textAlignVertical: "top" }]} multiline maxLength={2000} value={description} onChangeText={setDescription} />
+              <TextInput style={[field, { minHeight: 80, textAlignVertical: "top" }]} multiline maxLength={2000} value={description} onChangeText={(v) => (setDescription(v), setSaved(""))} />
             </View>
             <View>
               <Label>Lead</Label>
-              <Choice value={lead} options={[{ value: "", label: "No lead" }, ...memberIds.map((u) => ({ value: u, label: displayName(profiles[u]) }))]} onChange={setLead} />
+              <Choice value={lead} options={[{ value: "", label: "No lead" }, ...memberIds.map((u) => ({ value: u, label: displayName(profiles[u]) }))]} onChange={(v) => (setLead(v), setSaved(""))} />
             </View>
             <Button
               title="Save"
               disabled={!name.trim()}
-              onPress={() => run(() => supabase.from("projects").update({ name: name.trim(), description: description.trim(), lead_id: lead || null }).eq("id", project.id))}
+              onPress={async () => {
+                if (await run(() => supabase.from("projects").update({ name: name.trim(), description: description.trim(), lead_id: lead || null }).eq("id", project.id))) setSaved("Saved.");
+              }}
             />
             <GhostButton title={project.archived ? "Unarchive project" : "Archive project"} onPress={() => run(() => supabase.from("projects").update({ archived: !project.archived }).eq("id", project.id))} />
             <Label>Delete project</Label>

@@ -17,7 +17,9 @@ export function dayLabel(iso: string) {
   if (d === now.toDateString()) return "Today";
   now.setDate(now.getDate() - 1);
   if (d === now.toDateString()) return "Yesterday";
-  return new Date(iso).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+  // The year only when it isn't this one, so "Monday, December 21" from last year isn't read as this week's
+  const date = new Date(iso);
+  return date.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
 
 // Channel names: lowercase, letters/digits/-/_ only, spaces to dashes
@@ -68,4 +70,8 @@ export function resolveMentions(body: string, people: MentionPerson[]): { body: 
 
 // The database refuses assignees outside the project (tasks_before): say what to do instead of the raw error
 export const taskError = (msg: string) =>
-  /can only be assigned to people in the project/i.test(msg) ? "Only people in this project can be assigned. Add them to the project first, then assign the task." : msg;
+  /can only be assigned to people in the project/i.test(msg)
+    ? "Only people in this project can be assigned. Add them to the project first, then assign the task."
+    : /project is archived/i.test(msg)
+      ? "This project is archived, so its tasks can't be changed. A project admin can restore it in Project settings."
+      : msg;

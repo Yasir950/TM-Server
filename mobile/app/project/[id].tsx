@@ -5,12 +5,15 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase, type Task, type TaskStatus, type TaskType } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { STATUSES, TYPES, canManage, useLiveTasks } from "@/lib/tasks";
+import { taskError } from "@/lib/format";
 import TaskRow from "@/components/TaskRow";
-import { Avatar, C, Empty, Segmented, field } from "@/components/ui";
+import { Avatar, Empty, Segmented, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 
 // A project's board: one status column at a time (tabs with counts), search and filters
 export default function ProjectBoard() {
+  const C = useColors();
+  const field = useField();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { uid, me, profiles, projects } = useChat();
   const project = projects.find((p) => p.id === id);
@@ -36,7 +39,7 @@ export default function ProjectBoard() {
   const update = async (taskId: string, patch: Partial<Task>) => {
     setTasks((ts) => ts?.map((t) => (t.id === taskId ? { ...t, ...patch } : t)) ?? ts);
     const { error } = await supabase.from("tasks").update(patch).eq("id", taskId);
-    if (error) alert(error.message);
+    if (error) alert(taskError(error.message));
   };
   const toggle = (pid: string) => setPeople(people.includes(pid) ? people.filter((x) => x !== pid) : [...people, pid]);
 
@@ -59,6 +62,11 @@ export default function ProjectBoard() {
           ),
         }}
       />
+      {project.archived && (
+        <Text style={{ margin: 12, marginBottom: 0, padding: 10, borderRadius: 10, backgroundColor: C.surface, color: C.muted }}>
+          This project is archived, so its tasks are read-only.{canManage(me, project) ? " Restore it in Project settings to make changes." : ""}
+        </Text>
+      )}
       <View style={{ paddingHorizontal: 12, paddingTop: 10, gap: 8 }}>
         <TextInput style={field} placeholder="Search this board" value={q} onChangeText={setQ} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: "center" }}>
@@ -72,7 +80,7 @@ export default function ProjectBoard() {
           </Pressable>
           {TYPES.map((t) => (
             <Pressable key={t.id} onPress={() => setType(type === t.id ? "" : t.id)} style={{ flexDirection: "row", alignItems: "center", gap: 4, borderWidth: 1, borderColor: type === t.id ? C.blue : C.line, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 }}>
-              <Icon name={t.icon} size={12} color={t.color} />
+              <Icon name={t.icon} size={12} color={C[t.color] as string} />
               <Text style={{ fontSize: 12 }}>{t.label}</Text>
             </Pressable>
           ))}
@@ -83,8 +91,8 @@ export default function ProjectBoard() {
         data={column}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ padding: 12, paddingTop: 0, gap: 8 }}
-        ListEmptyComponent={tasks ? <Empty icon="layers" text={canAdd ? "Nothing here. Tap + to add a task." : "Nothing here."} /> : undefined}
-        renderItem={({ item }) => <TaskRow task={item} project={project} onStatus={(s) => update(item.id, { status: s, position: Date.now() / 1000 })} />}
+        ListEmptyComponent={tasks ? <Empty icon="layers" text={canAdd ? "Nothing here. Tap + to add a task." : project.archived ? "This archived project has no tasks here." : "Nothing here."} /> : undefined}
+        renderItem={({ item }) => <TaskRow task={item} project={project} onStatus={project.archived ? undefined : (s) => update(item.id, { status: s, position: Date.now() / 1000 })} />}
       />
     </View>
   );

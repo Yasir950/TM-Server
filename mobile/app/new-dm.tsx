@@ -5,10 +5,11 @@ import { router } from "expo-router";
 import { supabase } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import PeoplePicker from "@/components/PeoplePicker";
-import { Button, C } from "@/components/ui";
+import { Button, useColors } from "@/components/ui";
 
 // 1:1, self or group DM (up to 9 people including you)
 export default function NewDM() {
+  const C = useColors();
   const { uid, reload } = useChat();
   const [picked, setPicked] = useState<string[]>([]);
   const [error, setError] = useState("");

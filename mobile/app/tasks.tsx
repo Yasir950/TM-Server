@@ -5,13 +5,15 @@ import { Stack, router } from "expo-router";
 import { supabase, type Task } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { overdue, useLiveTasks, writableProjects } from "@/lib/tasks";
+import { taskError } from "@/lib/format";
 import TaskRow from "@/components/TaskRow";
-import { C, Empty, Label, Segmented } from "@/components/ui";
+import { Empty, Label, Segmented, useColors } from "@/components/ui";
 
 type Scope = "assigned" | "reported";
 
 // Port of MyTasksView: tasks assigned to or reported by the user across their projects
 export default function MyTasks() {
+  const C = useColors();
   const { uid, me, company, projects } = useChat();
   const [scope, setScope] = useState<Scope>("assigned");
   const [showDone, setShowDone] = useState(false);
@@ -38,9 +40,9 @@ export default function MyTasks() {
   const update = async (id: string, patch: Partial<Task>) => {
     setTasks((ts) => ts?.map((t) => (t.id === id ? { ...t, ...patch } : t)) ?? ts);
     const { error } = await supabase.from("tasks").update(patch).eq("id", id);
-    if (error) alert(error.message);
+    if (error) alert(taskError(error.message));
   };
-  const row = (t: Task) => <TaskRow key={t.id} task={t} project={byId[t.project_id]} onStatus={(s) => update(t.id, { status: s })} />;
+  const row = (t: Task) => <TaskRow key={t.id} task={t} project={byId[t.project_id]} onStatus={byId[t.project_id]?.archived ? undefined : (s) => update(t.id, { status: s })} />;
 
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ paddingBottom: 40 }}>

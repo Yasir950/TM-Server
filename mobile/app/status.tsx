@@ -4,46 +4,69 @@ import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase, activeStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
+import { friendlyError } from "@/lib/errors";
+import Choice from "@/components/Choice";
 import EmojiPicker from "@/components/EmojiPicker";
-import { Button, C, GhostButton, Label, Segmented, field } from "@/components/ui";
+import { Button, GhostButton, Label, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 
-// Same presets and clear-after choices as StatusModal (src/components/chat/Views.tsx)
-const PRESETS: [string, string, number | null][] = [
-  ["📅", "In a meeting", 1],
-  ["🚌", "Commuting", 0.5],
-  ["🤒", "Out sick", 24],
-  ["🌴", "Vacationing", null],
-  ["🏠", "Working remotely", 8],
+// Same presets and clear-after choices as StatusModal (src/components/chat/Views.tsx). Each preset's "Clear after" is
+// one of the choices below ("today" ends at midnight), and its hint shows that choice's own label, so the list and the
+// dropdown it fills in always agree.
+type Clear = "never" | "0.5" | "1" | "4" | "8" | "24" | "today" | "keep";
+const PRESETS: [string, string, Clear][] = [
+  ["📅", "In a meeting", "1"],
+  ["🚌", "Commuting", "0.5"],
+  ["🤒", "Out sick", "today"],
+  ["🌴", "Vacationing", "never"],
+  ["🏠", "Working remotely", "today"],
 ];
-type Clear = "never" | "0.5" | "1" | "4" | "today";
-const CLEAR: [Clear, string][] = [
-  ["never", "Never"],
-  ["0.5", "30m"],
-  ["1", "1h"],
-  ["4", "4h"],
+const CLEAR: [Exclude<Clear, "keep">, string][] = [
+  ["never", "Don't clear"],
+  ["0.5", "30 minutes"],
+  ["1", "1 hour"],
+  ["4", "4 hours"],
+  ["8", "8 hours"],
+  ["24", "24 hours"],
   ["today", "Today"],
 ];
 
+// "Keep: until 3:30 PM", or with the weekday when it ends on another day
+const keepLabel = (iso: string) =>
+  new Date(iso).toDateString() === new Date().toDateString()
+    ? `Keep: until ${new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
+    : `Keep: until ${new Date(iso).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
+
 export default function Status() {
+  const C = useColors();
+  const field = useField();
   const { me } = useChat();
   const current = activeStatus(me);
   const [emoji, setEmoji] = useState(current?.emoji ?? "");
   const [text, setText] = useState(current?.text ?? "");
-  const [clear, setClear] = useState<Clear>("never");
+  // An expiring status opens with its own expiry selected, so saving (say, a new emoji) doesn't make it permanent
+  const savedExpiry = current && me.status_expires_at ? me.status_expires_at : null;
+  const [clear, setClear] = useState<Clear>(savedExpiry ? "keep" : "never");
   const [picker, setPicker] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   async function save(reset = false) {
+    if (busy) return;
+    setBusy(true);
     let expires: string | null = null;
-    if (clear === "today") {
+    if (clear === "keep") expires = savedExpiry;
+    else if (clear === "today") {
       const d = new Date();
       d.setHours(23, 59, 59, 999);
       expires = d.toISOString();
     } else if (clear !== "never") expires = new Date(Date.now() + Number(clear) * 3600_000).toISOString();
-    await supabase
+    const { error } = await supabase
       .from("profiles")
       .update(reset ? { status_emoji: "", status_text: "", status_expires_at: null } : { status_emoji: emoji, status_text: text.trim(), status_expires_at: expires })
       .eq("id", me.id);
+    setBusy(false);
+    if (error) return setError(friendlyError(error));
     router.back();
   }
 
@@ -62,20 +85,21 @@ export default function Status() {
             onPress={() => {
               setEmoji(e);
               setText(t);
-              setClear(h === null ? "never" : h === 0.5 ? "0.5" : h === 1 ? "1" : h === 24 ? "today" : "4");
+              setClear(h);
             }}
             style={{ flexDirection: "row", gap: 12, alignItems: "center" }}
           >
             <Text style={{ fontSize: 20 }}>{e}</Text>
             <Text style={{ flex: 1, fontSize: 16 }}>{t}</Text>
-            <Text style={{ color: C.muted, fontSize: 12 }}>{h === null ? "Don't clear" : h < 1 ? `${h * 60} min` : `${h} h`}</Text>
+            <Text style={{ color: C.muted, fontSize: 12 }}>{CLEAR.find(([v]) => v === h)?.[1]}</Text>
           </Pressable>
         ))}
       <View>
         <Label>Clear after</Label>
-        <Segmented tabs={CLEAR} value={clear} onChange={setClear} />
+        <Choice value={clear} options={[...(savedExpiry ? [["keep", keepLabel(savedExpiry)] as [Clear, string]] : []), ...CLEAR].map(([value, label]) => ({ value, label }))} onChange={setClear} />
       </View>
-      <Button title="Save" onPress={() => save()} />
+      {!!error && <Text style={{ color: C.red }}>{error}</Text>}
+      <Button title={busy ? "Saving…" : "Save"} disabled={busy} onPress={() => save()} />
       {current && <GhostButton title="Clear status" onPress={() => save(true)} />}
       <EmojiPicker visible={picker} onClose={() => setPicker(false)} onPick={setEmoji} />
     </ScrollView>

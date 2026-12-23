@@ -1,4 +1,5 @@
 import { createContext, forwardRef, useContext, type ComponentRef } from "react";
+import { useColors } from "@/lib/theme";
 import { Platform, StyleSheet, Text as RNText, TextInput as RNTextInput, type TextInputProps, type TextProps, type TextStyle } from "react-native";
 import {
   Inter_400Regular,
@@ -48,7 +49,7 @@ const WEIGHTS: Record<string, string> = {
 
 // Android ignores fontWeight on custom fonts, so each weight maps to its own Inter file.
 // A style that sets its own fontFamily (monospace code) is left alone.
-type Face = { fontWeight?: TextStyle["fontWeight"]; fontStyle?: TextStyle["fontStyle"]; fontFamily?: string };
+type Face = { fontWeight?: TextStyle["fontWeight"]; fontStyle?: TextStyle["fontStyle"]; fontFamily?: string; color?: TextStyle["color"] };
 export function interFont(style?: Face): TextStyle {
   if (style?.fontFamily) return {};
   const weight = WEIGHTS[String(style?.fontWeight ?? "400")] ?? "400Regular";
@@ -60,24 +61,28 @@ const Parent = createContext<Face>({});
 
 export const Text = forwardRef<ComponentRef<typeof RNText>, TextProps>(function Text({ style, children, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
   const parent = useContext(Parent);
+  const C = useColors();
   const own = StyleSheet.flatten(style) ?? {};
+  // Text with no color of its own is the theme's ink (the platform default is black, unreadable on dark); nested text inherits its parent's
+  const color = own.color ?? parent.color ?? C.text;
   const face: Face = {
+    color,
     fontWeight: own.fontWeight ?? parent.fontWeight,
     fontStyle: own.fontStyle ?? parent.fontStyle,
     fontFamily: own.fontFamily ?? parent.fontFamily,
   };
   return (
-    <RNText ref={ref} maxFontSizeMultiplier={maxFontSizeMultiplier} {...props} style={[style, interFont(face)]}>
+    <RNText ref={ref} maxFontSizeMultiplier={maxFontSizeMultiplier} {...props} style={[{ color }, style, interFont(face)]}>
       <Parent.Provider value={face}>{children}</Parent.Provider>
     </RNText>
   );
 });
 
-// Placeholders in a muted Ink that reads on white; the platform default hint color is too faint (near invisible on Android)
-export const PLACEHOLDER = "#7a8499";
+// Placeholders in the muted grey (web zinc-400: 4.8:1 on white, 5.8:1 on the dark card); the platform default hint color is too faint (near invisible on Android)
 
-export const TextInput = forwardRef<ComponentRef<typeof RNTextInput>, TextInputProps>(function TextInput({ style, placeholderTextColor = PLACEHOLDER, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
-  return <RNTextInput ref={ref} {...props} maxFontSizeMultiplier={maxFontSizeMultiplier} placeholderTextColor={placeholderTextColor} style={[{ color: "#17223d" }, style, interFont(StyleSheet.flatten(style) ?? undefined)]} />;
+export const TextInput = forwardRef<ComponentRef<typeof RNTextInput>, TextInputProps>(function TextInput({ style, placeholderTextColor, maxFontSizeMultiplier = MAX_FONT_SCALE, ...props }, ref) {
+  const C = useColors();
+  return <RNTextInput ref={ref} {...props} maxFontSizeMultiplier={maxFontSizeMultiplier} placeholderTextColor={placeholderTextColor ?? C.faint} selectionColor={C.blue} keyboardAppearance={C.dark ? "dark" : "light"} style={[{ color: C.text }, style, interFont(StyleSheet.flatten(style) ?? undefined)]} />;
 });
 
 export type { TextProps, TextInputProps };

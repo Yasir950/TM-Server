@@ -3,11 +3,14 @@ import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { supabase, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
+import { friendlyError } from "@/lib/errors";
 import { pickAndUploadImage } from "@/lib/upload";
-import { Avatar, Button, C, Label, field } from "@/components/ui";
+import { Avatar, Button, Label, useColors, useField } from "@/components/ui";
 
 // Port of the profile editor in src/components/chat/Company.tsx
 export default function Profile() {
+  const C = useColors();
+  const field = useField();
   const { me, members, reload } = useChat();
   const mine = members[me.id];
   const [fullName, setFullName] = useState(me.full_name);
@@ -58,7 +61,7 @@ export default function Profile() {
     const err = p.error ?? m.error;
     if (err) {
       setBusy(false);
-      return setNotice(err.message.includes("username") ? "That username is taken." : err.message);
+      return setNotice(friendlyError(err));
     }
     let extra = "";
     if (emailChanged) {
@@ -128,7 +131,7 @@ export default function Profile() {
         <Label>New password (optional)</Label>
         <TextInput style={field} value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" placeholder="At least 6 characters" />
       </View>
-      {!!notice && <Text style={{ color: notice.startsWith("Saved") ? C.green : C.red }}>{notice}</Text>}
+      {!!notice && <Text style={{ color: notice.startsWith("Saved") ? C.greenText : C.red }}>{notice}</Text>}
       <Button title={busy ? "Saving…" : "Save"} disabled={busy} onPress={save} />
     </ScrollView>
   );

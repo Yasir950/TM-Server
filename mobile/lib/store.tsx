@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
+import { emitResync, onResync } from "./resync";
 import { supabase, displayName, mentionsMe, type AppNotification, type Meeting, type Project, type Channel, type Company, type Member, type Membership, type Message, type Plan, type Profile } from "./supabase";
 
 type Counts = Record<string, { unread: number; mentions: number }>;
@@ -40,16 +41,23 @@ type ChatState = {
   markUnread: (m: Message) => Promise<void>;
   markThreadRead: (parentId: string) => void;
   updateMembership: (channelId: string, patch: Partial<Membership>) => Promise<void>;
+  // Closes a DM for this person only (it comes back with the next message, or when opened)
+  closeDm: (channelId: string) => void;
   reload: () => Promise<void>;
   switchCompany: (id: string) => Promise<void>;
   channelTitle: (c?: Channel) => string;
 };
 
+// A DM this person closed, with nothing newer since: left out of the lists and the badge. A new message brings it back
+// on its own; opening it (Conversation) clears hidden_at.
+export const dmClosed = (mem?: Membership, preview?: Preview) => !!mem?.hidden_at && !(preview && Date.parse(preview.created_at) > Date.parse(mem.hidden_at));
+
 const Ctx = createContext<ChatState | null>(null);
 export const useChat = () => useContext(Ctx)!;
 
 // Same queries as the web store (src/components/chat/store.tsx)
-export function ChatProvider({ uid, children, fallback }: { uid: string; children: React.ReactNode; fallback: React.ReactNode }) {
+// `fallback` is shown until the first load works; a function gets whether the last try failed, and a way to try again
+export function ChatProvider({ uid, children, fallback }: { uid: string; children: React.ReactNode; fallback: React.ReactNode | ((s: { failed: boolean; retry: () => void }) => React.ReactNode) }) {
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [company, setCompany] = useState<Company | null>(null);
   const [plans, setPlans] = useState<Record<string, Plan>>({});
@@ -65,12 +73,16 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [away, setAway] = useState<Set<string>>(new Set());
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const reloadSeq = useRef(0);
   const open = useRef<string | null>(null);
   const mems = useRef(memberships);
   mems.current = memberships;
 
   const loadThreadUnread = useCallback(async () => {
-    const { data } = await supabase.rpc("thread_unreads");
+    const { data, error } = await supabase.rpc("thread_unreads");
+    // A failed fetch keeps the counts we have
+    if (error) return;
     setThreadUnread(
       Object.fromEntries(
         (data ?? []).map((r: { message_id: string; channel_id: string; unread: number; mentions: number }) => [r.message_id, { channelId: r.channel_id, unread: Number(r.unread), mentions: Number(r.mentions) }]),
@@ -78,45 +90,68 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
     );
   }, []);
 
-  const reload = useCallback(async () => {
-    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: cos }, { data: dir }, { data: sa }, { data: planRows }] = await Promise.all([
-      supabase.from("profiles").select("*"),
-      supabase.from("channel_members").select("*").eq("user_id", uid),
-      supabase.rpc("unread_counts"),
-      supabase.rpc("channel_previews"),
-      supabase.from("companies").select("*").order("name"),
-      supabase.rpc("company_directory"),
-      supabase.rpc("is_super_admin"),
-      supabase.from("plans").select("*"),
-      loadThreadUnread(),
-    ]);
-    const co = (profs ?? []).find((p) => p.id === uid)?.current_company_id ?? null;
-    // Super admins get every conversation in the company so they can open any; lists still show only their own
-    const q = supabase.from("channels").select("*").eq("company_id", co ?? "00000000-0000-0000-0000-000000000000");
-    const { data: chans } = await (sa ? q : q.in("id", (allMems ?? []).map((m) => m.channel_id)));
-    const dmIds = (chans ?? []).filter((c) => c.kind === "dm").map((c) => c.id);
-    const { data: dmRows } = dmIds.length ? await supabase.from("channel_members").select("channel_id,user_id").in("channel_id", dmIds) : { data: [] };
-    const inCo = new Set((chans ?? []).map((c) => c.id));
-    const dirMap: Record<string, Member> = Object.fromEntries(((dir ?? []) as Member[]).map((m) => [m.user_id, m]));
-    setSuperAdmin(!!sa);
-    setCompanies(cos ?? []);
-    setCompany((cos ?? []).find((c) => c.id === co) ?? null);
-    setPlans(Object.fromEntries(((planRows ?? []) as Plan[]).map((p) => [p.id, p])));
-    setMembers(dirMap);
-    setProfiles(
-      Object.fromEntries(
-        (profs ?? []).filter((p) => p.id === uid || dirMap[p.id]).map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member") }]),
-      ),
-    );
-    setMemberships(Object.fromEntries((allMems ?? []).filter((m) => inCo.has(m.channel_id)).map((m) => [m.channel_id, m])));
-    setChannels(Object.fromEntries((chans ?? []).map((c) => [c.id, c])));
-    const dm: Record<string, string[]> = {};
-    for (const r of dmRows ?? []) (dm[r.channel_id] ??= []).push(r.user_id);
-    setDmMembers(dm);
-    setPreviews(Object.fromEntries((prev ?? []).map((p: Preview & { channel_id: string }) => [p.channel_id, p])));
-    setUnread(Object.fromEntries((counts ?? []).map((r: { channel_id: string; unread: number; mentions: number }) => [r.channel_id, { unread: Number(r.unread), mentions: Number(r.mentions) }])));
-    setLoaded(true);
+  // Resolves true when everything loaded. A failed fetch (a network blip, a server error) changes nothing: the data
+  // already on screen stays, and the first load shows a retry screen instead of an endless spinner.
+  const reload = useCallback(async (): Promise<boolean> => {
+    const seq = ++reloadSeq.current;
+    try {
+      const [rProfs, rMems, rCounts, rPrev, rCos, rDir, rSa, rPlans] = await Promise.all([
+        supabase.from("profiles").select("*"),
+        supabase.from("channel_members").select("*").eq("user_id", uid),
+        supabase.rpc("unread_counts"),
+        supabase.rpc("channel_previews"),
+        supabase.from("companies").select("*").order("name"),
+        supabase.rpc("company_directory"),
+        supabase.rpc("is_super_admin"),
+        supabase.from("plans").select("*"),
+        loadThreadUnread(),
+      ]);
+      if ([rProfs, rMems, rCounts, rPrev, rCos, rDir, rSa, rPlans].some((r) => r.error) || !rProfs.data?.some((p) => p.id === uid)) throw new Error("load failed");
+      const { data: profs } = rProfs;
+      const allMems = rMems.data;
+      const sa = rSa.data;
+      const co = (profs ?? []).find((p) => p.id === uid)?.current_company_id ?? null;
+      // Super admins get every conversation in the company so they can open any; lists still show only their own
+      const q = supabase.from("channels").select("*").eq("company_id", co ?? "00000000-0000-0000-0000-000000000000");
+      const { data: chans, error: chansError } = await (sa ? q : q.in("id", (allMems ?? []).map((m) => m.channel_id)));
+      if (chansError) throw chansError;
+      const dmIds = (chans ?? []).filter((c) => c.kind === "dm").map((c) => c.id);
+      const { data: dmRows, error: dmError } = dmIds.length ? await supabase.from("channel_members").select("channel_id,user_id").in("channel_id", dmIds) : { data: [], error: null };
+      if (dmError) throw dmError;
+      // A newer reload is already running: its answer wins
+      if (seq !== reloadSeq.current) return true;
+      const inCo = new Set((chans ?? []).map((c) => c.id));
+      const dirMap: Record<string, Member> = Object.fromEntries(((rDir.data ?? []) as Member[]).map((m) => [m.user_id, m]));
+      const cos = rCos.data;
+      setSuperAdmin(!!sa);
+      setCompanies(cos ?? []);
+      setCompany((cos ?? []).find((c) => c.id === co) ?? null);
+      setPlans(Object.fromEntries(((rPlans.data ?? []) as Plan[]).map((p) => [p.id, p])));
+      setMembers(dirMap);
+      setProfiles(
+        Object.fromEntries(
+          (profs ?? []).filter((p) => p.id === uid || dirMap[p.id]).map((p) => [p.id, { ...p, role: p.id === uid && sa ? "owner" : (dirMap[p.id]?.role ?? "member") }]),
+        ),
+      );
+      setMemberships(Object.fromEntries((allMems ?? []).filter((m) => inCo.has(m.channel_id)).map((m) => [m.channel_id, m])));
+      setChannels(Object.fromEntries((chans ?? []).map((c) => [c.id, c])));
+      const dm: Record<string, string[]> = {};
+      for (const r of dmRows ?? []) (dm[r.channel_id] ??= []).push(r.user_id);
+      setDmMembers(dm);
+      setPreviews(Object.fromEntries((rPrev.data ?? []).map((p: Preview & { channel_id: string }) => [p.channel_id, p])));
+      setUnread(Object.fromEntries((rCounts.data ?? []).map((r: { channel_id: string; unread: number; mentions: number }) => [r.channel_id, { unread: Number(r.unread), mentions: Number(r.mentions) }])));
+      setLoaded(true);
+      setLoadFailed(false);
+      return true;
+    } catch {
+      if (seq === reloadSeq.current) setLoadFailed(true);
+      return false;
+    }
   }, [uid, loadThreadUnread]);
+
+  const reloadAll = useCallback(async () => {
+    await reload();
+  }, [reload]);
 
   const markRead = useCallback(
     (channelId: string) => {
@@ -154,9 +189,21 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const updateMembership = useCallback(
     async (channelId: string, patch: Partial<Membership>) => {
       setMemberships((m) => ({ ...m, [channelId]: { ...m[channelId], ...patch } }));
-      await supabase.from("channel_members").update(patch).match({ channel_id: channelId, user_id: uid });
+      const { error } = await supabase.from("channel_members").update(patch).match({ channel_id: channelId, user_id: uid });
+      // The change didn't save: show what the server has
+      if (error) await reload();
     },
-    [uid],
+    [uid, reload],
+  );
+
+  const previewsRef = useRef(previews);
+  previewsRef.current = previews;
+  // Stamped with the latest message's time (the server's clock, so a skewed phone clock can't swallow the next message)
+  const closeDm = useCallback(
+    (channelId: string) => {
+      updateMembership(channelId, { hidden_at: previewsRef.current[channelId]?.created_at ?? new Date().toISOString() });
+    },
+    [updateMembership],
   );
 
   const switchCompany = useCallback(
@@ -170,10 +217,15 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
 
   useEffect(() => {
     reload();
-    // Back from the background: catch up on anything missed while the socket slept, and report presence
+    // Back from the background: catch up on anything missed while the socket slept (counts, lists, and whatever
+    // conversation is open)
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active") reload();
+      if (s === "active") {
+        reload();
+        emitResync();
+      }
     });
+    let dropped = false;
 
     const db = supabase
       .channel("global")
@@ -183,13 +235,20 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) loadThreadUnread();
         if (msg.parent_id && !msg.also_in_channel) return;
         setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at } }));
-        if ((msg.user_id === uid && !msg.bot_name) || msg.channel_id === open.current) return;
+        // Bot posts made for you (Reminders) are news; your own messages and your own Meetings posts ("Cancelled …")
+        // aren't, as unread_counts() decides on the server
+        if ((msg.user_id === uid && (!msg.bot_name || msg.bot_name === "Meetings")) || msg.channel_id === open.current) return;
         setUnread((u) => {
           const cur = u[msg.channel_id] ?? { unread: 0, mentions: 0 };
           return { ...u, [msg.channel_id]: { unread: cur.unread + 1, mentions: cur.mentions + (mentionsMe(msg, uid) ? 1 : 0) } };
         });
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "channel_members", filter: `user_id=eq.${uid}` }, () => reload())
+      // A thread read on another device clears its badge here too
+      .on("postgres_changes", { event: "*", schema: "public", table: "thread_reads", filter: `user_id=eq.${uid}` }, ({ new: r }) => {
+        const id = (r as { message_id?: string }).message_id;
+        if (id) setThreadUnread((t) => (t[id] ? Object.fromEntries(Object.entries(t).filter(([k]) => k !== id)) : t));
+      })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "channels" }, ({ new: c }) =>
         setChannels((cs) => (cs[(c as Channel).id] ? { ...cs, [(c as Channel).id]: c as Channel } : cs)),
       )
@@ -200,7 +259,21 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
         }),
       )
       .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => reload())
-      .subscribe();
+      // Company name, logo and profile edits by an admin show up for everyone without a reload
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "companies" }, ({ new: c }) => {
+        const co = c as Company;
+        setCompanies((cs) => cs.map((x) => (x.id === co.id ? co : x)));
+        setCompany((cur) => (cur?.id === co.id ? co : cur));
+      })
+      .subscribe((status) => {
+        // Back after a drop: counts, previews and open conversations missed whatever arrived meanwhile
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") dropped = true;
+        else if (status === "SUBSCRIBED" && dropped) {
+          dropped = false;
+          reload();
+          emitResync();
+        }
+      });
 
     // Due reminders and meeting announcements are delivered by whichever client is open (as on the web)
     const fire = () => {
@@ -216,6 +289,14 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       supabase.removeChannel(db);
     };
   }, [uid, reload, loadThreadUnread]);
+
+  // The first load failed: try again with growing pauses (the retry screen has a button too)
+  const attempts = useRef(0);
+  useEffect(() => {
+    if (loaded || !loadFailed) return;
+    const t = setTimeout(reload, Math.min(2000 * 2 ** attempts.current++, 20_000));
+    return () => clearTimeout(t);
+  }, [loaded, loadFailed, reload]);
 
   // Presence among this company's people only (private topic online:<company>, see can_use_topic in the database)
   const presenceCompany = company?.id ?? null;
@@ -238,13 +319,16 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
 
   const [allNotifications, setAllNotifications] = useState<AppNotification[]>([]);
   useEffect(() => {
-    supabase
-      .from("notifications")
-      .select("*")
-      .eq("user_id", uid)
-      .order("created_at", { ascending: false })
-      .limit(100)
-      .then(({ data }) => setAllNotifications((data as AppNotification[]) ?? []));
+    const loadNotifications = () =>
+      supabase
+        .from("notifications")
+        .select("*")
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(100)
+        .then(({ data, error }) => !error && setAllNotifications((data as AppNotification[]) ?? []));
+    loadNotifications();
+    const offResync = onResync(loadNotifications);
     const ch = supabase
       .channel("notifications")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) =>
@@ -255,6 +339,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       )
       .subscribe();
     return () => {
+      offResync();
       supabase.removeChannel(ch);
     };
   }, [uid]);
@@ -273,12 +358,12 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
 
   const [allMeetings, setAllMeetings] = useState<Meeting[]>([]);
   const reloadMeetings = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("meetings")
       .select("*, meeting_invitees(user_id, response), channels(name, kind, company_id)")
       .gte("starts_at", new Date(Date.now() - 7 * 86400_000).toISOString())
       .order("starts_at");
-    setAllMeetings((data as Meeting[]) ?? []);
+    if (!error) setAllMeetings((data as Meeting[]) ?? []);
   }, []);
   useEffect(() => {
     reloadMeetings();
@@ -287,7 +372,9 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .on("postgres_changes", { event: "*", schema: "public", table: "meetings" }, () => reloadMeetings())
       .on("postgres_changes", { event: "*", schema: "public", table: "meeting_invitees" }, () => reloadMeetings())
       .subscribe();
+    const off = onResync(reloadMeetings);
     return () => {
+      off();
       supabase.removeChannel(ch);
     };
   }, [reloadMeetings]);
@@ -296,8 +383,8 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const [projects, setProjects] = useState<Project[]>([]);
   const reloadProjects = useCallback(async () => {
     if (!companyId) return setProjects([]);
-    const { data } = await supabase.from("projects").select("*, project_members(*)").eq("company_id", companyId).order("name");
-    setProjects((data as Project[]) ?? []);
+    const { data, error } = await supabase.from("projects").select("*, project_members(*)").eq("company_id", companyId).order("name");
+    if (!error) setProjects((data as Project[]) ?? []);
   }, [companyId]);
   useEffect(() => {
     reloadProjects();
@@ -306,7 +393,9 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () => reloadProjects())
       .on("postgres_changes", { event: "*", schema: "public", table: "project_members" }, () => reloadProjects())
       .subscribe();
+    const off = onResync(reloadProjects);
     return () => {
+      off();
       supabase.removeChannel(ch);
     };
   }, [reloadProjects]);
@@ -314,10 +403,10 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   // App icon badge: unread DMs and mentions, like the web tab title
   useEffect(() => {
     const n =
-      Object.entries(unread).reduce((sum, [id, u]) => sum + (memberships[id]?.muted ? 0 : channels[id]?.kind === "dm" ? u.unread : u.mentions), 0) +
+      Object.entries(unread).reduce((sum, [id, u]) => sum + (memberships[id]?.muted ? 0 : channels[id]?.kind === "dm" ? (dmClosed(memberships[id], previews[id]) ? 0 : u.unread) : u.mentions), 0) +
       Object.values(threadUnread).reduce((sum, t) => sum + t.mentions, 0);
     Notifications.setBadgeCountAsync(n).catch(() => {});
-  }, [unread, threadUnread, memberships, channels]);
+  }, [unread, threadUnread, memberships, channels, previews]);
 
   const channelTitle = useCallback(
     (c?: Channel) => {
@@ -365,14 +454,15 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
             markUnread,
             markThreadRead,
             updateMembership,
-            reload,
+            closeDm,
+            reload: reloadAll,
             switchCompany,
             channelTitle,
           }
         : null,
-    [uid, profiles, company, plan, companies, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, reload, switchCompany, channelTitle],
+    [uid, profiles, company, plan, companies, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, channelTitle],
   );
 
-  if (!loaded || !value) return fallback;
+  if (!loaded || !value) return <>{typeof fallback === "function" ? fallback({ failed: loadFailed, retry: () => void reload() }) : fallback}</>;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

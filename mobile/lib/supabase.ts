@@ -87,6 +87,7 @@ export type Plan = {
   dlp: boolean;
   audit_log: boolean;
   custom_retention: boolean;
+  employee_tracking: boolean;
 };
 // A row of company_directory(): fields the viewer may not see come back null or empty
 export type Member = {
@@ -104,7 +105,7 @@ export type Member = {
 export const fmtBytes = (n: number) =>
   n >= 1024 ** 3 ? `${+(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${Math.round(n / 1024 ** 2)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 export type Channel = { id: string; name: string | null; topic: string; kind: "public" | "private" | "dm"; archived: boolean; company_id: string; created_at: string };
-export type Membership = { channel_id: string; user_id: string; last_read_at: string; muted: boolean; starred: boolean; notify: "default" | "all" | "mentions" | "nothing" };
+export type Membership = { channel_id: string; user_id: string; last_read_at: string; muted: boolean; starred: boolean; notify: "default" | "all" | "mentions" | "nothing"; hidden_at?: string | null };
 // Recorded clips also carry their length in seconds
 export type Attachment = { name: string; path: string; size: number; type: string; duration?: number };
 export type Message = {
@@ -125,7 +126,7 @@ export type Message = {
   blocks: { type: string; duration?: number; people?: string[] }[] | null;
   created_at: string;
 };
-export type Reaction = { message_id: string; user_id: string; emoji: string; channel_id: string };
+export type Reaction = { message_id: string; user_id: string; emoji: string; channel_id: string; created_at?: string };
 
 export type Reminder = { id: string; user_id: string; text: string; remind_at: string; done_at: string | null; created_at: string };
 export type Invitee = { user_id: string; response: "pending" | "accepted" | "declined" };
@@ -178,4 +179,18 @@ export type TaskActivity = { id: number; task_id: string; user_id: string | null
 export type AppNotification = { id: string; user_id: string; company_id: string | null; kind: string; actor_id: string | null; task_id: string | null; title: string; body: string; read_at: string | null; created_at: string };
 
 export const displayName = (p?: Profile) => (p ? p.full_name || p.username : "Unknown");
+
+// Plain text with each @username swapped for that person's name, for notification and Activity text ("@368yasirtest1"
+// read as noise there). Unknown handles and @channel/@here stay as written. Port of withMentionNames on the web.
+export function withMentionNames(text: string, profiles: Record<string, Profile>) {
+  const byHandle = new Map(Object.values(profiles).map((p) => [p.username?.toLowerCase(), p]));
+  return text.replace(/(^|[^\w@.])@([\w.-]+)/g, (m, pre: string, handle: string) => {
+    const trimmed = handle.replace(/[.-]+$/, "");
+    const p = byHandle.get(trimmed.toLowerCase());
+    return p ? `${pre}@${displayName(p)}${handle.slice(trimmed.length)}` : m;
+  });
+}
+
+// The company-wide channel every member is put in; it can't be left or renamed (the database refuses both)
+export const isGeneral = (c?: Channel) => c?.kind === "public" && c.name?.toLowerCase() === "general";
 export const mentionsMe = (m: Message, uid: string) => m.mentions.includes(uid) || /(^|\s)@(channel|here)\b/.test(m.body);

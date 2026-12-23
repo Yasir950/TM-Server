@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import { Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
 import { Text, TextInput, MONO } from "@/components/Text";
 import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
+import { friendlyError } from "@/lib/errors";
 import { dayLabel, timeOf } from "@/lib/format";
 import Choice from "@/components/Choice";
-import { Avatar, Button, C, GhostButton, Label, field } from "@/components/ui";
+import { Avatar, Button, GhostButton, Label, TapText, Toast, type Notice, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 
 // Port of the Admin view: Admin.tsx, Plan.tsx and AdminPlatform.tsx in src/components/chat
@@ -19,40 +20,54 @@ type Audit = { id: number; actor: string | null; action: string; target: string 
 const PRO_PRICE = 1; // per user per month, as on the web (src/lib/plans.ts)
 const FEATURES: [keyof Plan, string][] = [
   ["guests", "Guest accounts"],
-  ["ai_summaries", "AI summaries"],
+  ["ai_summaries", "AI summaries and writing help"],
   ["events_api", "Events API"],
   ["dlp", "Data loss prevention"],
   ["audit_log", "Audit log"],
   ["custom_retention", "Custom message retention"],
+  ["employee_tracking", "Employee tracker"],
 ];
+// Asks first for anything that can't be taken back
+const confirmAction = (title: string, message: string, label: string, run: () => void) =>
+  Alert.alert(title, message, [
+    { text: "Cancel", style: "cancel" },
+    { text: label, style: "destructive", onPress: run },
+  ]);
+type Notify = (text: string, error?: boolean) => void;
 const EVENTS = ["message.posted", "channel.created", "member.joined"];
 
-const Card = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
+const Card = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => {
+  const C = useColors();
+  return (
   <View style={{ borderWidth: 1, borderColor: C.line, borderRadius: 14, padding: 14, gap: 10 }}>
     <Text style={{ fontWeight: "800", color: C.muted }}>{title}</Text>
     {hint && <Text style={{ color: C.muted, fontSize: 12 }}>{hint}</Text>}
     {children}
   </View>
 );
-const Locked = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <View style={{ borderWidth: 1, borderStyle: "dashed", borderColor: "#ccc", borderRadius: 14, padding: 14, gap: 4 }}>
+};
+const Locked = ({ title, children }: { title: string; children: React.ReactNode }) => {
+  const C = useColors();
+  return (
+  <View style={{ borderWidth: 1, borderStyle: "dashed", borderColor: C.lineStrong, borderRadius: 14, padding: 14, gap: 4 }}>
     <Text style={{ fontWeight: "800", color: C.muted }}>
       {title} <Text style={{ color: C.blue, fontSize: 11 }}>PRO</Text>
     </Text>
     <Text style={{ color: C.muted }}>{children}</Text>
   </View>
 );
+};
 
 export default function Admin() {
-  const { plan, superAdmin } = useChat();
-  const [notice, setNotice] = useState("");
+  const C = useColors();
+  const { plan } = useChat();
+  // Feedback floats over the page so it shows wherever the page is scrolled; errors are red and stay longer
+  const [notice, setNoticeState] = useState<Notice>(null);
+  const setNotice = useCallback<Notify>((text, error = false) => setNoticeState(text ? { text, error } : null), []);
+  const clearNotice = useCallback(() => setNoticeState(null), []);
   return (
-    <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
-      {!!notice && (
-        <Text onPress={() => setNotice("")} style={{ backgroundColor: "#e8effe", color: "#0544c6", padding: 10, borderRadius: 8, overflow: "hidden" }}>
-          {notice}
-        </Text>
-      )}
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 90, gap: 12 }} keyboardShouldPersistTaps="handled">
       <PlanCard notify={setNotice} />
       <Analytics />
       <Members notify={setNotice} />
@@ -60,27 +75,32 @@ export default function Admin() {
       <Workflows notify={setNotice} />
       {plan?.dlp ? <Dlp notify={setNotice} /> : <Locked title="Data loss prevention">Block or redact sensitive content like card numbers before it's posted.</Locked>}
       {plan?.events_api ? <Events notify={setNotice} /> : <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>}
-      {/* The audit log is for platform operators only, not company admins */}
-      {superAdmin && (plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>)}
+      {/* Company admins on a plan with the audit log (Pro and up) read their own company's record */}
+      {plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>}
     </ScrollView>
+    <Toast notice={notice} onDone={clearNotice} />
+    </View>
   );
 }
 
 function Meter({ label, used, limit, fmt = (n: number) => n.toLocaleString() }: { label: string; used: number; limit: number | null; fmt?: (n: number) => string }) {
+  const C = useColors();
   const pct = limit ? Math.min(100, (used / limit) * 100) : 0;
   return (
     <View style={{ gap: 4 }}>
       <Text style={{ fontSize: 13 }}>
-        {label}: <Text style={{ fontWeight: "700" }}>{fmt(used)}</Text> / {limit === null ? "unlimited" : fmt(limit)}
+        {label}: <Text style={{ fontWeight: "700" }}>{fmt(used)}</Text> {limit === null ? "· unlimited" : `of ${fmt(limit)}`}
       </Text>
-      <View style={{ height: 6, backgroundColor: "#eee", borderRadius: 3 }}>
+      <View style={{ height: 6, backgroundColor: C.surface, borderRadius: 3 }}>
         <View style={{ height: 6, width: `${pct}%`, backgroundColor: pct > 90 ? C.red : C.blue, borderRadius: 3 }} />
       </View>
     </View>
   );
 }
 
-function PlanCard({ notify }: { notify: (s: string) => void }) {
+function PlanCard({ notify }: { notify: Notify }) {
+  const C = useColors();
+  const field = useField();
   const { company, plan, reload } = useChat();
   const [usage, setUsage] = useState<Usage | null>(null);
   const [asking, setAsking] = useState(false);
@@ -102,7 +122,7 @@ function PlanCard({ notify }: { notify: (s: string) => void }) {
     });
     const out = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) return notify(out.error ?? "The request could not be sent");
+    if (!res.ok) return notify(out.error ?? "The request could not be sent", true);
     setAsking(false);
     setNote("");
     notify(next === "pro" ? "Upgrade requested. We'll confirm by email and switch your company to Pro." : "Thanks! Our team will contact you about Enterprise.");
@@ -112,16 +132,16 @@ function PlanCard({ notify }: { notify: (s: string) => void }) {
   return (
     <Card title="Plan">
       <Text style={{ fontSize: 22, fontWeight: "800" }}>
-        {plan.name} <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}>{plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "free" : `$${plan.price_cents / 100} / user / month`}</Text>
+        {plan.name} <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}>{plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}</Text>
       </Text>
       {company.upgrade_requested_at && <Text style={{ color: C.blue, fontSize: 12 }}>Upgrade requested {new Date(company.upgrade_requested_at).toLocaleDateString()}. We'll be in touch by email.</Text>}
       {next && !asking && <Button title={next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/user/month` : "Talk to us about Enterprise"} onPress={() => setAsking(true)} />}
       <GhostButton title="Compare plans" onPress={() => Linking.openURL(`${WEB_URL}/pricing`)} />
       {asking && (
-        <View style={{ backgroundColor: "#f6f6f6", borderRadius: 10, padding: 12, gap: 8 }}>
-          <Text style={{ color: "#555" }}>
+        <View style={{ backgroundColor: C.surface, borderRadius: 10, padding: 12, gap: 8 }}>
+          <Text style={{ color: C.muted }}>
             {next === "pro"
-              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, AI summaries and every admin tool.`
+              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, the employee tracker, AI summaries and writing help, guests, DLP, the audit log, custom retention and the Events API.`
               : "Tell us what you need and we'll reach out about custom limits and pricing."}
           </Text>
           <TextInput style={[field, { minHeight: 70, textAlignVertical: "top" }]} multiline maxLength={2000} placeholder="Anything we should know? (optional)" value={note} onChangeText={setNote} />
@@ -133,12 +153,12 @@ function PlanCard({ notify }: { notify: (s: string) => void }) {
       <Meter label="File storage" used={usage?.storage_bytes ?? 0} limit={plan.storage_bytes} fmt={fmtBytes} />
       <Meter label="Webhooks" used={usage?.webhooks ?? 0} limit={plan.max_webhooks} />
       <Meter label="Workflows" used={usage?.workflows ?? 0} limit={plan.max_workflows} />
-      <Text style={{ color: "#555" }}>
-        History: {plan.history_days ? `${plan.history_days} days` : "unlimited"} · Calls: {plan.max_call_participants === 2 ? "1:1" : `up to ${plan.max_call_participants ?? "∞"} people`} · Largest file:{" "}
-        {plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "no limit"}
+      <Text style={{ color: C.muted }}>
+        History: {plan.history_days ? `${plan.history_days} days` : "unlimited"} · Calls: {plan.max_call_participants === 2 ? "1:1" : plan.max_call_participants === null ? "unlimited" : `up to ${plan.max_call_participants} people`} · Largest file:{" "}
+        {plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "unlimited"}
       </Text>
       {FEATURES.map(([k, label]) => (
-        <Text key={k} style={plan[k] ? { color: C.text } : { color: "#aaa", textDecorationLine: "line-through" }}>
+        <Text key={k} style={plan[k] ? { color: C.text } : { color: C.faint, textDecorationLine: "line-through" }}>
           {plan[k] ? "✓ " : ""}
           {label}
         </Text>
@@ -148,14 +168,23 @@ function PlanCard({ notify }: { notify: (s: string) => void }) {
 }
 
 function Analytics() {
+  const C = useColors();
   const [stats, setStats] = useState<Stats | null>(null);
   const [now] = useState(() => Date.now());
   useEffect(() => {
-    supabase.rpc("admin_stats").then(({ data }) => setStats(data as Stats));
+    // Grouped by this device's own days; before that migration is applied the call without a zone still works
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    supabase.rpc("admin_stats", { p_tz: tz }).then(({ data, error }) => {
+      if (!error) setStats(data as Stats);
+      else supabase.rpc("admin_stats").then(({ data }) => setStats(data as Stats));
+    });
   }, []);
   // Last 14 days, including days with no messages
   const days = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(now - (13 - i) * 86400_000).toISOString().slice(0, 10);
+    // The local calendar day (toISOString gives the UTC one, a day off in the evening west of UTC or the morning east)
+    const t = new Date(now);
+    t.setDate(t.getDate() - (13 - i));
+    const d = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
     return { day: d, count: stats?.daily.find((x) => x.day === d)?.count ?? 0 };
   });
   const peak = Math.max(1, ...days.map((d) => d.count));
@@ -200,11 +229,12 @@ function Analytics() {
   );
 }
 
-function Members({ notify }: { notify: (s: string) => void }) {
+function Members({ notify }: { notify: Notify }) {
+  const C = useColors();
   const { me, profiles, reload } = useChat();
   const setRole = async (p: Profile, role: string) => {
     const { error } = await supabase.rpc("set_member_role", { p_user: p.id, p_role: role });
-    notify(error ? error.message : `${displayName(p)} is now ${role === "admin" ? "an admin" : "a member"}`);
+    notify(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : role === "guest" ? "a guest" : "a member"}`, !!error);
     if (!error) reload();
   };
   return (
@@ -237,7 +267,8 @@ function Members({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-function Retention({ notify }: { notify: (s: string) => void }) {
+function Retention({ notify }: { notify: Notify }) {
+  const field = useField();
   const { company, plan, reload } = useChat();
   const [retention, setRetention] = useState(company?.retention_days?.toString() ?? "");
   if (!plan?.custom_retention)
@@ -250,12 +281,18 @@ function Retention({ notify }: { notify: (s: string) => void }) {
     const days = retention.trim() ? Math.max(1, Math.floor(Number(retention))) : null;
     if (!company) return;
     const { error } = await supabase.from("companies").update({ retention_days: days }).eq("id", company.id);
-    notify(error ? error.message : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever");
+    notify(error ? friendlyError(error) : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever", !!error);
     if (!error) reload();
   };
-  const run = async () => {
-    const { data, error } = await supabase.rpc("apply_retention");
-    notify(error ? error.message : `${data} messages deleted`);
+  const run = () => {
+    // apply_retention uses the saved period, not what is typed in the field
+    const days = company?.retention_days;
+    if (!days || String(days) !== retention.trim()) return notify("Save the retention period first, then run it", true);
+    // Deletes messages for good, so it is confirmed like every other destructive action
+    confirmAction("Delete old messages now?", `Delete every message older than ${days} ${days === 1 ? "day" : "days"} now? Pinned messages are kept. This can't be undone.`, "Delete messages", async () => {
+      const { data, error } = await supabase.rpc("apply_retention");
+      notify(error ? friendlyError(error) : `${Number(data) || 0} ${Number(data) === 1 ? "message" : "messages"} deleted`, !!error);
+    });
   };
   return (
     <Card title="Message retention" hint="Leave empty to keep messages forever. Pinned messages are never deleted.">
@@ -270,7 +307,9 @@ function Retention({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-function Workflows({ notify }: { notify: (s: string) => void }) {
+function Workflows({ notify }: { notify: Notify }) {
+  const C = useColors();
+  const field = useField();
   const { channels, memberships } = useChat();
   const rooms = Object.values(channels).filter((c) => c.kind !== "dm" && !c.archived && memberships[c.id]);
   const [list, setList] = useState<Workflow[]>([]);
@@ -282,7 +321,7 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
   const add = async () => {
     const channel_id = f.channel_id || rooms[0]?.id;
     const { error } = await supabase.from("workflows").insert({ ...f, channel_id, keyword: f.trigger === "keyword" ? f.keyword.trim() : null });
-    notify(error ? error.message : `Workflow “${f.name}” created`);
+    notify(error ? friendlyError(error) : `Workflow “${f.name}” created`, !!error);
     if (!error) setF({ ...f, name: "", keyword: "", reply: "" });
     load();
   };
@@ -290,13 +329,29 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
     <Card title="Workflow Builder" hint="Automatic replies in channels you belong to. Use {user} to mention whoever triggered the workflow.">
       {list.map((w) => (
         <View key={w.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Switch value={w.enabled} onValueChange={async () => (await supabase.from("workflows").update({ enabled: !w.enabled }).eq("id", w.id), load())} />
+          <Switch
+            value={w.enabled}
+            onValueChange={async () => {
+              const { error } = await supabase.from("workflows").update({ enabled: !w.enabled }).eq("id", w.id);
+              if (error) notify(friendlyError(error), true);
+              load();
+            }}
+          />
           <Text style={{ flex: 1, fontSize: 13 }}>
             <Text style={{ fontWeight: "700" }}>{w.name}</Text> in #{channels[w.channel_id]?.name} · {w.trigger === "keyword" ? `when someone says “${w.keyword}”` : "when someone joins"} → {w.reply}
           </Text>
-          <Text style={{ color: C.red }} onPress={async () => (await supabase.from("workflows").delete().eq("id", w.id), load())}>
+          <TapText
+            style={{ color: C.red }}
+            onPress={() =>
+              confirmAction(`Delete the workflow “${w.name}”?`, "It stops replying right away.", "Delete", async () => {
+                const { error } = await supabase.from("workflows").delete().eq("id", w.id);
+                if (error) notify(friendlyError(error), true);
+                load();
+              })
+            }
+          >
             Delete
-          </Text>
+          </TapText>
         </View>
       ))}
       {!list.length && <Text style={{ color: C.muted }}>No workflows yet</Text>}
@@ -317,7 +372,9 @@ function Workflows({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-function Dlp({ notify }: { notify: (s: string) => void }) {
+function Dlp({ notify }: { notify: Notify }) {
+  const C = useColors();
+  const field = useField();
   const [rules, setRules] = useState<DlpRule[]>([]);
   const [f, setF] = useState({ name: "", pattern: "", action: "block" });
   const load = () => supabase.from("dlp_rules").select("*").order("created_at").then(({ data }) => setRules(data ?? []));
@@ -326,7 +383,7 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
   }, []);
   const add = async () => {
     const { error } = await supabase.from("dlp_rules").insert(f);
-    notify(error ? error.message : `DLP rule “${f.name}” added`);
+    notify(error ? friendlyError(error) : `DLP rule “${f.name}” added`, !!error);
     if (!error) setF({ name: "", pattern: "", action: "block" });
     load();
   };
@@ -334,14 +391,31 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
     <Card title="Data loss prevention" hint="Messages matching a pattern (case-insensitive regex) are blocked or have the match redacted.">
       {rules.map((r) => (
         <View key={r.id} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Switch value={r.enabled} onValueChange={async () => (await supabase.from("dlp_rules").update({ enabled: !r.enabled }).eq("id", r.id), load())} />
+          <Switch
+            value={r.enabled}
+            onValueChange={async () => {
+              const { error } = await supabase.from("dlp_rules").update({ enabled: !r.enabled }).eq("id", r.id);
+              if (error) notify(friendlyError(error), true);
+              load();
+            }}
+          />
           <Text style={{ flex: 1 }}>
             <Text style={{ fontWeight: "700" }}>{r.name}</Text> <Text style={{ fontFamily: MONO, fontSize: 12, color: C.muted }}>{r.pattern}</Text>
           </Text>
           <Text style={{ color: C.muted, textTransform: "capitalize" }}>{r.action}</Text>
-          <Text style={{ color: C.red }} onPress={async () => (await supabase.from("dlp_rules").delete().eq("id", r.id), load())}>
+          <TapText
+            label="Delete rule"
+            style={{ color: C.red }}
+            onPress={() =>
+              confirmAction(`Delete the rule “${r.name}”?`, "Messages matching it will no longer be blocked or redacted.", "Delete", async () => {
+                const { error } = await supabase.from("dlp_rules").delete().eq("id", r.id);
+                if (error) notify(friendlyError(error), true);
+                load();
+              })
+            }
+          >
             ✕
-          </Text>
+          </TapText>
         </View>
       ))}
       {!rules.length && <Text style={{ color: C.muted }}>No rules</Text>}
@@ -360,7 +434,9 @@ function Dlp({ notify }: { notify: (s: string) => void }) {
   );
 }
 
-function Events({ notify }: { notify: (s: string) => void }) {
+function Events({ notify }: { notify: Notify }) {
+  const C = useColors();
+  const field = useField();
   const [subs, setSubs] = useState<Sub[]>([]);
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState<string[]>(["message.posted"]);
@@ -371,7 +447,7 @@ function Events({ notify }: { notify: (s: string) => void }) {
   }, []);
   const add = async () => {
     const { error } = await supabase.from("event_subscriptions").insert({ url: url.trim(), events });
-    notify(error ? error.message : "Event subscription added");
+    notify(error ? friendlyError(error) : "Event subscription added", !!error);
     if (!error) setUrl("");
     load();
   };
@@ -380,16 +456,33 @@ function Events({ notify }: { notify: (s: string) => void }) {
       {subs.map((s) => (
         <View key={s.id} style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Switch value={s.enabled} onValueChange={async () => (await supabase.from("event_subscriptions").update({ enabled: !s.enabled }).eq("id", s.id), load())} />
+            <Switch
+              value={s.enabled}
+              onValueChange={async () => {
+                const { error } = await supabase.from("event_subscriptions").update({ enabled: !s.enabled }).eq("id", s.id);
+                if (error) notify(friendlyError(error), true);
+                load();
+              }}
+            />
             <Text style={{ flex: 1, fontFamily: MONO, fontSize: 12 }} numberOfLines={1}>
               {s.url}
             </Text>
-            <Text style={{ color: C.blue }} onPress={() => setShown(shown === s.id ? null : s.id)}>
+            <TapText style={{ color: C.blue }} onPress={() => setShown(shown === s.id ? null : s.id)}>
               Secret
-            </Text>
-            <Text style={{ color: C.red }} onPress={async () => (await supabase.from("event_subscriptions").delete().eq("id", s.id), load())}>
+            </TapText>
+            <TapText
+              label="Delete subscription"
+              style={{ color: C.red }}
+              onPress={() =>
+                confirmAction("Delete this subscription?", `Events stop being sent to ${s.url}.`, "Delete", async () => {
+                  const { error } = await supabase.from("event_subscriptions").delete().eq("id", s.id);
+                  if (error) notify(friendlyError(error), true);
+                  load();
+                })
+              }
+            >
               ✕
-            </Text>
+            </TapText>
           </View>
           <Text style={{ color: C.muted, fontSize: 12 }}>{s.events.join(", ")}</Text>
           {shown === s.id && (
@@ -403,7 +496,7 @@ function Events({ notify }: { notify: (s: string) => void }) {
       <TextInput style={field} autoCapitalize="none" keyboardType="url" placeholder="https://example.com/events" value={url} onChangeText={setUrl} />
       {EVENTS.map((e) => (
         <Pressable key={e} onPress={() => setEvents(events.includes(e) ? events.filter((x) => x !== e) : [...events, e])} style={{ flexDirection: "row", gap: 8 }}>
-          <Icon name={events.includes(e) ? "check-square" : "square"} size={16} color={events.includes(e) ? C.blue : "#ccc"} />
+          <Icon name={events.includes(e) ? "check-square" : "square"} size={16} color={events.includes(e) ? C.blue : C.lineStrong} />
           <Text>{e}</Text>
         </Pressable>
       ))}
@@ -413,16 +506,20 @@ function Events({ notify }: { notify: (s: string) => void }) {
 }
 
 function AuditLog() {
-  const { profiles } = useChat();
+  const C = useColors();
+  const { profiles, company } = useChat();
+  const companyId = company?.id;
   const [rows, setRows] = useState<Audit[]>([]);
   const [filter, setFilter] = useState("");
   const [before, setBefore] = useState<string | null>(null);
   useEffect(() => {
-    let q = supabase.from("audit_log").select("*").order("created_at", { ascending: false }).limit(50);
+    if (!companyId) return;
+    // Super admins pass RLS for every company, so the query names the one being viewed
+    let q = supabase.from("audit_log").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(50);
     if (filter) q = q.like("action", `${filter}%`);
     if (before) q = q.lt("created_at", before);
     q.then(({ data }) => setRows((r) => (before ? [...r, ...(data ?? [])] : (data ?? []))));
-  }, [filter, before]);
+  }, [filter, before, companyId]);
   return (
     <Card title="Audit log" hint="Channel, membership, role, settings, integration and message-deletion changes.">
       <Choice
@@ -438,7 +535,7 @@ function AuditLog() {
           </Text>
           <Text style={{ fontSize: 13 }}>
             <Text style={{ fontWeight: "700" }}>{r.actor ? displayName(profiles[r.actor]) : "System"}</Text> <Text style={{ fontFamily: MONO, color: C.blue }}>{r.action}</Text>{" "}
-            <Text style={{ color: C.muted }}>{r.target}</Text> {Object.keys(r.details).length > 0 && <Text style={{ color: "#999", fontSize: 11 }}>{JSON.stringify(r.details)}</Text>}
+            <Text style={{ color: C.muted }}>{r.target}</Text> {Object.keys(r.details).length > 0 && <Text style={{ color: C.faint, fontSize: 11 }}>{JSON.stringify(r.details)}</Text>}
           </Text>
         </View>
       ))}

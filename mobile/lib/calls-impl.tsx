@@ -15,7 +15,10 @@ import { answerSystemCall, endSystemCall, onSystemAnswer, onSystemHangup, startO
 // three fixed transceivers [mic, screen, camera] swapped with replaceTrack. Rings travel on the company's private "huddles:<company>" room.
 
 type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean };
-type Signal = { from: string; to: string; sdp?: { type: string; sdp: string }; ice?: object };
+// cid names the sender's connection, so a fresh one (after a drop) is told apart from the old one; reset asks the
+// other side to drop its connection and call again (same signals as the web app's Huddle.tsx)
+type Signal = { from: string; to: string; sdp?: { type: string; sdp: string }; ice?: object; cid?: string; reset?: boolean };
+type Peer = { pc: RTCPeerConnection; chain: Promise<void>; cid: string; remote?: string; restarted?: number };
 export type Ring = { channelId: string; from: string; title: string; meeting?: string };
 export type Person = { key: string; user: string; state: State; streams: (MediaStream | null | undefined)[]; self?: boolean; reaction?: string };
 
@@ -52,6 +55,8 @@ function logCall(channelId: string, userId: string, seconds: number, people: str
   supabase.from("messages").insert({ channel_id: channelId, user_id: userId, body, blocks: [{ type: "call", duration: Math.round(seconds), people }], attachments: [], mentions: [] }).then();
 }
 
+export type CallStatus = "calling" | "declined" | "unanswered" | "reconnecting" | "connected" | "waiting";
+
 export type CallState = {
   huddle: string | null;
   // Channel id → ids of the people currently in its call, across the workspace
@@ -64,6 +69,9 @@ export type CallState = {
   invite: (userIds: string[]) => void;
   callName: (channelId: string) => string;
   // The live call
+  status: CallStatus;
+  linkDown: boolean;
+  peerLost: boolean;
   people: Person[];
   connectedAt: number | null;
   error: string;
@@ -266,8 +274,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (await AsyncStorage.getItem(key)) continue;
         await AsyncStorage.setItem(key, "1");
         const { huddle: h, huddles: hs, profiles: ps } = live.current;
-        if (h === m.channel_id || hs[m.channel_id]?.includes(uid) || inDnd(ps[uid])) continue;
+        if (h === m.channel_id || hs[m.channel_id]?.includes(uid)) continue;
         setTitles((t) => ({ ...t, [m.channel_id]: m.title }));
+        // The organizer isn't rung by their own meeting (an incoming call "by you" with a Decline button): a notice
+        // with a way into the call instead
+        if (m.created_by === uid) {
+          Alert.alert(`${m.title} is starting`, "Your meeting. Join the call?", [
+            { text: "Later", style: "cancel" },
+            {
+              text: "Join",
+              onPress: () => {
+                joinRef.current(m.channel_id);
+                router.push(`/call/${m.channel_id}`);
+              },
+            },
+          ]);
+          continue;
+        }
+        if (inDnd(ps[uid])) continue;
         setRing({ channelId: m.channel_id, from: m.created_by, title: m.title, meeting: m.id });
       }
     };
@@ -276,7 +300,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, [meetings, uid]);
 
-  const engine = useEngine(huddle, uid, () => setHuddle(null));
+  // How many people are still being rung, and whether the last one to leave the ringing said no (each decline takes
+  // someone off `rung` and sets the "X declined" notice)
+  const engine = useEngine(huddle, uid, () => setHuddle(null), Object.keys(rung).length, !!notice?.endsWith(" declined"));
 
   const value = useMemo<CallState>(
     () => ({ huddle, huddles, ring, setRing, notice, join, dismissRing, invite, callName, ...engine }),
@@ -286,7 +312,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 }
 
 // The WebRTC side of the current call
-function useEngine(channelId: string | null, uid: string, end: () => void) {
+function useEngine(channelId: string | null, uid: string, end: () => void, ringing: number, declinedNotice: boolean) {
   const [present, setPresent] = useState<Record<string, State>>({});
   const [remotes, setRemotes] = useState<Record<string, (MediaStream | null)[]>>({});
   const [local, setLocal] = useState<(MediaStream | null)[]>([null, null, null]);
@@ -297,7 +323,19 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
   const [reactions, setReactions] = useState<Record<string, string>>({});
   const [selfKey, setSelfKey] = useState("");
   const tracks = useRef<(MediaStreamTrack | null)[]>([null, null, null]);
-  const peers = useRef(new Map<string, { pc: RTCPeerConnection; chain: Promise<void> }>());
+  const peers = useRef(new Map<string, Peer>());
+  const endRef = useRef(end);
+  endRef.current = end;
+  // Lost the realtime connection (signalling): shown until the room is joined again
+  const [linkDown, setLinkDown] = useState(false);
+  // Someone else's connection dropped; they stay in the call for a moment in case they come back
+  const [peerLost, setPeerLost] = useState(false);
+  // Everyone called declined, or nobody answered, before anyone joined
+  const [declined, setDeclined] = useState(false);
+  const [unanswered, setUnanswered] = useState(false);
+  // The conversation whose first call out has rung (not a boolean: switching straight to another call must not carry
+  // the last one's "rang" over and show a false "No answer")
+  const [rang, setRang] = useState<string | null>(null);
   const roomRef = useRef<RealtimeChannel | null>(null);
   const state = useRef(mine);
   state.current = mine;
@@ -323,6 +361,15 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     const ch = supabase.channel(`huddle:${channelId}`, { config: { private: true, presence: { key: self }, broadcast: { self: false } } });
     roomRef.current = ch;
     const send = (s: Omit<Signal, "from">) => ch.send({ type: "broadcast", event: "signal", payload: { ...s, from: self } });
+
+    // The server keeps a list of who is in the call (join_call): it enforces the plan's call size and logs the call
+    // if the last person is cut off. Re-sent every 20 s; there is no page unload on a phone, so a killed app simply
+    // stops sending and the server's close_stale_calls cleans up. A deliberate leave (cleanup below) calls leave_call.
+    const heartbeat = () => supabase.rpc("join_call", { p_channel: channelId, p_key: self });
+    const admitted = heartbeat().then((r) => r);
+    let beat: ReturnType<typeof setInterval> | undefined;
+    let appBeat: { remove: () => void } | undefined;
+
     const run = (key: string, step: (pc: RTCPeerConnection) => Promise<void>) => {
       const p = conns.get(key);
       if (p) p.chain = p.chain.then(() => step(p.pc)).catch((e) => console.warn("call", e));
@@ -330,8 +377,15 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     const offer = (key: string, iceRestart = false) =>
       run(key, async (pc) => {
         await pc.setLocalDescription(await pc.createOffer({ iceRestart } as never));
-        send({ to: key, sdp: pc.localDescription!.toJSON() as Signal["sdp"] });
+        send({ to: key, sdp: pc.localDescription!.toJSON() as Signal["sdp"], cid: conns.get(key)?.cid });
       });
+    // A new ICE negotiation over the same connection, at most every 5 seconds
+    const restart = (key: string) => {
+      const peer = conns.get(key);
+      if (!peer || Date.now() - (peer.restarted ?? 0) < 5000) return;
+      peer.restarted = Date.now();
+      offer(key, true);
+    };
     const attach = (pc: RTCPeerConnection) =>
       pc.getTransceivers().forEach((t, i) => {
         t.direction = "sendrecv";
@@ -341,10 +395,11 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     let ice: object[] = STATIC_ICE;
     const connect = (key: string) => {
       const pc = new RTCPeerConnection({ iceServers: ice as never });
-      conns.set(key, { pc, chain: Promise.resolve() });
+      const cid = Math.random().toString(36).slice(2, 10);
+      conns.set(key, { pc, chain: Promise.resolve(), cid });
       pc.onicecandidate = (event: unknown) => {
         const candidate = (event as { candidate: RTCIceCandidate | null }).candidate;
-        if (candidate) send({ to: key, ice: candidate.toJSON() });
+        if (candidate) send({ to: key, ice: candidate.toJSON(), cid });
       };
       pc.ontrack = (event: unknown) => {
         const { track, transceiver } = event as { track: MediaStreamTrack | null; transceiver?: unknown };
@@ -357,31 +412,119 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
           return { ...r, [key]: streams };
         });
       };
+      // The side that made the offer restarts ICE when the network path breaks
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === "failed" && self < key) offer(key, true);
+        if (pc.connectionState === "failed" && self < key) restart(key);
       };
       return pc;
+    };
+    // A fresh connection to someone, offered by us
+    const dial = (key: string) => {
+      const pc = connect(key);
+      SLOTS.forEach((kind) => pc.addTransceiver(kind, { direction: "sendrecv" }));
+      attach(pc);
+      offer(key);
     };
     const drop = (key: string) => {
       conns.get(key)?.pc.close();
       conns.delete(key);
       setRemotes((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== key)));
     };
-    const onSignal = ({ from, to, sdp, ice: cand }: Signal) => {
+
+    // Their connections seen so far: an ICE restart for one we no longer have means they kept theirs through a drop
+    const theirs = new Set<string>();
+    const onSignal = ({ from, to, sdp, ice: cand, cid, reset }: Signal) => {
       if (to !== self || closed) return;
-      if (!conns.has(from)) {
-        if (sdp?.type !== "offer") return;
-        connect(from);
+      // They want to start over: drop ours, and the lower key calls again
+      if (reset) {
+        drop(from);
+        if (self < from && ch.presenceState()[from]?.length) dial(from);
+        return;
       }
+      let peer = conns.get(from);
+      // A new connection from them (they dropped the old one): replace ours
+      if (peer && cid && peer.remote && cid !== peer.remote) {
+        if (sdp?.type !== "offer") return;
+        drop(from);
+        peer = undefined;
+      }
+      if (!peer) {
+        if (sdp?.type !== "offer") return;
+        if (cid && theirs.has(cid)) return void send({ to: from, reset: true });
+        connect(from);
+        peer = conns.get(from)!;
+      }
+      if (cid) {
+        peer.remote = cid;
+        theirs.add(cid);
+      }
+      const mineCid = peer.cid;
       run(from, async (pc) => {
         if (sdp) {
           await pc.setRemoteDescription(new RTCSessionDescription(sdp as never));
           if (sdp.type !== "offer") return;
           attach(pc);
           await pc.setLocalDescription(await pc.createAnswer());
-          send({ to: from, sdp: pc.localDescription!.toJSON() as Signal["sdp"] });
+          send({ to: from, sdp: pc.localDescription!.toJSON() as Signal["sdp"], cid: mineCid });
         } else if (cand && pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(cand as never));
       });
+    };
+
+    // Whoever's presence went away without saying goodbye: kept for a moment, since a short realtime outage looks
+    // the same as leaving and the media connection may well have survived it
+    const lost = new Map<string, ReturnType<typeof setTimeout>>();
+    let shown: Record<string, State> = {};
+    const sync = () => {
+      if (closed) return;
+      const others: Record<string, State> = {};
+      const before = attended.size;
+      for (const [key, [m]] of Object.entries(ch.presenceState<State & { since?: number; people?: string[] }>())) {
+        if (typeof m?.since === "number") start = Math.min(start, m.since);
+        attended.add(key.split(":")[0]);
+        if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);
+        if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand };
+      }
+      for (const [key, t] of lost) {
+        if (others[key]) {
+          clearTimeout(t);
+          lost.delete(key);
+        } else if (shown[key]) others[key] = shown[key];
+      }
+      shown = others;
+      setPeerLost(lost.size > 0);
+      if (attended.size > before) ch.track({ ...state.current, since, people: [...attended] });
+      setPresent(others);
+      if (Object.keys(others).length) {
+        // The shared start (the earliest join anyone published), so the timer matches on every device
+        setConnectedAt((t) => (t === null ? start : Math.min(t, start)));
+        InCallManager.stopRingback();
+      }
+      // Only the lower key offers, so two peers never offer to each other at once. A connection that broke while
+      // signalling was down (or someone back from a drop) gets a new ICE negotiation.
+      for (const key of Object.keys(others)) {
+        if (self > key || lost.has(key)) continue;
+        const peer = conns.get(key);
+        if (!peer) dial(key);
+        else if (peer.pc.connectionState === "failed" || peer.pc.connectionState === "disconnected") restart(key);
+      }
+    };
+    const gone = (key: string) => {
+      clearTimeout(lost.get(key));
+      lost.delete(key);
+      drop(key);
+      sync();
+    };
+    // A person whose presence went quiet is kept while the media between you still flows: only their realtime link is
+    // down. They go once the media connection is lost too, or after 3 minutes with no presence at all.
+    const recheck = (key: string, since0 = Date.now()) => {
+      if (closed) return;
+      if (ch.presenceState()[key]?.length) return void lost.delete(key);
+      const st = conns.get(key)?.pc.connectionState;
+      if ((st === "connected" || st === "connecting") && Date.now() - since0 < 180_000) {
+        lost.set(key, setTimeout(() => recheck(key, since0), 10_000));
+        return;
+      }
+      gone(key);
     };
 
     InCallManager.start({ media: "audio" });
@@ -401,36 +544,39 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
       }
       await servers;
       if (closed) return;
-      ch.on("presence", { event: "sync" }, () => {
-        const others: Record<string, State> = {};
-        const before = attended.size;
-        for (const [key, [m]] of Object.entries(ch.presenceState<State & { since?: number; people?: string[] }>())) {
-          if (typeof m?.since === "number") start = Math.min(start, m.since);
-          attended.add(key.split(":")[0]);
-          if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);
-          if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand };
-        }
-        if (attended.size > before) ch.track({ ...state.current, since, people: [...attended] });
-        setPresent(others);
-        if (Object.keys(others).length) {
-          setConnectedAt((t) => t ?? Date.now());
-          InCallManager.stopRingback();
-        }
-        for (const key of Object.keys(others))
-          if (!conns.has(key) && self < key) {
-            const pc = connect(key);
-            SLOTS.forEach((kind) => pc.addTransceiver(kind, { direction: "sendrecv" }));
-            attach(pc);
-            offer(key);
-          }
-      })
+      // The server refuses a call that is already full for the plan
+      const { error: refused } = await admitted;
+      if (closed) return;
+      if (refused?.message.startsWith("This call is full")) {
+        Alert.alert("This call is full", refused.message);
+        return endRef.current();
+      }
+      beat = setInterval(() => heartbeat().then(), 20_000);
+      // Timers can be held back while the phone is locked; check in as soon as the app is back, before the server's
+      // 45 s staleness window would end the call for everyone else
+      appBeat = AppState.addEventListener("change", (s) => {
+        if (s === "active" && !closed) heartbeat().then();
+      });
+      ch.on("presence", { event: "sync" }, sync)
+        // Re-tracking (mute, camera, share, hand, a new attendee) arrives as a leave of the old entry alongside a join of
+        // the new one; only a key with no entries left has gone
         .on("presence", { event: "leave" }, ({ key, currentPresences }) => {
-          if (!currentPresences?.length) drop(key);
+          if (currentPresences?.length || lost.has(key)) return;
+          // Clients that don't say goodbye (older ones: no cid) are dropped at once, as before
+          if (!conns.get(key)?.remote) return drop(key);
+          lost.set(key, setTimeout(() => recheck(key), 15_000));
+        })
+        // Left on purpose: no need to wait for them
+        .on("broadcast", { event: "bye" }, ({ payload }) => {
+          if (typeof payload?.from === "string" && payload.from !== self) gone(payload.from);
         })
         .on("broadcast", { event: "signal" }, ({ payload }) => onSignal(payload as Signal))
         .on("broadcast", { event: "react" }, ({ payload }) => typeof payload?.from === "string" && REACTIONS.includes(payload.emoji) && flash(payload.from, payload.emoji))
+        // Realtime rejoins by itself after a drop (SUBSCRIBED again); until then this side is warned
         .subscribe((status) => {
-          if (status !== "SUBSCRIBED") return;
+          if (closed) return;
+          if (status !== "SUBSCRIBED") return setLinkDown(true);
+          setLinkDown(false);
           joined = true;
           ch.track({ ...state.current, since, people: [...attended] });
         });
@@ -438,7 +584,14 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
 
     return () => {
       closed = true;
-      if (joined && Object.keys(ch.presenceState()).every((k) => k === self)) logCall(channelId, uid, (Date.now() - start) / 1000, [...attended]);
+      clearInterval(beat);
+      appBeat?.remove();
+      lost.forEach((t) => clearTimeout(t));
+      const alone = Object.keys(ch.presenceState()).every((k) => k === self);
+      // The last one out logs the call (the server de-dupes, so a killed app is logged once, by close_stale_calls)
+      if (joined && alone) logCall(channelId, uid, (Date.now() - start) / 1000, [...attended]);
+      if (joined) ch.send({ type: "broadcast", event: "bye", payload: { from: self } });
+      supabase.rpc("leave_call", { p_channel: channelId, p_key: self, p_alone: false }).then();
       conns.forEach((p) => p.pc.close());
       conns.clear();
       sending.forEach((t) => t?.stop());
@@ -453,23 +606,42 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
       setLocal([null, null, null]);
       setConnectedAt(null);
       setError("");
+      setLinkDown(false);
+      setPeerLost(false);
       setMine({ muted: false, sharing: false, camera: false, hand: false });
     };
   }, [channelId, uid]);
 
-  // Ringback while nobody has picked up, for up to 30 seconds; then the call ends unanswered
+  // Calling the conversation: ringback until someone picks up, for up to 30 seconds. Only while someone is actually
+  // being rung (a channel with nobody else in it, or a meeting already calling everyone, has no one to call), and only
+  // before anyone has answered: someone leaving later doesn't start the ringback again.
+  const calling = !!channelId && ringing > 0 && !Object.keys(present).length && !unanswered && !declined && !connectedAt;
   useEffect(() => {
-    if (!channelId || connectedAt) return;
+    if (!calling) return;
     InCallManager.startRingback("_DTMF_");
-    const t = setTimeout(() => {
-      InCallManager.stopRingback();
-      if (!Object.keys(present).length) end();
-    }, 30_000);
-    return () => {
-      clearTimeout(t);
-      InCallManager.stopRingback();
-    };
-  }, [channelId, connectedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => InCallManager.stopRingback();
+  }, [calling]);
+  // The state of the first call out, followed as the rings change: everyone rung said no ("Declined"), or the rings ran
+  // out (30 s) with nobody answering ("No answer"). A call someone joined never shows either.
+  useEffect(() => {
+    setRang(null);
+    setDeclined(false);
+    setUnanswered(false);
+  }, [channelId]);
+  useEffect(() => {
+    if (!channelId) return;
+    if (ringing > 0) return setRang(channelId);
+    if (rang === channelId && !connectedAt && !declined && !unanswered) {
+      if (declinedNotice) setDeclined(true);
+      else setUnanswered(true);
+    }
+  }, [channelId, ringing, rang, connectedAt, declined, unanswered, declinedNotice]);
+  // Someone joined after all: neither message applies any more
+  useEffect(() => {
+    if (!connectedAt) return;
+    setDeclined(false);
+    setUnanswered(false);
+  }, [connectedAt]);
 
   const publish = (next: State) => {
     setMine(next);
@@ -587,8 +759,19 @@ function useEngine(channelId: string | null, uid: string, end: () => void) {
     [channelId, selfKey, uid, mine, local, present, remotes, reactions],
   );
 
+  // What the call screen says under the title; "Declined" and "No answer" are about the first call out only
+  const status: CallStatus = calling
+    ? "calling"
+    : declined && !connectedAt
+      ? "declined"
+      : unanswered && !connectedAt
+        ? "unanswered"
+        : linkDown || peerLost
+          ? "reconnecting"
+          : people.length > 1 ? "connected" : "waiting";
+
   return useMemo(
-    () => ({ people, connectedAt, error, me: mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen }),
-    [people, connectedAt, error, mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen],
+    () => ({ people, connectedAt, error, me: mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen, status, linkDown, peerLost }),
+    [people, connectedAt, error, mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen, status, linkDown, peerLost],
   );
 }

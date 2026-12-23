@@ -1,13 +1,17 @@
 import { useState } from "react";
+import { useMemo } from "react";
+import { type Palette } from "@/lib/theme";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { supabase, webAppUrl } from "@/lib/supabase";
-import { Button, C } from "./ui";
+import { Button, useColors } from "./ui";
 
 type Mode = "signin" | "signup" | "forgot";
 
 // Same flows as src/components/Auth.tsx; email links land on the web app
 export default function SignIn() {
+  const s = useStyles();
+  const C = useColors();
   const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -52,7 +56,7 @@ export default function SignIn() {
         <TextInput style={s.input} placeholder="name@work-email.com" autoCapitalize="none" autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} />
         {mode !== "forgot" && <TextInput style={s.input} placeholder="Password" secureTextEntry autoComplete={mode === "signin" ? "password" : "new-password"} value={password} onChangeText={setPassword} />}
         <Button title={busy ? "Please wait…" : mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send reset link"} disabled={busy} onPress={submit} />
-        {msg && <Text style={{ color: msg.error ? C.red : C.green }}>{msg.text}</Text>}
+        {msg && <Text style={{ color: msg.error ? C.red : C.greenText }}>{msg.text}</Text>}
         {mode === "signin" && <Link text="Forgot password?" onPress={() => switchTo("forgot")} />}
         <Link text={mode === "signin" ? "New to Workchime? Create an account" : "Back to sign in"} onPress={() => switchTo(mode === "signin" ? "signup" : "signin")} />
       </View>
@@ -60,15 +64,22 @@ export default function SignIn() {
   );
 }
 
-const Link = ({ text, onPress }: { text: string; onPress: () => void }) => (
+const Link = ({ text, onPress }: { text: string; onPress: () => void }) => {
+  const C = useColors();
+  return (
   <Pressable onPress={onPress}>
     <Text style={{ color: C.blue, fontWeight: "600", textAlign: "center", marginTop: 4 }}>{text}</Text>
   </Pressable>
 );
+};
 
-const s = StyleSheet.create({
+const makeStyles = (C: Palette) => StyleSheet.create({
   wrap: { flex: 1, justifyContent: "center", padding: 24, backgroundColor: C.bg },
-  logo: { fontSize: 32, fontWeight: "800", color: C.brand, textAlign: "center" },
+  logo: { fontSize: 32, fontWeight: "800", color: C.navy, textAlign: "center" },
   title: { fontSize: 20, fontWeight: "700", textAlign: "center", marginTop: 16, color: C.text },
-  input: { borderWidth: 1, borderColor: "#ccc", borderRadius: 8, padding: 12, fontSize: 16 },
+  input: { borderWidth: 1, borderColor: C.lineStrong, borderRadius: 8, padding: 12, fontSize: 16 },
 });
+const useStyles = () => {
+  const C = useColors();
+  return useMemo(() => makeStyles(C), [C]);
+};

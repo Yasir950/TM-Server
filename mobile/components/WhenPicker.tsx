@@ -1,12 +1,14 @@
 import { Platform, Pressable, View } from "react-native";
 import { Text } from "@/components/Text";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
-import { C, field } from "./ui";
+import { useField, useColors } from "./ui";
 
 // Date and time: inline pickers on iOS, the system dialogs on Android
 export default function WhenPicker({ value, onChange, mode = "datetime" }: { value: Date; onChange: (d: Date) => void; mode?: "date" | "datetime" }) {
+  const C = useColors();
+  const field = useField();
   if (Platform.OS === "ios")
-    return <DateTimePicker value={value} mode={mode} display="compact" minimumDate={new Date()} onChange={(_, d) => d && onChange(d)} style={{ alignSelf: "flex-start" }} />;
+    return <DateTimePicker value={value} mode={mode} display="compact" themeVariant={C.dark ? "dark" : "light"} minimumDate={new Date()} onChange={(_, d) => d && onChange(d)} style={{ alignSelf: "flex-start" }} />;
   const open = (m: "date" | "time") =>
     DateTimePickerAndroid.open({
       value,

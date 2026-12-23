@@ -3,9 +3,10 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { router, useLocalSearchParams } from "expo-router";
 import { supabase, displayName } from "@/lib/supabase";
+import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
 import WhenPicker from "@/components/WhenPicker";
-import { Avatar, Button, C, Label, Segmented, field } from "@/components/ui";
+import { Avatar, Button, Label, Segmented, useColors, useField } from "@/components/ui";
 
 const DURATIONS: [string, string][] = [
   ["15", "15m"],
@@ -23,11 +24,10 @@ function nextSlot() {
   return d;
 }
 
-// The start as the organizer sees it, with their time zone so others can convert
-const whenLabel = (d: Date) => d.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
-
 // Port of ScheduleMeeting (src/components/chat/Meetings.tsx); ?c= preselects the conversation
 export default function Schedule() {
+  const C = useColors();
+  const field = useField();
   const { c } = useLocalSearchParams<{ c?: string }>();
   const { uid, profiles, channels, memberships, dmMembers, channelTitle, reload, reloadMeetings } = useChat();
   const [title, setTitle] = useState("");
@@ -42,6 +42,9 @@ export default function Schedule() {
   const [pickWhere, setPickWhere] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Any change to the form clears the last error: it may be fixed now, and Schedule checks again anyway
+  useEffect(() => setError(""), [title, description, at, duration, where, invitees]);
 
   const target = where === "dm" ? undefined : channels[where];
   useEffect(() => {
@@ -89,13 +92,14 @@ export default function Schedule() {
         p_duration: Number(duration),
         p_invitees: chosen,
         p_description: description.trim(),
-        p_when_label: `${whenLabel(at)} (${duration} min)`,
+        // The announcement's time is written by the server, in the organizer's time zone
+        p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       if (error) throw error;
       await reloadMeetings();
       router.back();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e as Error));
       setBusy(false);
     }
   }

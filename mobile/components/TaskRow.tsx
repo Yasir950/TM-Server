@@ -5,24 +5,25 @@ import type { Project, Task, TaskStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { STATUSES, dueLabel, overdue, priorityOf, statusColor, statusLabel, typeOf } from "@/lib/tasks";
 import Choice from "./Choice";
-import { Avatar, C } from "./ui";
+import { Avatar, useColors } from "./ui";
 import { Icon } from "./Icon";
 
 // A task in a board column, list or My tasks; the status chip moves it
 export default function TaskRow({ task, project, onStatus }: { task: Task; project?: Project; onStatus?: (s: TaskStatus) => void }) {
+  const C = useColors();
   const { profiles } = useChat();
-  const [bg, fg] = statusColor[task.status];
+  const [bg, fg] = statusColor(C)[task.status];
   return (
-    <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, backgroundColor: pressed ? "#f8f8f8" : "#fff" }]}>
+    <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, backgroundColor: pressed ? C.surface : C.bg }]}>
       <Text style={[{ fontSize: 15 }, task.status === "done" && { color: C.muted, textDecorationLine: "line-through" }]}>{task.title}</Text>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-        <Icon name={typeOf(task.type).icon} size={14} color={typeOf(task.type).color} />
+        <Icon name={typeOf(task.type).icon} size={14} color={C[typeOf(task.type).color] as string} />
         <Text style={{ color: C.muted, fontSize: 12, fontWeight: "600" }}>
           {project ? `${project.key}-${task.number}` : `#${task.number}`}
         </Text>
-        <Icon name={priorityOf(task.priority).icon} size={14} color={priorityOf(task.priority).color} />
+        <Icon name={priorityOf(task.priority).icon} size={14} color={C[priorityOf(task.priority).color] as string} />
         {task.labels.slice(0, 2).map((l) => (
-          <Text key={l} style={{ fontSize: 11, backgroundColor: "#f1f1f1", borderRadius: 4, paddingHorizontal: 5, overflow: "hidden" }}>
+          <Text key={l} style={{ fontSize: 11, backgroundColor: C.surface, borderRadius: 4, paddingHorizontal: 5, overflow: "hidden" }}>
             {l}
           </Text>
         ))}

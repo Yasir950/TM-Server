@@ -1,27 +1,41 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Image, Pressable, ScrollView, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { supabase, displayName, isAdmin, webAppUrl, type Company, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { pickAndUploadImage } from "@/lib/upload";
+import { friendlyError } from "@/lib/errors";
+import { onResync } from "@/lib/resync";
 import Choice from "@/components/Choice";
-import { Avatar, Button, C, GhostButton, Label, Segmented, field } from "@/components/ui";
+import { Avatar, Button, GhostButton, Label, Segmented, TapText, Toast, type Notice, useColors, useField } from "@/components/ui";
 
 type Invite = { id: string; email: string | null; role: Role; token: string; uses: number; max_uses: number | null; expires_at: string };
 type Request = { user_id: string; full_name: string; username: string; email: string; created_at: string };
 const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin", member: "Member", guest: "Guest" };
 const inviteUrl = (token: string) => webAppUrl(`?invite=${encodeURIComponent(token)}`);
+// Asks first for anything that can't be taken back, with the same wording style as the web app
+const confirm = (title: string, message: string, label: string, run: () => void) =>
+  Alert.alert(title, message, [
+    { text: "Cancel", style: "cancel" },
+    { text: label, style: "destructive", onPress: run },
+  ]);
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString([], { dateStyle: "medium" });
 
 // Port of MembersView + CompanyView (src/components/chat/Company.tsx)
 export default function CompanyScreen() {
+  const C = useColors();
   const { me, company } = useChat();
   const [tab, setTab] = useState<"people" | "about" | "settings">("people");
+  // Feedback floats over the page so it shows wherever the list is scrolled (it used to sit at the very top)
+  const [notice, setNotice] = useState<Notice>(null);
+  const notify = useCallback((text: string, error = false) => setNotice(text ? { text, error } : null), []);
+  const clearNotice = useCallback(() => setNotice(null), []);
   if (!company) return null;
   return (
-    <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+    <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ paddingBottom: 90 }} keyboardShouldPersistTaps="handled">
       <Segmented
         tabs={[
           ["people", "People"],
@@ -29,18 +43,22 @@ export default function CompanyScreen() {
           ["settings", isAdmin(me) ? "Settings" : "Leave"],
         ]}
         value={tab}
-        onChange={setTab}
+        onChange={(t) => (setNotice(null), setTab(t))}
       />
       <View style={{ paddingHorizontal: 16, gap: 12 }}>
         {tab === "people" && <People />}
-        {tab === "about" && <About company={company} />}
-        {tab === "settings" && <Settings company={company} />}
+        {tab === "about" && <About company={company} notify={notify} />}
+        {tab === "settings" && <Settings company={company} notify={notify} />}
       </View>
     </ScrollView>
+    <Toast notice={notice} onDone={clearNotice} />
+    </View>
   );
 }
 
 function People() {
+  const C = useColors();
+  const field = useField();
   const { me, company, members, profiles, online } = useChat();
   const [q, setQ] = useState("");
   const canInvite = isAdmin(me) || (company?.members_can_invite && me.role !== "guest");
@@ -65,11 +83,31 @@ function People() {
   );
 }
 
-function About({ company }: { company: Company }) {
+// The company profile fields an admin edits in the form below
+const PROFILE_FIELDS = ["name", "handle", "email", "phone", "industry", "size", "website", "address", "description"] as const;
+type ProfileField = (typeof PROFILE_FIELDS)[number];
+const profileValue = (form: Company, k: ProfileField) => (k === "handle" ? form.handle.trim().toLowerCase() : form[k]);
+
+type Notify = (text: string, error?: boolean) => void;
+
+function About({ company, notify }: { company: Company; notify: Notify }) {
+  const C = useColors();
+  const field = useField();
   const { me, members, profiles, reload } = useChat();
   const admin = isAdmin(me);
   const [form, setForm] = useState(company);
-  const [notice, setNotice] = useState("");
+  // The company as it was when the form last took it in. A save sends only the fields changed since then, and only
+  // while they still hold these values, so two admins editing at once don't silently undo each other's changes.
+  const [base, setBase] = useState(company);
+  const [seen, setSeen] = useState(company);
+  // Another admin's saved change (arriving live) fills the fields this admin hasn't touched. A field being edited keeps
+  // the value it started from in base, so saving it over the other change is caught as a conflict.
+  if (company !== seen) {
+    setSeen(company);
+    const touched = PROFILE_FIELDS.filter((k) => form[k] !== base[k]);
+    setBase({ ...company, ...Object.fromEntries(touched.map((k) => [k, base[k]])) });
+    setForm({ ...company, ...Object.fromEntries(touched.map((k) => [k, form[k]])) });
+  }
   const active = Object.values(members).filter((m) => m.status === "active");
   const owner = profiles[company.owner_id ?? ""];
   const set = (k: keyof Company) => (v: string) => setForm({ ...form, [k]: v });
@@ -79,17 +117,31 @@ function About({ company }: { company: Company }) {
       const url = await pickAndUploadImage(`company-${company.id}`);
       if (!url) return;
       const { error } = await supabase.from("companies").update({ logo_url: url }).eq("id", company.id);
-      setNotice(error?.message ?? "Logo updated");
+      if (error) notify(friendlyError(error), true);
+      else notify("Logo updated");
       reload();
     } catch (e) {
-      setNotice((e as Error).message);
+      notify((e as Error).message, true);
     }
   };
   const save = async () => {
-    const { name, handle, email, phone, industry, size, website, address, description } = form;
-    const { error } = await supabase.from("companies").update({ name, handle: handle.toLowerCase(), email, phone, industry, size, website, address, description }).eq("id", company.id);
-    setNotice(error?.message ?? "Saved");
-    if (!error) reload();
+    const changed = PROFILE_FIELDS.filter((k) => profileValue(form, k) !== base[k]);
+    if (!changed.length) return notify("No changes to save");
+    // Only the changed fields, and only while they still hold the values this form started from
+    let q = supabase.from("companies").update(Object.fromEntries(changed.map((k) => [k, profileValue(form, k)]))).eq("id", company.id);
+    for (const k of changed) q = q.eq(k, base[k]);
+    const { data, error } = await q.select("id");
+    if (error) return notify(friendlyError(error), true);
+    if (!data?.length) {
+      // The admin has now been told: the next save goes over the latest saved values
+      const { data: fresh } = await supabase.from("companies").select("*").eq("id", company.id).maybeSingle();
+      if (fresh) setBase(fresh as Company);
+      await reload();
+      return notify("Another admin changed this profile while you were editing. Your edits are still in the form: check them and save again.", true);
+    }
+    setBase((b) => ({ ...b, ...Object.fromEntries(changed.map((k) => [k, profileValue(form, k)])) }));
+    notify("Company profile saved");
+    reload();
   };
 
   const rows: [string, string][] = [
@@ -111,7 +163,7 @@ function About({ company }: { company: Company }) {
           {company.logo_url ? (
             <Image source={{ uri: company.logo_url }} style={{ width: 64, height: 64, borderRadius: 14 }} />
           ) : (
-            <View style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: C.brand, alignItems: "center", justifyContent: "center" }}>
+            <View style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: C.rail, alignItems: "center", justifyContent: "center" }}>
               <Text style={{ color: "#fff", fontSize: 26, fontWeight: "800" }}>{company.name[0]}</Text>
             </View>
           )}
@@ -151,7 +203,6 @@ function About({ company }: { company: Company }) {
           ).map(([k, label]) => (
             <TextInput key={k} style={field} placeholder={label} autoCapitalize={k === "handle" || k === "email" || k === "website" ? "none" : "sentences"} value={String(form[k] ?? "")} onChangeText={set(k)} multiline={k === "description"} />
           ))}
-          {!!notice && <Text style={{ color: notice === "Saved" || notice === "Logo updated" ? C.green : C.red }}>{notice}</Text>}
           <Button title="Save company profile" onPress={save} />
         </>
       )}
@@ -159,7 +210,9 @@ function About({ company }: { company: Company }) {
   );
 }
 
-function Settings({ company }: { company: Company }) {
+function Settings({ company, notify }: { company: Company; notify: Notify }) {
+  const C = useColors();
+  const field = useField();
   const { me, reload } = useChat();
   const admin = isAdmin(me);
   const owner = me.role === "owner";
@@ -168,25 +221,36 @@ function Settings({ company }: { company: Company }) {
   const [domains, setDomains] = useState<string[]>([]);
   const [domain, setDomain] = useState("");
   const [link, setLink] = useState({ role: "member", days: "7", max: "" });
-  const [confirm, setConfirm] = useState("");
-  const [notice, setNotice] = useState("");
+  const [confirmText, setConfirmText] = useState("");
   const [tick, setTick] = useState(0);
+  const { members } = useChat();
 
-  useEffect(() => {
+  const loadLists = useCallback(() => {
     if (!admin) return;
     Promise.all([
       supabase.from("company_invites").select("*").eq("company_id", company.id).is("revoked_at", null).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }),
       supabase.rpc("pending_join_requests"),
       supabase.from("company_domains").select("domain").eq("company_id", company.id),
     ]).then(([{ data: inv }, { data: req }, { data: dom }]) => {
-      setInvites(inv ?? []);
+      // Used-up invites can't be used any more, so they leave the list
+      setInvites(((inv ?? []) as Invite[]).filter((i) => i.max_uses === null || i.uses < i.max_uses));
       setRequests(req ?? []);
       setDomains((dom ?? []).map((d) => d.domain));
     });
-  }, [company.id, admin, tick]);
+  }, [company.id, admin]);
+  // Refetched after each action, when the member list changes (someone joining is what uses an invite or settles a
+  // join request), when the screen is shown again and when the app comes back to the foreground
+  const roster = Object.values(members)
+    .map((m) => `${m.user_id}:${m.status}`)
+    .sort()
+    .join();
+  useEffect(loadLists, [loadLists, tick, roster]);
+  useFocusEffect(loadLists);
+  useEffect(() => onResync(loadLists), [loadLists]);
 
-  const done = async (error: { message: string } | null, ok: string) => {
-    setNotice(error ? error.message : ok);
+  const done = async (error: { message: string; code?: string; details?: string } | null, ok: string) => {
+    if (error) notify(friendlyError(error), true);
+    else notify(ok);
     if (!error) {
       await reload();
       setTick((t) => t + 1);
@@ -195,7 +259,6 @@ function Settings({ company }: { company: Company }) {
 
   return (
     <>
-      {!!notice && <Text style={{ backgroundColor: "#e8effe", color: "#0544c6", padding: 10, borderRadius: 8, overflow: "hidden" }}>{notice}</Text>}
       {admin && requests.length > 0 && (
         <>
           <Label>Join requests</Label>
@@ -205,7 +268,10 @@ function Settings({ company }: { company: Company }) {
                 {r.full_name || r.username} <Text style={{ color: C.muted, fontWeight: "400" }}>{r.email}</Text>
               </Text>
               <View style={{ flexDirection: "row", gap: 8 }}>
-                <GhostButton title="Decline" onPress={async () => done((await supabase.rpc("review_join", { p_user: r.user_id, p_approve: false })).error, "Request declined")} />
+                <GhostButton
+                  title="Decline"
+                  onPress={() => confirm(`Decline ${r.full_name || r.username}?`, "They can request to join again later.", "Decline", async () => done((await supabase.rpc("review_join", { p_user: r.user_id, p_approve: false })).error, "Request declined"))}
+                />
                 <GhostButton title="Approve" onPress={async () => done((await supabase.rpc("review_join", { p_user: r.user_id, p_approve: true })).error, "Member added")} />
               </View>
             </View>
@@ -252,12 +318,12 @@ function Settings({ company }: { company: Company }) {
               <Text style={{ flex: 1, fontSize: 13 }} numberOfLines={2}>
                 {i.email ?? "Invite link"} · {roleLabel[i.role]} · {i.uses}/{i.max_uses ?? "∞"} used · expires {fmtDate(i.expires_at)}
               </Text>
-              <Text style={{ color: C.blue }} onPress={() => Clipboard.setStringAsync(inviteUrl(i.token))}>
+              <TapText style={{ color: C.blue }} onPress={() => Clipboard.setStringAsync(inviteUrl(i.token))}>
                 Copy
-              </Text>
-              <Text style={{ color: C.red }} onPress={async () => done((await supabase.rpc("revoke_invite", { p_id: i.id })).error, "Invite revoked")}>
+              </TapText>
+              <TapText style={{ color: C.red }} onPress={() => confirm(i.email ? `Revoke the invitation for ${i.email}?` : "Revoke this invite link?", "Its link stops working.", "Revoke", async () => done((await supabase.rpc("revoke_invite", { p_id: i.id })).error, "Invite revoked"))}>
                 Revoke
-              </Text>
+              </TapText>
             </View>
           ))}
           <Label>Join settings</Label>
@@ -274,9 +340,11 @@ function Settings({ company }: { company: Company }) {
             <View key={d} style={{ flexDirection: "row" }}>
               <Text style={{ flex: 1 }}>@{d}</Text>
               {owner && (
-                <Text style={{ color: C.red }} onPress={async () => done((await supabase.from("company_domains").delete().eq("domain", d)).error, "Domain removed")}>
+                <TapText style={{ color: C.red }} onPress={() =>
+                    confirm(`Remove @${d}?`, "People who sign up with it will no longer join automatically. Current members stay.", "Remove", async () => done((await supabase.from("company_domains").delete().eq("company_id", company.id).eq("domain", d)).error, "Domain removed"))
+                  }>
                   Remove
-                </Text>
+                </TapText>
               )}
             </View>
           ))}
@@ -286,8 +354,9 @@ function Settings({ company }: { company: Company }) {
               <GhostButton
                 title="Add"
                 onPress={async () => {
-                  await done((await supabase.from("company_domains").insert({ domain: domain.trim().toLowerCase().replace(/^@/, ""), company_id: company.id })).error, "Domain added");
-                  setDomain("");
+                  const { error } = await supabase.from("company_domains").insert({ domain: domain.trim().toLowerCase().replace(/^@/, ""), company_id: company.id });
+                  await done(error, "Domain added");
+                  if (!error) setDomain("");
                 }}
               />
             </View>
@@ -302,7 +371,15 @@ function Settings({ company }: { company: Company }) {
           onPress={() =>
             Alert.alert(`Leave ${company.name}?`, undefined, [
               { text: "Cancel", style: "cancel" },
-              { text: "Leave", style: "destructive", onPress: async () => done((await supabase.rpc("leave_company")).error, "You left the company").then(() => router.dismissAll()) },
+              {
+                text: "Leave",
+                style: "destructive",
+                onPress: async () => {
+                  const { error } = await supabase.rpc("leave_company");
+                  await done(error, "You left the company");
+                  if (!error) router.dismissAll();
+                },
+              },
             ])
           }
         />
@@ -310,14 +387,15 @@ function Settings({ company }: { company: Company }) {
       {owner && (
         <>
           <Text style={{ color: C.muted }}>To leave, first transfer ownership from a member's profile. Deleting removes every channel, message and file. Type the handle @{company.handle} to confirm.</Text>
-          <TextInput style={field} autoCapitalize="none" placeholder={company.handle} value={confirm} onChangeText={setConfirm} />
+          <TextInput style={field} autoCapitalize="none" placeholder={company.handle} value={confirmText} onChangeText={setConfirmText} />
           <GhostButton
             title="Delete company"
             danger
             onPress={async () => {
-              if (confirm.trim() !== company.handle) return setNotice(`Type ${company.handle} to confirm.`);
-              await done((await supabase.rpc("delete_company")).error, "Company deleted");
-              router.dismissAll();
+              if (confirmText.trim() !== company.handle) return notify(`Type ${company.handle} to confirm.`, true);
+              const { error } = await supabase.rpc("delete_company");
+              await done(error, "Company deleted");
+              if (!error) router.dismissAll();
             }}
           />
         </>

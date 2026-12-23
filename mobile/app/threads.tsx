@@ -4,10 +4,11 @@ import { router } from "expo-router";
 import { supabase, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import ResultCard from "@/components/ResultCard";
-import { C, Empty } from "@/components/ui";
+import { Empty, useColors } from "@/components/ui";
 
 // Threads the user started, replied to or was mentioned in, with unread reply counts
 export default function Threads() {
+  const C = useColors();
   const { threadUnread } = useChat();
   const [threads, setThreads] = useState<Message[] | null>(null);
   // Refetch when a followed thread gets a new reply so counts and order stay current
