@@ -32,7 +32,7 @@ Both email templates carry only the code (`{{ .Token }}`), never a link. Codes a
 | Confirm signup | A new account is created (when email confirmation is on) | [confirmation.html](../supabase/templates/confirmation.html) |
 | Magic Link | An existing account signs in (and new accounts when confirmation is off) | [magic_link.html](../supabase/templates/magic_link.html) |
 
-Mail apps run no scripts, so the emails can't copy the code themselves. The copy icon beside the code links to `https://www.workchime.app/copy-code#<code>` ([copy-code/page.tsx](../src/app/copy-code/page.tsx)): the code sits after the `#`, so it is never sent to a server, and the page copies it right away where the browser allows it, otherwise with one tap on **Copy code**. Tapping the code in the email also selects all of it, and Gmail and Apple Mail add their own "Copy code" button.
+Mail apps run no scripts, so an email can't copy the code itself and the templates have no copy button. Tapping the code selects all of it, Gmail adds its own "Copy code" button to code emails (the subjects say "code" to help it recognise them), and iPhone and Mac offer the code "From Mail" on the sign-in field (`autocomplete="one-time-code"`).
 
 Codes expire after 10 minutes (`otp_expiry = 600`) and are 6 digits long (`otp_length = 6`; on the hosted project set Authentication > Sign In / Providers > Email > Email OTP Length to 6). The web app shows `NEXT_PUBLIC_AUTH_CODE_LENGTH` boxes, default 6, so the two must match. Supabase limits how often codes are sent and verified per address and IP (Auth > Rate limits).
 
