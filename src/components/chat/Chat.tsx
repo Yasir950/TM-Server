@@ -16,7 +16,7 @@ import AdminView from "./Admin";
 import { PlanIntent } from "./Plan";
 import TrackingView, { ActivityTracker } from "./Tracking";
 import SuperAdminView from "./SuperAdmin";
-import { CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal } from "./Company";
+import { CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal, WorkspacePicker } from "./Company";
 import Huddle, { HuddleElsewhere, IncomingHuddle } from "./Huddle";
 import { MeetingsView, useNow } from "./Meetings";
 import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projects";
@@ -27,7 +27,7 @@ import { domainHref, isAdminLocation } from "@/lib/domains";
 import { setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 
 export default function Chat() {
-  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, memberCard, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, tab, setTab } = useChat();
+  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, tab, setTab } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [adminWorkspace, setAdminWorkspace] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -88,6 +88,14 @@ export default function Chat() {
     return (
       <>
         <SuperAdminView standalone onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} />
+        <InviteFromUrl />
+      </>
+    );
+  // Several workspaces and none launched since signing in: choose one first
+  if (needsPick)
+    return (
+      <>
+        <WorkspacePicker />
         <InviteFromUrl />
       </>
     );

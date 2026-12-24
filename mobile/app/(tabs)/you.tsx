@@ -4,6 +4,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import { useChat } from "@/lib/store";
+import { useSwitchWorkspace } from "@/lib/switchWorkspace";
 import { supabase, activeStatus, displayName, inDnd, isAdmin } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
 import { Avatar, Button, Segmented, useExpiry, useColors } from "@/components/ui";
@@ -20,6 +21,7 @@ const PAUSE: [number, string][] = [
 export default function You() {
   const C = useColors();
   const { me, company, companies, companyUnread, superAdmin } = useChat();
+  const switchWorkspace = useSwitchWorkspace();
   useExpiry(me);
   const theme = useThemePref();
   const status = activeStatus(me);
@@ -64,15 +66,7 @@ export default function You() {
       {company && <Row icon="briefcase" text={`${company.name} · people & invites`} onPress={() => router.push("/company")} />}
       {company && isAdmin(me) && <Row icon="tool" text="Admin" onPress={() => router.push("/admin")} />}
       {superAdmin && <Row icon="shield" text="Super admin" onPress={() => router.push("/super-admin")} />}
-      {companies.length > 0 ? (
-        <Row
-          icon="layers"
-          text={companies.length > 1 ? `Workspaces (${companies.length})${elsewhere ? ` · new in ${elsewhere}` : ""}` : "Add or join another company"}
-          onPress={() => router.push(companies.length > 1 ? "/workspaces" : "/workspace")}
-        />
-      ) : (
-        <Row icon="plus" text="Add or join a company" onPress={() => router.push("/workspace")} />
-      )}
+      {switchWorkspace && <Row icon="repeat" text={`Switch workspace${elsewhere ? ` · new in ${elsewhere}` : ""}`} onPress={switchWorkspace} />}
       <View style={{ padding: 20 }}>
         <Button title="Sign out" onPress={signOut} />
       </View>

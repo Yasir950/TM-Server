@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import * as WebBrowser from "expo-web-browser";
-import { supabase, WEB_URL } from "./supabase";
+import { forgetWorkspaceChoice, supabase, WEB_URL } from "./supabase";
 
 // Sign-in through the browser, as Slack and the desktop app do (desktop/main.js): the app opens the web app's
 // desktop-auth page with a random state; the person signs in there (email and an emailed code) and the page sends
@@ -54,6 +54,8 @@ export function finishBrowserSignIn(url: string): Promise<SignInResult> {
     await AsyncStorage.removeItem(STATE_KEY).catch(() => {});
     if (!saved || !state || !tokenHash || saved.state !== state || Date.now() - saved.at > WINDOW_MS)
       return { error: "That sign-in link has expired or was started somewhere else. Tap Sign in to try again." };
+    // A fresh sign-in starts at the workspace picker (when there are several)
+    await forgetWorkspaceChoice();
     const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
     return error ? { error: `${error.message}. Try signing in again.` } : { ok: true };
   })();

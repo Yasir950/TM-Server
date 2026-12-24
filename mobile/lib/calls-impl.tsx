@@ -89,9 +89,10 @@ const Ctx = createContext<CallState | null>(null);
 export const useCall = () => useContext(Ctx)!;
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company, companies, switchCompany } = useChat();
-  // Rings, call presence and call rooms are private topics scoped to the company (can_use_topic in the database)
-  const companyId = company?.id ?? null;
+  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company, companies, openCompany, needsPick, entering } = useChat();
+  // Rings, call presence and call rooms are private topics scoped to the company (can_use_topic in the database), and
+  // only the launched one: none while the workspace picker is up
+  const companyId = needsPick || entering ? null : (company?.id ?? null);
   const [huddle, setHuddle] = useState<string | null>(null);
   const [huddles, setHuddles] = useState<Record<string, string[]>>({});
   const [ring, setRing] = useState<Ring | null>(null);
@@ -105,14 +106,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // Answered or hung up on the phone's own call screen (CallKit on iOS, the full-screen notification on Android)
   const joinRef = useRef<(id: string | null) => void>(() => {});
-  // A call from another of the user's workspaces: switch this device to it first, since the call's room is that
-  // workspace's. True when it switched (the provider then re-renders onto the new room).
+  // A call answered on the phone's call screen belongs to a workspace; its room is that workspace's. Launch it first
+  // when it isn't the one running (another workspace, or none yet because the picker is up). True when it launched
+  // something (the provider then re-renders onto the new room).
   const toCallCompany = useRef(async (_channel: string) => false);
   toCallCompany.current = async (channel: string) => {
-    if (channels[channel]) return false;
-    const { data } = await supabase.from("channels").select("company_id").eq("id", channel).maybeSingle();
-    if (!data || data.company_id === companyId || !companies.some((c) => c.id === data.company_id)) return false;
-    return switchCompany(data.company_id);
+    if (channels[channel] && companyId) return false;
+    const co = channels[channel]?.company_id ?? (await supabase.from("channels").select("company_id").eq("id", channel).maybeSingle()).data?.company_id;
+    if (!co || co === companyId || !companies.some((c) => c.id === co)) return false;
+    return openCompany(co);
   };
   useEffect(() => {
     const offAnswer = onSystemAnswer(async (a) => {

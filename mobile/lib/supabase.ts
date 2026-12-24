@@ -11,6 +11,14 @@ let activeCompany: string | null = null;
 export const setActiveCompany = (id: string | null) => {
   activeCompany = id;
 };
+// Forgets which workspace was launched on this device (the store's tm-company:<user> keys), so the next start with
+// several workspaces opens the picker. Called on signing in and out.
+export async function forgetWorkspaceChoice() {
+  const keys = await AsyncStorage.getAllKeys().catch(() => [] as readonly string[]);
+  const ours = keys.filter((k) => k.startsWith("tm-company:"));
+  if (ours.length) await AsyncStorage.multiRemove(ours).catch(() => {});
+}
+
 // For the web app's API routes that act on the caller's workspace
 export const companyHeaders = (): Record<string, string> => (activeCompany ? { [COMPANY_HEADER]: activeCompany } : {});
 const companyFetch: typeof fetch = (input, init) => {

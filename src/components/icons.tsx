@@ -338,3 +338,9 @@ export function Icon({ name, size = 18, className = "", filled }: { name: IconNa
     </svg>
   );
 }
+
+// Forward actions (Open, Continue, Get started…): put after the label, in a button with `group inline-flex
+// items-center gap-2`. The arrow nudges right on hover.
+export function ForwardArrow() {
+  return <Icon name="arrowRight" size={16} className="transition-transform group-hover:translate-x-0.5" />;
+}

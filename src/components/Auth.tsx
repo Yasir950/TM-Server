@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
+import { supabase, forgetWorkspaceChoice } from "@/lib/supabase";
 import { Logo, btn, input } from "./ui";
+import { ForwardArrow } from "./icons";
+import { useCaptcha } from "@/lib/turnstile";
 import { APP_NAME } from "@/lib/brand";
 import { appHref, domainHref } from "@/lib/domains";
 
@@ -14,8 +16,9 @@ const copy: Record<Mode, { title: string; subtitle: string; submit: string }> = 
   signup: { title: "Create your account", subtitle: "We suggest using the email address you use at work.", submit: "Continue" },
 };
 
-// Digits in the emailed code: supabase/config.toml otp_length, and the hosted project's Email provider setting
-const CODE_LENGTH = 6;
+// Digits in the emailed code. Must match the Supabase Email provider's OTP length (supabase/config.toml otp_length
+// locally; Authentication > Providers > Email on the hosted project), or no code can be entered. 6 to 10.
+const CODE_LENGTH = Math.min(10, Math.max(6, Number(process.env.NEXT_PUBLIC_AUTH_CODE_LENGTH) || 6));
 
 // How long before another code can be requested; Supabase refuses sooner sends anyway (Auth > Rate limits)
 const RESEND_SECONDS = 60;
@@ -31,6 +34,7 @@ function linkError() {
 function codeError(message: string) {
   if (/expired|invalid|otp/i.test(message)) return "That code is wrong or has expired. Check the latest email, or send a new code.";
   if (/rate|too many|security purposes/i.test(message)) return "Too many attempts. Wait a minute, then try again.";
+  if (/captcha/i.test(message)) return "We couldn't check that you're human. Try again.";
   return message;
 }
 
@@ -45,6 +49,7 @@ export function DesktopSignIn() {
       const tokenHash = await window.workchime?.takeAuth?.();
       if (!tokenHash) return;
       setWaiting(true);
+      forgetWorkspaceChoice();
       const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
       if (!error) return;
       setError(`${error.message}. Try signing in again.`);
@@ -87,6 +92,8 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ error?: boolean; text: string; toSignup?: boolean } | null>(linkError);
+  // The bot check before each code is sent (lib/turnstile)
+  const { box: captchaBox, token: checkHuman } = useCaptcha();
   // Seconds until "Send a new code" works again
   const [wait, setWait] = useState(0);
   useEffect(() => {
@@ -106,9 +113,16 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
     setMsg(null);
     setBusy(true);
     const address = email.trim().toLowerCase();
+    let captchaToken: string | undefined;
+    try {
+      captchaToken = await checkHuman();
+    } catch {
+      setBusy(false);
+      return setMsg({ error: true, text: codeError("captcha") });
+    }
     const { error } = await supabase.auth.signInWithOtp({
       email: address,
-      options: { shouldCreateUser: m === "signup", emailRedirectTo: redirectTo ?? appHref("/") },
+      options: { shouldCreateUser: m === "signup", emailRedirectTo: redirectTo ?? appHref("/"), captchaToken },
     });
     setBusy(false);
     if (error) {
@@ -130,6 +144,8 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
     if (busy) return;
     setMsg(null);
     setBusy(true);
+    // A fresh sign-in starts at the workspace picker (when there are several)
+    forgetWorkspaceChoice();
     const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
     // On success the session arrives through onAuthStateChange and the page moves on
     setBusy(false);
@@ -169,7 +185,7 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
           <p className="mt-3 max-w-lg text-zinc-600">
             We&apos;ve sent an email to <b className="text-zinc-900">{email}</b>. Enter the code here to continue. If you can&apos;t see the email, check your spam or junk folder.
           </p>
-          <CodeBoxes value={code} onChange={(v) => (setCode(v), setMsg(null))} onComplete={verify} disabled={busy} />
+          <CodeBoxes value={code} onChange={(v) => (setCode(v), setMsg(null))} onComplete={verify} disabled={busy} invalid={!!msg?.error && !code} />
           <p className="mt-3 h-5 text-sm" role={msg?.error ? "alert" : "status"}>
             {busy ? <span className="text-zinc-500">Checking…</span> : msg && <span className={msg.error ? "text-red-600" : "text-tm-green"}>{msg.text}</span>}
           </p>
@@ -209,8 +225,8 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
               onChange={(e) => (setEmail(e.target.value), setMsg(null))}
               required
             />
-            <button className={`${btn} w-full py-2.5`} disabled={busy}>
-              {busy ? "Please wait…" : copy[mode].submit}
+            <button className={`${btn} $group inline-flex items-center justify-center gap-2 w-full py-2.5`} disabled={busy}>
+              {busy ? "Please wait…" : <>{copy[mode].submit} <ForwardArrow /></>}
             </button>
             {msg && <p className={`text-sm ${msg.error ? "text-red-600" : "text-tm-green"}`} role={msg.error ? "alert" : "status"}>{msg.text}</p>}
             {msg?.toSignup && (
@@ -221,6 +237,9 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
           </form>
         </>
       )}
+      {/* Turnstile's widget: invisible unless Cloudflare asks for a tick. Outside the steps, so it survives the move to
+          the code screen, where "Request a new code" needs a fresh check too */}
+      <div ref={captchaBox} className="mt-4 empty:hidden" />
       {step === "email" && (
       <p className="mt-6 text-sm text-zinc-500">
         {mode === "signin" ? `New to ${APP_NAME}? ` : "Already have an account? "}
@@ -233,9 +252,11 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
   );
 }
 
-// One box per digit, in two groups of three. Typing moves on, Backspace moves back, arrows move between boxes, and
-// pasting the whole code (or the phone's one-time-code autofill into the first box) fills them all.
-function CodeBoxes({ value, onChange, onComplete, disabled }: { value: string; onChange: (v: string) => void; onComplete: (v: string) => void; disabled?: boolean }) {
+// One box per digit, in two halves. Typing moves on, Backspace moves back, arrows move between boxes, and pasting the
+// whole code (or the phone's one-time-code autofill into the first box) fills them all. Styled like the app's fields:
+// rounded tiles on the muted surface, a blue ring on the focused one, a blue tint once filled, red after a wrong code.
+// The tiles share the row's width (up to 3.5rem each), so 8 of them fit a phone.
+function CodeBoxes({ value, onChange, onComplete, disabled, invalid }: { value: string; onChange: (v: string) => void; onComplete: (v: string) => void; disabled?: boolean; invalid?: boolean }) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const digits = Array.from({ length: CODE_LENGTH }, (_, i) => value[i] ?? "");
   const focus = (i: number) => refs.current[Math.max(0, Math.min(CODE_LENGTH - 1, i))]?.focus();
@@ -288,17 +309,17 @@ function CodeBoxes({ value, onChange, onComplete, disabled }: { value: string; o
         } else if (e.key === "ArrowLeft") focus(i - 1);
         else if (e.key === "ArrowRight") focus(i + 1);
       }}
-      className={`h-16 w-12 border-y border-l border-tm-line-strong bg-tm-card text-center text-3xl font-semibold text-tm-ink outline-none transition first:rounded-l-lg last:rounded-r-lg last:border-r focus:relative focus:z-10 focus:border-2 focus:border-tm-blue disabled:opacity-60 sm:h-20 sm:w-16 sm:text-4xl`}
+      className={`aspect-[4/5] w-full max-w-14 min-w-0 flex-1 rounded-xl border-2 text-center text-2xl font-bold text-tm-ink caret-tm-blue outline-none transition focus:border-tm-blue focus:bg-tm-card focus:ring-4 focus:ring-tm-blue/15 disabled:opacity-60 sm:text-3xl ${
+        invalid ? "border-red-400 bg-red-500/10" : digits[i] ? "border-tm-blue/40 bg-tm-blue-light" : "border-tm-line-strong bg-tm-surface"
+      }`}
     />
   );
   const half = Math.ceil(CODE_LENGTH / 2);
   return (
-    <div className="mt-8 flex items-center gap-3 sm:gap-4">
-      <div className="flex">{digits.slice(0, half).map((_, i) => box(i))}</div>
-      <span className="text-2xl text-zinc-400" aria-hidden>
-        –
-      </span>
-      <div className="flex">{digits.slice(half).map((_, i) => box(i + half))}</div>
+    <div className="mt-8 flex w-full max-w-lg items-center justify-center gap-2 sm:gap-3">
+      <div className="flex min-w-0 flex-1 justify-end gap-1.5 sm:gap-2">{digits.slice(0, half).map((_, i) => box(i))}</div>
+      <span className="h-1 w-3 shrink-0 rounded-full bg-tm-line-strong" aria-hidden />
+      <div className="flex min-w-0 flex-1 justify-start gap-1.5 sm:gap-2">{digits.slice(half).map((_, i) => box(i + half))}</div>
     </div>
   );
 }

@@ -25,7 +25,12 @@
                 <p style="margin:0 0 10px;color:#52708c;font-size:13px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;">Sign in to Workchime</p>
                 <h1 style="margin:0 0 16px;color:#102f4f;font-size:26px;line-height:1.25;">Your sign-in code</h1>
                 <p style="margin:0 0 26px;color:#425466;font-size:16px;line-height:1.6;">Enter this code where you started signing in.</p>
-                <p style="margin:0 0 26px;padding:18px 0;background:#f3f6fa;border:1px solid #e3eaf1;border-radius:12px;text-align:center;color:#102f4f;font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:700;letter-spacing:10px;">{{ .Token }}</p>
+                <!-- Mail apps run no scripts, so nothing here can write to the clipboard: the code selects whole with one
+                     tap or click (user-select: all), and Gmail and Apple Mail add their own "Copy code" button for it -->
+                <p style="margin:0 0 10px;padding:18px 0;background:#e7f0fe;border:1px solid #c9dcfb;border-radius:12px;text-align:center;color:#0b105f;font-family:'Courier New',Courier,monospace;font-size:34px;font-weight:700;letter-spacing:10px;"><span style="-webkit-user-select:all;user-select:all;cursor:pointer;">{{ .Token }}</span></p>
+                <p style="margin:0 0 26px;text-align:center;color:#0563ce;font-size:13px;line-height:20px;">
+                  <img src="https://www.workchime.app/email/copy.png" width="16" height="16" alt="" style="display:inline-block;width:16px;height:16px;border:0;vertical-align:-3px;margin-right:6px;">Tap the code to select it, then copy
+                </p>
                 <p style="margin:0;color:#748396;font-size:13px;line-height:1.6;">The code works once and expires in 10 minutes. Workchime will never ask you for it by phone, chat or email.</p>
                 <p style="margin:24px 0 0;padding-top:20px;border-top:1px solid #edf1f5;color:#748396;font-size:13px;line-height:1.6;">If you didn’t try to sign in, you can safely ignore this email. Nobody can sign in without the code.</p>
               </td>

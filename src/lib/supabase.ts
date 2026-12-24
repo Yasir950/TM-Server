@@ -65,6 +65,15 @@ let activeCompany: string | null = null;
 export const setActiveCompany = (id: string | null) => {
   activeCompany = id;
 };
+// Forgets which workspace was launched on this device (the chat store's tm-company:<user> keys), so the next start
+// with several workspaces opens the picker. Called on signing in and out.
+export function forgetWorkspaceChoice() {
+  try {
+    for (const store of [localStorage, sessionStorage])
+      for (const key of Object.keys(store)) if (key.startsWith("tm-company:")) store.removeItem(key);
+  } catch {}
+}
+
 // For the app's own API routes that act on the caller's workspace (they pass it on to the database)
 export const companyHeaders = (): Record<string, string> => (activeCompany ? { [COMPANY_HEADER]: activeCompany } : {});
 

@@ -1,4 +1,4 @@
-import { supabase } from "./supabase";
+import { supabase, forgetWorkspaceChoice } from "./supabase";
 
 // Web Push lets public/sw.js show messages and calls while the app is closed. The desktop app has no push
 // service; it stays running in the tray instead and exposes this bridge (desktop/preload.js).
@@ -66,6 +66,7 @@ export async function signOut() {
     const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription();
     if (sub) await supabase.rpc("delete_push_subscription", { p_endpoint: sub.endpoint });
   } catch {}
+  forgetWorkspaceChoice();
   await supabase.auth.signOut();
 }
 

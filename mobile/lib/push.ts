@@ -4,7 +4,7 @@ import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { randomUUID } from "expo-crypto";
-import { supabase } from "./supabase";
+import { forgetWorkspaceChoice, supabase } from "./supabase";
 import { supportsNativePush } from "./runtime";
 import { resetSaved } from "./saved";
 import { askFullScreenCallsOnce } from "./fullScreenCalls";
@@ -58,6 +58,7 @@ export async function signOut() {
   token = null;
   voip = null;
   resetSaved();
+  await forgetWorkspaceChoice();
   await supabase.auth.signOut();
 }
 

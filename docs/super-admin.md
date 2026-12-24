@@ -38,7 +38,7 @@ Elsewhere in the app, super admin status also unlocks:
   admins who are members of the channel can see, add or remove webhooks. See [Integrations](integrations.md).
 - The **Audit log** in Admin, shown only to super admins (and only when the company's plan includes it). See
   [Admin console](admin-console.md).
-- A **Find** tab in the "Add or join a company" dialog, to search a company by handle and send a join request.
+- A **Find** tab in the "Create or join a company" dialog (Onboarding, and the workspace picker), to search a company by handle and send a join request.
 
 ### Acting as owner
 

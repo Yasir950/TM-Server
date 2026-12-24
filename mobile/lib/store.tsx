@@ -47,8 +47,19 @@ type ChatState = {
   // Closes a DM for this person only (it comes back with the next message, or when opened)
   closeDm: (channelId: string) => void;
   reload: () => Promise<void>;
+  // In-place switch, for the platform console (super admins open any company); everyone else uses enterCompany.
   // Resolves false when the switch was refused (not a member)
   switchCompany: (id: string) => Promise<boolean>;
+  // Several workspaces and none launched on this device since signing in: the picker comes first (as in Slack), and no
+  // workspace's calls or presence run until one is launched
+  needsPick: boolean;
+  openCompany: (id: string) => Promise<boolean>;
+  // Leaves this workspace for the picker (one workspace at a time, as in Slack)
+  switchWorkspace: () => Promise<void>;
+  // Opens another workspace (just created or joined, or a notification's): the app remounts in it
+  enterCompany: (id: string) => Promise<boolean>;
+  // While enterCompany runs: no screens, presence or call rooms
+  entering: boolean;
   channelTitle: (c?: Channel) => string;
 };
 
@@ -106,18 +117,39 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   }, []);
   const companyUnreadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // The workspace this device shows: its own choice (kept on the device), else the account's last-used one
-  // (profiles.current_company_id), else the first. Another device switching doesn't move this one.
+  // The workspace this device shows: the one launched last here (AsyncStorage; signing in or out forgets it, see
+  // forgetWorkspaceChoice), so after signing in someone with several workspaces picks one first, as in Slack. Another
+  // device switching doesn't move this one.
   const companyKey = `tm-company:${uid}`;
-  const activeCompanyRef = useRef<string | null | undefined>(undefined);
+  const activeCompanyRef = useRef<string | null>(null);
+  // The workspace launched on this device (null: none yet; undefined: not read from storage yet)
+  const launchedRef = useRef<string | null | undefined>(undefined);
+  // "Switch workspace" asked for the picker: a super admin, who otherwise opens straight into a company, sees it too
+  const pickAgainRef = useRef(false);
+  // Moving into another workspace: the app is unmounted until that workspace has loaded
+  const [entering, setEntering] = useState(false);
+  const [needsPick, setNeedsPick] = useState(false);
+  const remember = useCallback(
+    async (id: string) => {
+      launchedRef.current = id;
+      pickAgainRef.current = false;
+      setNeedsPick(false);
+      await AsyncStorage.setItem(companyKey, id).catch(() => {});
+    },
+    [companyKey],
+  );
   const pickCompany = useCallback(
-    async (cos: Company[], fallback: string | null) => {
-      if (activeCompanyRef.current === undefined) activeCompanyRef.current = await AsyncStorage.getItem(companyKey).catch(() => null);
+    async (cos: Company[], fallback: string | null, sa: boolean) => {
+      if (launchedRef.current === undefined) launchedRef.current = await AsyncStorage.getItem(companyKey).catch(() => null);
       const ids = new Set(cos.map((c) => c.id));
-      const co = [activeCompanyRef.current, fallback].find((id) => id && ids.has(id)) ?? cos[0]?.id ?? null;
+      // The launched workspace went away (left, removed, deactivated, deleted): pick again
+      if (launchedRef.current && !ids.has(launchedRef.current)) launchedRef.current = null;
+      // One workspace (or a super admin, who can open every company): nothing to choose
+      if (!launchedRef.current && (cos.length === 1 || (sa && !pickAgainRef.current && cos.length > 0))) launchedRef.current = sa && fallback && ids.has(fallback) ? fallback : cos[0].id;
+      const co = launchedRef.current ?? (fallback && ids.has(fallback) ? fallback : (cos[0]?.id ?? null));
+      setNeedsPick(!launchedRef.current && cos.length > 1);
       activeCompanyRef.current = co;
       setActiveCompany(co);
-      if (co) AsyncStorage.setItem(companyKey, co).catch(() => {});
       return co;
     },
     [companyKey],
@@ -133,7 +165,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
         supabase.rpc("is_super_admin"),
       ]);
       if ([rOwn, rCos, rSa].some((r) => r.error)) throw new Error("load failed");
-      const co = await pickCompany(rCos.data ?? [], rOwn.data?.current_company_id ?? null);
+      const co = await pickCompany(rCos.data ?? [], rOwn.data?.current_company_id ?? null, !!rSa.data);
       const [rProfs, rMems, rCounts, rPrev, rDir, rPlans] = await Promise.all([
         supabase.from("profiles").select("*"),
         supabase.from("channel_members").select("*").eq("user_id", uid),
@@ -256,12 +288,38 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       }
       activeCompanyRef.current = id;
       setActiveCompany(id);
-      await AsyncStorage.setItem(companyKey, id).catch(() => {});
+      await remember(id);
       await reload();
       return true;
     },
-    [reload, companyKey],
+    [reload, remember],
   );
+
+  // One workspace at a time, as in Slack: another workspace opens with the app unmounted (every screen, and this
+  // workspace's presence and call rooms) until it has loaded, then everything mounts fresh in it
+  const enterCompany = useCallback(
+    async (id: string) => {
+      setEntering(true);
+      try {
+        return await switchCompany(id);
+      } finally {
+        setEntering(false);
+      }
+    },
+    [switchCompany],
+  );
+
+  // From the picker (or a notification or call that belongs to a workspace): open it on this device, always
+  // remounting the app in it
+  const openCompany = enterCompany;
+
+  // "Switch workspace": back to the picker (which leaves this workspace's presence and call rooms), choosing again there
+  const switchWorkspace = useCallback(async () => {
+    launchedRef.current = null;
+    pickAgainRef.current = true;
+    setNeedsPick(true);
+    await AsyncStorage.removeItem(companyKey).catch(() => {});
+  }, [companyKey]);
 
   useEffect(() => {
     reload();
@@ -354,7 +412,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   }, [loaded, loadFailed, reload]);
 
   // Presence among this company's people only (private topic online:<company>, see can_use_topic in the database)
-  const presenceCompany = company?.id ?? null;
+  const presenceCompany = needsPick || entering ? null : (company?.id ?? null);
   useEffect(() => {
     if (!presenceCompany) return;
     const presence = supabase.channel(`online:${presenceCompany}`, { config: { private: true, presence: { key: uid } } });
@@ -513,10 +571,15 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
             closeDm,
             reload: reloadAll,
             switchCompany,
+            needsPick,
+            openCompany,
+            switchWorkspace,
+            enterCompany,
+            entering,
             channelTitle,
           }
         : null,
-    [uid, profiles, company, plan, companies, companyUnread, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, channelTitle],
+    [uid, profiles, company, plan, companies, companyUnread, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, entering, channelTitle],
   );
 
   if (!loaded || !value) return <>{typeof fallback === "function" ? fallback({ failed: loadFailed, retry: () => void reload() }) : fallback}</>;

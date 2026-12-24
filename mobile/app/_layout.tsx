@@ -13,6 +13,7 @@ import { enablePush, routeFor } from "@/lib/push";
 import { CallProvider } from "@/lib/calls";
 import CallOverlays from "@/components/CallOverlays";
 import SignIn from "@/components/SignIn";
+import { WorkspacePicker } from "@/components/WorkspacePicker";
 import { Button, useColors } from "@/components/ui";
 import { useFonts } from "@expo-google-fonts/inter";
 import { FONT, INTER_FONTS, Text } from "@/components/Text";
@@ -114,6 +115,7 @@ function App() {
         </View>
       )}
       <Signals />
+      <InWorkspace>
       <Stack screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, contentStyle: { backgroundColor: C.bg, paddingBottom: keyboard > 0 ? 0 : insets.bottom }, headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, ...ownInsets }} />
         <Stack.Screen name="c/[id]" options={ownInsets} />
@@ -140,7 +142,6 @@ function App() {
         <Stack.Screen name="tasks" options={{ title: "My tasks" }} />
         <Stack.Screen name="call/[id]" options={{ headerShown: false, presentation: "fullScreenModal", ...ownInsets }} />
         <Stack.Screen name="workspace" options={{ title: "Add a company", presentation: "modal" }} />
-        <Stack.Screen name="workspaces" options={{ title: "Workspaces", presentation: "modal" }} />
         <Stack.Screen name="company" options={{ title: "Company" }} />
         <Stack.Screen name="invite" options={{ title: "Invite people", presentation: "modal" }} />
         <Stack.Screen name="admin" options={{ title: "Admin" }} />
@@ -148,15 +149,25 @@ function App() {
         <Stack.Screen name="canvas/[id]" options={{ title: "Canvas" }} />
       </Stack>
       {!isExpoGo && <CallOverlays />}
+      </InWorkspace>
       </CallProvider>
     </ChatProvider>
     </NavThemeProvider>
   );
 }
 
+// The app proper only once a workspace is launched: with several and none launched since signing in, the picker
+// comes first (as in Slack). One workspace at a time: moving to another unmounts every screen until it has loaded, so
+// nothing of the old one carries over. Signals and the call layer stay mounted, so a notification or a call answered on
+// the phone's call screen can launch its workspace.
+function InWorkspace({ children }: { children: React.ReactNode }) {
+  const { needsPick, entering } = useChat();
+  return entering ? <Loading /> : needsPick ? <WorkspacePicker /> : <>{children}</>;
+}
+
 // Registers for push once signed in, and opens the conversation a tapped notification points at
 function Signals() {
-  const { uid, reload, switchCompany } = useChat();
+  const { uid, reload, enterCompany } = useChat();
   const url = Linking.useURL();
 
   // Invite links opened in the app (workchime://app?invite=…) join the company right away
@@ -165,9 +176,9 @@ function Signals() {
     if (!token) return;
     supabase.rpc("accept_invite", { p_token: token }).then(async ({ data, error }) => {
       if (error) Alert.alert("Couldn't join", friendlyError(error));
-      else if (!data || !(await switchCompany(data))) reload();
+      else if (!data || !(await enterCompany(data))) reload();
     });
-  }, [url, reload, switchCompany]);
+  }, [url, reload, enterCompany]);
 
   useEffect(() => {
     if (!isExpoGo) enablePush();
@@ -175,6 +186,15 @@ function Signals() {
 
   return isExpoGo ? null : <PushSignals />;
 }
+
+// One workspace at a time: leaving this one for another's notification is asked first
+const askSwitch = (name: string) =>
+  new Promise<boolean>((resolve) =>
+    Alert.alert(`Switch to ${name}?`, `This is in ${name}. You can only be in one workspace at a time.`, [
+      { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+      { text: "Switch", onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) }),
+  );
 
 // The workspace a notification belongs to, from its conversation or task: null when it can't be told
 async function companyOf(channel: string | null, task: string | null): Promise<string | null> {
@@ -186,21 +206,26 @@ async function companyOf(channel: string | null, task: string | null): Promise<s
 }
 
 function PushSignals() {
-  const { me, companies, switchCompany } = useChat();
+  const { me, companies, openCompany, needsPick } = useChat();
   const last = Notifications.useLastNotificationResponse();
   // Read when a notification is opened, not as dependencies: a switch changes them and must not reopen it
-  const here = useRef({ current: me.current_company_id, companies, switchCompany });
-  here.current = { current: me.current_company_id, companies, switchCompany };
+  const here = useRef({ current: me.current_company_id, companies, openCompany, needsPick });
+  here.current = { current: me.current_company_id, companies, openCompany, needsPick };
   useEffect(() => {
     const data = (last?.notification.request.content.data ?? {}) as { url?: string; kind?: string; channel?: string; from?: string; expires?: number };
     if (!last) return;
-    // From another of the user's workspaces: switch this device to it first, so the screen opens with its people
-    // and conversations, and a call joins that workspace's call room
+    // Opens the notification's workspace first: this one when the picker is still up, or (once asked: one workspace
+    // at a time) another. The screen then opens with its people and conversations, and a call joins that workspace's
+    // call room.
     const go = async (to: string, channel: string | null, task: string | null) => {
-      const { current, companies, switchCompany } = here.current;
+      const { current, companies, openCompany, needsPick } = here.current;
       const co = await companyOf(channel, task).catch(() => null);
-      if (co && co !== current && companies.some((c) => c.id === co)) await switchCompany(co);
-      router.push(to);
+      const target = co ? companies.find((c) => c.id === co) : undefined;
+      const launch = !!target && (co !== current || needsPick);
+      if (target && co !== current && !needsPick && !(await askSwitch(target.name))) return;
+      if (launch && target && !(await openCompany(target.id))) return;
+      // After a launch from the picker the screens mount first
+      setTimeout(() => router.push(to), launch ? 300 : 0);
     };
     // An incoming-call push opens the ring screen while the ring is still live; later it's just the conversation
     if (data.kind === "call" && data.channel) {

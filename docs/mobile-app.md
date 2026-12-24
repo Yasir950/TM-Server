@@ -9,7 +9,7 @@ interoperate with web and desktop. Bundle id / package: `app.workchime.mobile`, 
 
 Summarised from [mobile/README.md](../mobile/README.md) and the screens below:
 
-- Sign in and sign up through the browser (email and an emailed code, no password; see [Authentication](authentication.md)); create a workspace, join with an invite, or find one by handle; belong to several workspaces and switch between them (tap the workspace name on Home).
+- Sign in and sign up through the browser (email and an emailed code, no password; see [Authentication](authentication.md)); create a workspace, join with an invite, or find one by handle; belong to several workspaces, choosing one on the workspace picker after signing in and switching back to it from Home (tap the workspace name) or the You tab, one workspace at a time.
 - Home with search, Threads, Saved, Reminders, Meetings, Projects, My tasks, then Starred / Channels / DMs with unread and mention badges.
 - Conversations with realtime messages, formatting, threads, reactions, edit/delete/pin/save/mark unread, image/video/file
   uploads, voice clips, @mention and /command autocomplete, drafts, link previews, Block Kit and call summaries.
@@ -91,7 +91,7 @@ Expo Go…"). A development build (`eas build --profile development`, then `npx 
 | `(tabs)/index.tsx` | `/` | Home: search bar, Threads/Saved/Reminders/Meetings/Projects/Tasks shortcuts, starred, channels, DMs |
 | `(tabs)/dms.tsx` | `/dms` | Recent DMs with previews, and everyone else to start one with |
 | `(tabs)/activity.tsx` | `/activity` | Mentions and task notifications timeline |
-| `(tabs)/you.tsx` | `/you` | Status, pause notifications, profile, workspaces, company, admin, super admin |
+| `(tabs)/you.tsx` | `/you` | Status, pause notifications, profile, switch workspace, company, admin, super admin |
 | `c/[id].tsx` | `/c/:id` | Conversation; `?m=` scrolls to a message |
 | `t/[id].tsx` | `/t/:id` | Thread (parent + replies); `?c=` channel |
 | `details/[id].tsx` | `/details/:id` | Channel details, members, pins, files, incoming webhooks |

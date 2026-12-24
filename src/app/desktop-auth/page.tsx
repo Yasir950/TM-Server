@@ -8,6 +8,7 @@ import Auth from "@/components/Auth";
 import { LoadingScreen, Logo, btn, btnGhost } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
 import { appHref } from "@/lib/domains";
+import { ForwardArrow } from "@/components/icons";
 
 // Browser half of app sign-in, like Slack's: the desktop app (desktop/main.js) and the mobile app
 // (mobile/lib/browserSignIn.ts, which adds &app=mobile) open this page with ?state=…. Once the user is signed in here,
@@ -59,7 +60,7 @@ export default function DesktopAuth() {
     return (
       <Shell title={`Sign in to the ${APP_NAME} ${appName}`}>
         <p className="text-sm text-zinc-500">Open the {appName} and tap “Sign in with your browser” to start.</p>
-        <Link href={appHref("/")} className={`${btn} mt-6 inline-block`}>Go to {APP_NAME}</Link>
+        <Link href={appHref("/")} className={`${btn} group inline-flex items-center justify-center gap-2 mt-6`}>Go to {APP_NAME} <ForwardArrow /></Link>
       </Shell>
     );
   // The emailed code is entered right here, so the app's sign-in carries on in this tab
@@ -80,13 +81,13 @@ export default function DesktopAuth() {
       )}
       <div className="mt-6 flex flex-col items-center gap-3">
         {!go && !error && (
-          <button className={`${btn} px-6 py-2.5`} onClick={() => setGo(true)}>
-            Continue as {session.user.email}
+          <button className={`${btn} group inline-flex items-center justify-center gap-2 px-6 py-2.5`} onClick={() => setGo(true)}>
+            Continue as {session.user.email} <ForwardArrow />
           </button>
         )}
         {link && (
-          <a href={link} className={`${btn} px-6 py-2.5`}>
-            Open {APP_NAME}
+          <a href={link} className={`${btn} group inline-flex items-center justify-center gap-2 px-6 py-2.5`}>
+            Open {APP_NAME} <ForwardArrow />
           </a>
         )}
         {/* Local only: signing out everywhere would also end the session the desktop app just received. Not offered

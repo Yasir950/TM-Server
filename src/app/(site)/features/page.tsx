@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
-import type { IconName } from "@/components/icons";
+import { ForwardArrow, type IconName } from "@/components/icons";
 import { SIGN_UP, btnPrimary, btnOutline, Eyebrow, FeatureIcon, CtaBand } from "@/components/site/Site";
 
 export const metadata: Metadata = {
@@ -109,8 +109,8 @@ export default function Features() {
             From quick questions to face-to-face calls, {APP_NAME} has the tools for the way your team works.
           </p>
           <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href={SIGN_UP} className={btnPrimary}>
-              Get started
+            <Link href={SIGN_UP} className={`group ${btnPrimary}`}>
+              Get started <ForwardArrow />
             </Link>
             <Link href="/download" className={btnOutline}>
               Download the app

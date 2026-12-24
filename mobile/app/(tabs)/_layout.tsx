@@ -1,6 +1,7 @@
 import { ActionSheetIOS, Alert, Platform, Pressable, View, type ColorValue } from "react-native";
 import { Tabs, router } from "expo-router";
 import { dmClosed, useChat } from "@/lib/store";
+import { useSwitchWorkspace } from "@/lib/switchWorkspace";
 import { useColors } from "@/components/ui";
 import { FONT, Text } from "@/components/Text";
 import { Icon, type IconName } from "@/components/Icon";
@@ -22,6 +23,7 @@ const icon = (name: IconName) => ({ color }: { color: ColorValue }) => <Icon nam
 export default function TabsLayout() {
   const C = useColors();
   const { unread, threadUnread, channels, memberships, previews, company, companies, companyUnread, notifications } = useChat();
+  const switchWorkspace = useSwitchWorkspace();
   // Something new in another workspace: a dot beside the workspace name, which opens the switcher
   const elsewhere = companies.some((c) => c.id !== company?.id && (companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions));
   const activity =
@@ -37,13 +39,13 @@ export default function TabsLayout() {
         name="index"
         options={{
           title: company?.name ?? "Home",
-          // Tapping the workspace name switches workspace, as in Slack
+          // Tapping the workspace name switches workspace (back to the picker), as in Slack; one workspace: just the name
           headerTitle: ({ children, tintColor }) => (
-            <Pressable onPress={() => router.push(companies.length > 1 ? "/workspaces" : "/workspace")} hitSlop={8} accessibilityRole="button" accessibilityLabel={`${children}. Switch workspace${elsewhere ? ", new activity in another workspace" : ""}`} style={{ flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 240 }}>
+            <Pressable onPress={switchWorkspace ?? undefined} disabled={!switchWorkspace} hitSlop={8} accessibilityRole={switchWorkspace ? "button" : "header"} accessibilityLabel={`${children}. Switch workspace${elsewhere ? ", new activity in another workspace" : ""}`} style={{ flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 240 }}>
               <Text style={{ color: tintColor, fontSize: 17, fontFamily: FONT.semibold, flexShrink: 1 }} numberOfLines={1}>
                 {children}
               </Text>
-              <Icon name="chevron-down" size={16} color={typeof tintColor === "string" ? tintColor : "#fff"} />
+              {switchWorkspace && <Icon name="chevron-down" size={16} color={typeof tintColor === "string" ? tintColor : "#fff"} />}
               {elsewhere && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.redFill }} />}
             </Pressable>
           ),

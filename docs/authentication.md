@@ -32,7 +32,11 @@ Both email templates carry only the code (`{{ .Token }}`), never a link. Codes a
 | Confirm signup | A new account is created (when email confirmation is on) | [confirmation.html](../supabase/templates/confirmation.html) |
 | Magic Link | An existing account signs in (and new accounts when confirmation is off) | [magic_link.html](../supabase/templates/magic_link.html) |
 
-Codes expire after 10 minutes (`otp_expiry = 600`) and are 6 digits long (`otp_length = 6`). Supabase limits how often codes are sent and verified per address and IP (Auth > Rate limits).
+Codes expire after 10 minutes (`otp_expiry = 600`) and are 6 digits long (`otp_length = 6`; on the hosted project set Authentication > Sign In / Providers > Email > Email OTP Length to 6). The web app shows `NEXT_PUBLIC_AUTH_CODE_LENGTH` boxes, default 6, so the two must match. Supabase limits how often codes are sent and verified per address and IP (Auth > Rate limits).
+
+### Bot check (Cloudflare Turnstile)
+
+Before a sign-in or sign-up code is sent (Continue, "Create an account with this email", "Request a new code"), the page runs a Cloudflare Turnstile check (`useCaptcha` in [turnstile.ts](../src/lib/turnstile.ts)) and passes its single-use token to `signInWithOtp` as `captchaToken`. The widget is "interaction-only": most people never see it; when Cloudflare wants a tick, it appears under the form. Supabase verifies the token with the secret key, so with captcha protection on, a code request without a valid token is refused, including direct calls to Supabase that skip the page. Desktop and mobile sign in through this same page, so they get the check too. A failed check says "We couldn't check that you're human. Try again." Supabase's captcha support covers Turnstile and hCaptcha only, not Google reCAPTCHA.
 
 ### App sign-in through the browser (desktop and mobile)
 
@@ -75,12 +79,14 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser client |
 | `SUPABASE_SERVICE_ROLE_KEY` | Needed by `/api/desktop-auth`, so needed for desktop and mobile sign-in |
 | `EXPO_PUBLIC_WEB_URL` | Mobile: the web app origin whose `/desktop-auth` page it opens |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key for the bot check; unset turns the check off (local development) |
 
 **Hosted Supabase dashboard** (the repo's templates and `config.toml` are not synced to it):
 
 1. Authentication > Emails: paste [confirmation.html](../supabase/templates/confirmation.html) into "Confirm signup" and [magic_link.html](../supabase/templates/magic_link.html) into "Magic Link", with the subjects from `config.toml`. Until this is done, the emails contain links instead of codes and the code step can't be completed.
 2. Authentication > Providers > Email: set the email OTP expiry to 600 seconds and the length to 6.
 3. Check Authentication > Rate limits for emails sent per hour: every sign-in now sends an email.
+4. Authentication > Attack Protection: turn on captcha protection, choose Turnstile, and paste the Turnstile secret key. Deploy the site key (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`) first: once protection is on, a page without the key can't send codes.
 
 ## Limitations and notes
 

@@ -12,7 +12,7 @@ type Found = { id: string; name: string; logo_url: string | null; member_count: 
 export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
   const C = useColors();
   const field = useField();
-  const { reload, superAdmin, switchCompany } = useChat();
+  const { reload, superAdmin, enterCompany } = useChat();
   const [tab, setTab] = useState<"create" | "invite" | "find">("create");
   const [name, setName] = useState("");
   const [handle, setHandle] = useState("");
@@ -33,7 +33,7 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
     supabase.from("join_requests").select("company_id,status").then(({ data }) => setRequests(data ?? []));
   }, [superAdmin]);
 
-  // create_company and accept_invite answer with the company's id: open it on this device
+  // create_company and accept_invite answer with the company's id: open it on this device (the app remounts in it)
   const run = async (p: () => PromiseLike<{ data: unknown; error: { message: string; code?: string; details?: string } | null }>) => {
     if (busy) return;
     setError("");
@@ -43,7 +43,7 @@ export function WorkspaceForm({ onDone }: { onDone?: () => void }) {
       setBusy(false);
       return setError(friendlyError(error));
     }
-    if (typeof data !== "string" || !(await switchCompany(data))) await reload();
+    if (typeof data !== "string" || !(await enterCompany(data))) await reload();
     setBusy(false);
     onDone?.();
   };

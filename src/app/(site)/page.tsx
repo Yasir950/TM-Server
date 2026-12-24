@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
-import { Icon, type IconName } from "@/components/icons";
+import { ForwardArrow, Icon, type IconName } from "@/components/icons";
 import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
 import Reviews from "@/components/site/Reviews";
 import { SIGN_UP, NAVY, btnAccent, btnOutlineLight, btnPrimary, Eyebrow, FeatureIcon, Check, CtaBand } from "@/components/site/Site";
@@ -78,8 +78,8 @@ export default function Home() {
             email or spreadsheets to see where things stand.
           </p>
           <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href={SIGN_UP} className={btnAccent}>
-              Get started
+            <Link href={SIGN_UP} className={`group ${btnAccent}`}>
+              Get started <ForwardArrow />
             </Link>
             <Link href="/download" className={btnOutlineLight}>
               <Icon name="download" size={18} />

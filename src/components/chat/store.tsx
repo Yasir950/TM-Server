@@ -7,7 +7,7 @@ import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
-import { LoadingScreen, showAlert } from "../ui";
+import { askConfirm, LoadingScreen, showAlert } from "../ui";
 import { emitResync, onResync } from "./useMessages";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
@@ -39,7 +39,16 @@ type ChatState = {
   members: Record<string, Member>;
   // Platform operator: sees every company and is owner of each (supabase/migrations/*_super_admin.sql)
   superAdmin: boolean;
+  // In-place switch, for the platform console (super admins open any company); everyone else uses enterCompany
   switchCompany: (id: string) => Promise<boolean>;
+  // Several workspaces and none launched on this device since signing in: the workspace picker comes first (as in
+  // Slack), and no workspace's calls, presence or notifications run until one is launched
+  needsPick: boolean;
+  openCompany: (id: string) => Promise<boolean>;
+  // Leaves this workspace for the picker (one workspace at a time, as in Slack)
+  switchWorkspace: () => Promise<void>;
+  // Opens a workspace just created or joined: the app starts over in it
+  enterCompany: (id: string) => Promise<boolean>;
   // The docked right pane shows one of: a thread, a member's profile, or a channel's details
   // User whose profile is open
   memberCard: string | null;
@@ -186,6 +195,9 @@ function once(key: string) {
 
 // How long after a meeting starts invitees still get rung when they come online
 const RING_WINDOW = 10 * 60_000;
+// sessionStorage: this tab asked for the workspace picker ("Switch workspace"), so a super admin, who otherwise opens
+// straight into a company, sees it too
+const PICK_AGAIN = "tm-pick-again";
 const HEADS_UP = 5 * 60_000;
 
 // Soft two-note chime, generated so no audio asset is needed
@@ -255,9 +267,19 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [company, setCompany] = useState<Company | null>(null);
   const [plans, setPlans] = useState<Record<string, Plan>>({});
   const plan = company ? (plans[company.plan] ?? null) : null;
-  // Presence, rings and call rooms are scoped to this company
-  const realtimeCompany = company?.id ?? null;
+  const [needsPick, setNeedsPick] = useState(false);
+  // Read by the realtime handlers, which outlive the render that set it
+  const needsPickRef = useRef(needsPick);
+  useEffect(() => {
+    needsPickRef.current = needsPick;
+  }, [needsPick]);
+  // Presence, rings and call rooms are scoped to this company, and only once it is launched
+  const realtimeCompany = needsPick ? null : (company?.id ?? null);
   const [companies, setCompanies] = useState<Company[]>([]);
+  const companiesRef = useRef(companies);
+  useEffect(() => {
+    companiesRef.current = companies;
+  }, [companies]);
   const [companyUnread, setCompanyUnread] = useState<Record<string, { unread: number; mentions: number }>>({});
   const [members, setMembers] = useState<Record<string, Member>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
@@ -401,23 +423,47 @@ export function ChatProvider({ session, children }: { session: Session; children
     );
   }, []);
 
-  // The workspace this tab shows. A person can belong to several; each tab keeps its own (sessionStorage), and a new
-  // tab opens the one last used in this browser, else the account's last-used one (profiles.current_company_id).
+  // The workspace this tab shows. A person can belong to several. The one launched last on this device is remembered
+  // (localStorage, and sessionStorage so each tab keeps its own); signing in or out forgets it
+  // (forgetWorkspaceChoice), so after signing in someone with several workspaces picks one first, as in Slack.
   const companyKey = `tm-company:${uid}`;
   const activeCompanyRef = useRef<string | null>(null);
-  const pickCompany = useCallback(
-    (cos: Company[], fallback: string | null) => {
-      const ids = new Set(cos.map((c) => c.id));
-      let stored: (string | null)[] = [];
+  // The workspace launched in this tab (null: none yet)
+  const launchedRef = useRef<string | null | undefined>(undefined);
+  const remember = useCallback(
+    (id: string) => {
+      launchedRef.current = id;
       try {
-        stored = [sessionStorage.getItem(companyKey), localStorage.getItem(companyKey)];
+        sessionStorage.setItem(companyKey, id);
+        localStorage.setItem(companyKey, id);
+        sessionStorage.removeItem(PICK_AGAIN);
       } catch {}
-      const co = [activeCompanyRef.current, ...stored, fallback].find((id) => id && ids.has(id)) ?? cos[0]?.id ?? null;
+      setNeedsPick(false);
+    },
+    [companyKey],
+  );
+  const pickCompany = useCallback(
+    (cos: Company[], fallback: string | null, sa: boolean) => {
+      const ids = new Set(cos.map((c) => c.id));
+      if (launchedRef.current === undefined) {
+        let stored: (string | null)[] = [];
+        try {
+          stored = [sessionStorage.getItem(companyKey), localStorage.getItem(companyKey)];
+        } catch {}
+        launchedRef.current = stored.find((id) => id && ids.has(id)) ?? null;
+      }
+      // The launched workspace went away (left, removed, deactivated, deleted): pick again
+      if (launchedRef.current && !ids.has(launchedRef.current)) launchedRef.current = null;
+      // One workspace (or a super admin, who can open every company, unless they asked for the picker): nothing to choose
+      let again = false;
+      try {
+        again = !!sessionStorage.getItem(PICK_AGAIN);
+      } catch {}
+      if (!launchedRef.current && (cos.length === 1 || (sa && !again && cos.length > 0))) launchedRef.current = (sa && fallback && ids.has(fallback) ? fallback : cos[0].id);
+      const co = launchedRef.current ?? (fallback && ids.has(fallback) ? fallback : (cos[0]?.id ?? null));
+      setNeedsPick(!launchedRef.current && cos.length > 1);
       activeCompanyRef.current = co;
       setActiveCompany(co);
-      try {
-        if (co) sessionStorage.setItem(companyKey, co);
-      } catch {}
       return co;
     },
     [companyKey],
@@ -434,7 +480,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     // Every company the user is active in (super admins: every company)
     const mine = cos ?? [];
     const before = activeCompanyRef.current;
-    const co = pickCompany(mine, own?.current_company_id ?? null);
+    const co = pickCompany(mine, own?.current_company_id ?? null, !!sa);
     // The workspace on screen went away (left, removed, deactivated, deleted) and another one took its place:
     // nothing open belongs to it any more
     if (before && co && before !== co) {
@@ -516,9 +562,8 @@ export function ChatProvider({ session, children }: { session: Session; children
       }
       activeCompanyRef.current = id;
       setActiveCompany(id);
+      remember(id);
       try {
-        sessionStorage.setItem(companyKey, id);
-        localStorage.setItem(companyKey, id);
         // The last conversation belongs to the workspace being left
         localStorage.removeItem("tm:active");
       } catch {}
@@ -534,7 +579,54 @@ export function ChatProvider({ session, children }: { session: Session; children
       await reload();
       return true;
     },
-    [reload, resetNavigation, companyKey],
+    [reload, resetNavigation, remember],
+  );
+
+  // One workspace at a time, as in Slack: opening another one starts the app over in it (a fresh page), so nothing of
+  // the one before (realtime rooms, a call, open panes, half-loaded data) carries over. `search` is a link to open there.
+  const enterCompany = useCallback(
+    async (id: string, search = "") => {
+      const { error } = await supabase.rpc("switch_company", { p_company: id });
+      if (error) {
+        showAlert(error.message);
+        return false;
+      }
+      try {
+        sessionStorage.setItem(companyKey, id);
+        localStorage.setItem(companyKey, id);
+        sessionStorage.removeItem(PICK_AGAIN);
+        // The last conversation belongs to the workspace being left
+        if (id !== activeCompanyRef.current) localStorage.removeItem("tm:active");
+      } catch {}
+      location.replace(appPath("/") + search);
+      return true;
+    },
+    [companyKey],
+  );
+
+  // From the workspace picker: open this workspace, always starting the app over in it
+  const openCompany = enterCompany;
+
+  // "Switch workspace": back to the picker on a fresh page (which also leaves any call), choosing again from there
+  const switchWorkspace = useCallback(async () => {
+    if (live.current.huddle && !(await askConfirm(`You'll leave the ${call} you're in.`, { title: "Switch workspace?", confirmLabel: "Switch" }))) return;
+    try {
+      sessionStorage.removeItem(companyKey);
+      localStorage.removeItem(companyKey);
+      sessionStorage.setItem(PICK_AGAIN, "1");
+    } catch {}
+    location.replace(appPath("/"));
+  }, [companyKey]);
+
+  // A link or notification from another of the user's workspaces: ask before leaving this one (none launched yet,
+  // behind the picker: just open it there)
+  const offerCompany = useCallback(
+    async (id: string, params: URLSearchParams) => {
+      const name = companiesRef.current.find((c) => c.id === id)?.name ?? "another workspace";
+      if (!needsPickRef.current && !(await askConfirm(`This is in ${name}. You can only be in one workspace at a time${live.current.huddle ? `, and you'll leave the ${call} you're in` : ""}.`, { title: `Switch to ${name}?`, confirmLabel: "Switch" }))) return;
+      enterCompany(id, `?${params}`);
+    },
+    [enterCompany],
   );
 
   const markThreadRead = useCallback(
@@ -686,6 +778,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       if (ringId && from && live.current.huddle !== ringId) {
         const where = params.get("where") ?? `a ${call}`;
         const showRing = () => {
+          if (activeCompanyRef.current) remember(activeCompanyRef.current);
           setHuddleTitles((t) => ({ ...t, [ringId]: where }));
           setRing({ channelId: ringId, from, title: where });
         };
@@ -697,9 +790,10 @@ export function ChatProvider({ session, children }: { session: Session; children
             .select("company_id")
             .eq("id", ringId)
             .maybeSingle()
-            .then(async ({ data }) => {
-              if (data && data.company_id !== activeCompanyRef.current && !(await switchCompany(data.company_id))) return;
-              showRing();
+            .then(({ data }) => {
+              if (!data) return;
+              if (data.company_id === activeCompanyRef.current) showRing();
+              else offerCompany(data.company_id, new URLSearchParams({ ring: ringId, from, where }));
             });
       }
       const task = params.get("task");
@@ -707,20 +801,23 @@ export function ChatProvider({ session, children }: { session: Session; children
       const c = params.get("c");
       if (!c) return false;
       const open = () => {
+        // A link or notification in the workspace behind the picker opens it straight away
+        if (activeCompanyRef.current) remember(activeCompanyRef.current);
         setActive(c, params.get("m"));
         const t = params.get("t");
         if (t) setThread({ id: t, channelId: c });
       };
       if (live.current.channels[c]) return open(), true;
-      // Maybe in another of the user's workspaces (a notification from there): switch to it first
+      // Maybe in another of the user's workspaces (a notification from there): offer to switch to it
       supabase
         .from("channels")
         .select("company_id")
         .eq("id", c)
         .maybeSingle()
-        .then(async ({ data }) => {
-          if (data && data.company_id !== activeCompanyRef.current && !(await switchCompany(data.company_id))) return;
-          open();
+        .then(({ data }) => {
+          if (!data) return;
+          if (data.company_id === activeCompanyRef.current) open();
+          else offerCompany(data.company_id, params);
         });
       return true;
     },
@@ -817,8 +914,8 @@ export function ChatProvider({ session, children }: { session: Session; children
         const msg = m as Message;
         const { activeId, memberships, channels, profiles } = live.current;
         const mem = memberships[msg.channel_id];
-        // Somewhere else, maybe another workspace: refresh the switcher's badges (batched)
-        if (!mem) {
+        // Somewhere else, maybe another workspace, or nothing launched yet: refresh the badges (batched)
+        if (!mem || needsPickRef.current) {
           if (msg.user_id !== uid || msg.bot_name) {
             clearTimeout(companyUnreadTimer.current);
             companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
@@ -1379,6 +1476,10 @@ export function ChatProvider({ session, children }: { session: Session; children
             members,
             superAdmin,
             switchCompany,
+            needsPick,
+            openCompany,
+            switchWorkspace,
+            enterCompany,
             memberCard,
             showMember,
             channelDetails,
@@ -1441,7 +1542,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, companyUnread, members, superAdmin, switchCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, companyUnread, members, superAdmin, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

@@ -212,10 +212,12 @@ token_verifications = 30
 web3 = 30
 
 # Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
+# Bot check before codes are sent (src/lib/turnstile.ts). Off locally; to try it, uncomment with Cloudflare's test
+# secret 1x0000000000000000000000000000000AA and set NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA.
 # [auth.captcha]
 # enabled = true
-# provider = "hcaptcha"
-# secret = ""
+# provider = "turnstile"
+# secret = "env(SUPABASE_AUTH_CAPTCHA_SECRET)"
 
 [auth.email]
 # Allow/disallow the email provider. When false, users can't sign up or sign in with email.

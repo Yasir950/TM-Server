@@ -8,7 +8,7 @@ import { plural } from "@/lib/format";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
-import { Icon } from "../icons";
+import { ForwardArrow, Icon } from "../icons";
 import { CALL } from "@/lib/brand";
 import { appHref, appPath } from "@/lib/domains";
 import { useResolvedTheme } from "@/lib/theme";
@@ -126,7 +126,7 @@ const Card = ({ title, children }: { title: string; children: React.ReactNode })
 // Onboarding: shown until the user belongs to a company -------------------
 
 export function Onboarding({ onClose }: { onClose?: () => void }) {
-  const { me, reload, superAdmin, switchCompany } = useChat();
+  const { me, reload, superAdmin, enterCompany } = useChat();
   const dark = useResolvedTheme() === "dark";
   const [tab, setTab] = useState<"create" | "invite" | "find">("create");
   const [name, setName] = useState("");
@@ -164,15 +164,17 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
     supabase.from("join_requests").select("company_id,status,created_at").then(({ data }) => setRequests(data ?? []));
   }, [superAdmin]);
 
-  // create_company and accept_invite answer with the company's id: open it (in this tab; other tabs and devices
-  // stay where they are)
+  // create_company and accept_invite answer with the company's id: open it, starting the app over in it (in this
+  // tab; other tabs and devices stay where they are)
   const run = async (p: () => PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
     if (busy) return false;
     setError("");
     setBusy(true);
     const { data, error } = await p();
     if (error) return setBusy(false), setError(friendlyError(error)), false;
-    if (typeof data !== "string" || !(await switchCompany(data))) await reload();
+    // On success the page starts over, so the button stays busy
+    if (typeof data === "string" && (await enterCompany(data))) return true;
+    await reload();
     setBusy(false);
     onClose?.();
     return true;
@@ -274,9 +276,95 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
   );
 }
 
+// Workspace picker: after signing in with several workspaces, one is chosen before the app opens (as in Slack), so
+// calls, presence and notifications only ever run in the launched one. Chat shows it while the store's needsPick is set.
+export function WorkspacePicker() {
+  const { companies, companyUnread, openCompany } = useChat();
+  const dark = useResolvedTheme() === "dark";
+  const [email, setEmail] = useState("");
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [opening, setOpening] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setEmail(data.session?.user.email ?? ""));
+  }, []);
+  const ids = companies.map((c) => c.id).join();
+  useEffect(() => {
+    let live = true;
+    Promise.all(
+      companies.map(async (c) => {
+        const { count } = await supabase.from("company_members").select("user_id", { count: "exact", head: true }).eq("company_id", c.id).eq("status", "active");
+        return [c.id, count ?? 0] as const;
+      }),
+    ).then((rows) => live && setCounts(Object.fromEntries(rows)));
+    return () => {
+      live = false;
+    };
+    // companies is a new array on every reload; the ids say whether the list changed
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids]);
+
+  const open = async (id: string) => {
+    if (opening) return;
+    setOpening(id);
+    if (!(await openCompany(id))) setOpening(null);
+  };
+
+  return (
+    <div className="tm-screen flex flex-col items-center justify-center-safe overflow-y-auto bg-gradient-to-b from-tm-blue-light to-tm-surface px-4 py-12">
+      <Logo height={48} light={dark} />
+      <h1 className="mt-8 text-center text-3xl font-bold sm:text-4xl">Welcome back!</h1>
+      <p className="mt-2 max-w-md text-center text-zinc-600">Choose a workspace to get started.</p>
+      <div className="tm-raised mt-8 w-full max-w-lg overflow-hidden rounded-2xl border border-tm-line bg-tm-card">
+        {/* The app's navy chrome (top bar, rail, sidebar) heads the list */}
+        <div className="bg-tm-rail px-5 py-3 text-sm text-white/70">
+          Workspaces for <b className="text-white">{email}</b>
+        </div>
+        <ul className="divide-y divide-tm-line">
+          {companies.map((c) => {
+            const badge = companyUnread[c.id];
+            return (
+              <li key={c.id} className="flex items-center gap-4 px-5 py-4 transition hover:bg-tm-blue-light/50">
+                <CompanyLogo company={c} size={48} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-lg font-semibold">{c.name}</div>
+                  <div className="flex items-center gap-2 text-sm text-zinc-500">
+                    {c.id in counts && <span>{plural(counts[c.id], "member")}</span>}
+                    {badge?.mentions ? (
+                      <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{plural(badge.mentions, "mention")}</span>
+                    ) : badge?.unread ? (
+                      <span className="font-medium text-tm-blue">New messages</span>
+                    ) : null}
+                  </div>
+                </div>
+                <button className={`${btn} group inline-flex items-center justify-center gap-2 shrink-0 px-5`} disabled={!!opening} onClick={() => open(c.id)} aria-label={`Open ${c.name}`}>
+                  {opening === c.id ? "Opening…" : <>Open <ForwardArrow /></>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className="mt-6 flex w-full max-w-lg flex-col items-center gap-3 rounded-2xl border border-tm-blue/15 bg-tm-card/70 px-5 py-4 text-center sm:flex-row sm:text-left">
+        <p className="flex-1 text-sm text-zinc-600">Want to use Workchime with a different team?</p>
+        <button className={`${btnGhost} shrink-0`} onClick={() => setAdding(true)}>
+          Create or join a company
+        </button>
+      </div>
+      <p className="mt-6 text-sm text-zinc-500">
+        Not seeing your workspace?{" "}
+        <button className="font-semibold text-tm-blue hover:underline" onClick={signOut}>
+          Try a different email
+        </button>
+      </p>
+      {adding && <Onboarding onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+
 // Accepts an invite opened from a link (saved before sign-in by lib/supabase)
 export function InviteFromUrl() {
-  const { reload, switchCompany } = useChat();
+  const { reload, enterCompany } = useChat();
   const [token, setToken] = useState<string | null>(readInvite);
   const [info, setInfo] = useState<{ company_name: string; company_logo: string | null; role: Role; valid: boolean } | null>(null);
   const [error, setError] = useState("");
@@ -307,7 +395,7 @@ export function InviteFromUrl() {
                 const { data, error } = await supabase.rpc("accept_invite", { p_token: token });
                 if (error) return setError(friendlyError(error));
                 close();
-                if (!data || !(await switchCompany(data))) await reload();
+                if (!data || !(await enterCompany(data))) await reload();
               }}
             >
               Join {info.company_name}
@@ -319,14 +407,17 @@ export function InviteFromUrl() {
   );
 }
 
-// Top bar workspace switcher -----------------------------------------------
+// Top bar workspace menu ----------------------------------------------------
 
+// One workspace at a time, as in Slack: the menu is about this workspace, and "Switch workspace" goes back to the
+// picker instead of hopping between workspaces in place (which left calls and realtime rooms of the old one behind).
+// Creating or joining another company is offered on the picker, not here.
 export function CompanySwitcher() {
-  const { company, companies, companyUnread, switchCompany, setView } = useChat();
+  const { company, companies, companyUnread, switchWorkspace, setView } = useChat();
   const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-  // Something new in another workspace: a dot on the logo, like the badges beside each workspace in the menu
-  const elsewhere = companies.some((c) => c.id !== company?.id && (companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions));
+  // Something new in another workspace: a dot on the logo, and a line in the menu
+  const others = companies.filter((c) => c.id !== company?.id);
+  const elsewhere = others.some((c) => companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions);
   return (
     <div className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-white/10">
@@ -340,32 +431,20 @@ export function CompanySwitcher() {
       </button>
       {open && (
         <div className="tm-pop tm-float absolute top-10 left-0 z-40 w-64 max-w-[calc(100vw-1rem)] rounded-2xl bg-tm-card p-2 text-sm" onMouseLeave={() => setOpen(false)}>
-          <div className="max-h-[60vh] overflow-y-auto">
-            {companies.map((c) => {
-              const badge = c.id === company?.id ? null : companyUnread[c.id];
-              return (
-                <button key={c.id} onClick={() => (setOpen(false), c.id !== company?.id && switchCompany(c.id))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-tm-blue-light">
-                  <CompanyLogo company={c} size={22} />
-                  <span className={`flex-1 truncate text-left ${badge?.unread ? "font-semibold" : ""}`}>{c.name}</span>
-                  {badge?.mentions ? (
-                    <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white" aria-label={`${badge.mentions} mentions`}>{badge.mentions}</span>
-                  ) : badge?.unread ? (
-                    <span className="h-2 w-2 rounded-full bg-zinc-400" aria-label="Unread messages" />
-                  ) : null}
-                  {c.id === company?.id && <span className="text-tm-blue">✓</span>}
-                </button>
-              );
-            })}
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <CompanyLogo company={company} size={28} />
+            <span className="flex-1 truncate font-semibold">{company?.name}</span>
           </div>
           <div className="my-1 h-px bg-tm-line" />
           <button onClick={() => (setOpen(false), setView("company"))} className="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">Company details</button>
-          <button onClick={() => (setOpen(false), setAdding(true))} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">
-            <Icon name="plus" size={15} className="text-zinc-500" />
-            Add or join a company
-          </button>
+          {others.length > 0 && (
+            <button onClick={() => (setOpen(false), switchWorkspace())} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-tm-blue-light">
+              <span className="flex-1">Switch workspace…</span>
+              {elsewhere && <span className="h-2 w-2 rounded-full bg-red-600" aria-label="New activity in another workspace" />}
+            </button>
+          )}
         </div>
       )}
-      {adding && <Onboarding onClose={() => setAdding(false)} />}
     </div>
   );
 }

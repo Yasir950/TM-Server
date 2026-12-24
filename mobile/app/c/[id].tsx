@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, View } from "react-native";
 import { Text } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useChat } from "@/lib/store";
@@ -15,7 +15,7 @@ import { isExpoGo } from "@/lib/runtime";
 export default function ChannelScreen() {
   const C = useColors();
   const { id, m } = useLocalSearchParams<{ id: string; m?: string }>();
-  const { me, uid, channels, channelTitle, dmMembers, meetings, companies, switchCompany } = useChat();
+  const { me, uid, channels, channelTitle, dmMembers, meetings, companies, enterCompany } = useChat();
   const now = useNow(15_000);
   const { huddles } = useCall();
   // A permalink, search result or archived channel can open a channel this person isn't in, which the store doesn't
@@ -32,15 +32,32 @@ export default function ChannelScreen() {
       .maybeSingle()
       .then(async ({ data }) => {
         if (!live) return;
-        // In another of the user's workspaces (a notification or link from there): switch this device to it. The
-        // conversation then arrives with the reload, or this runs again for the new workspace.
-        if (data && data.company_id !== me.current_company_id && companies.some((co) => co.id === data.company_id) && (await switchCompany(data.company_id))) return;
+        // In another of the user's workspaces (a link from there): one workspace at a time, so ask before moving this
+        // device to it. The app then remounts in that workspace, where the conversation is the user's own.
+        const other = data && data.company_id !== me.current_company_id ? companies.find((co) => co.id === data.company_id) : undefined;
+        if (other) {
+          const go = await new Promise<boolean>((resolve) =>
+            Alert.alert(`Switch to ${other.name}?`, `This is in ${other.name}. You can only be in one workspace at a time.`, [
+              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+              { text: "Switch", onPress: () => resolve(true) },
+            ], { cancelable: true, onDismiss: () => resolve(false) }),
+          );
+          if (!go) {
+            if (live) router.canGoBack() ? router.back() : router.replace("/");
+            return;
+          }
+          const to = `/c/${id}${m ? `?m=${m}` : ""}`;
+          if (await enterCompany(other.id)) setTimeout(() => router.push(to as never), 300);
+          return;
+        }
         if (live) setOutside(data && data.company_id === me.current_company_id ? (data as Channel) : null);
       });
     return () => {
       live = false;
     };
-  }, [id, known, me.current_company_id, companies, switchCompany]);
+    // m is read once, when the link opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, known, me.current_company_id, companies, enterCompany]);
   const c = known ?? outside ?? undefined;
   const inCall = huddles[id]?.length ?? 0;
   // A live meeting here already has its own banner with a Join button: no second "Join" strip under it

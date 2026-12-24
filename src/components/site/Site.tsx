@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL } from "@/lib/brand";
-import { Icon, type IconName } from "@/components/icons";
+import { ForwardArrow, Icon, type IconName } from "@/components/icons";
 import { appHref } from "@/lib/domains";
 import { MobileMenu } from "./MobileMenu";
 
@@ -64,8 +64,8 @@ export function Header() {
           <Link href={SIGN_IN} className="px-3 py-2 text-[15px] font-semibold text-zinc-800 transition hover:text-tm-blue">
             Sign in
           </Link>
-          <Link href={SIGN_UP} className={btnPrimary}>
-            Get started
+          <Link href={SIGN_UP} className={`group ${btnPrimary}`}>
+            Get started <ForwardArrow />
           </Link>
         </div>
         {/* Phones: a disclosure menu that closes itself once a link is tapped */}
@@ -86,8 +86,8 @@ export function Header() {
               <Link href={SIGN_IN} className={btnOutline}>
                 Sign in
               </Link>
-              <Link href={SIGN_UP} className={btnPrimary}>
-                Get started
+              <Link href={SIGN_UP} className={`group ${btnPrimary}`}>
+                Get started <ForwardArrow />
               </Link>
             </div>
           </div>
@@ -262,8 +262,8 @@ export function CtaBand() {
           <h2 className="mx-auto max-w-2xl text-3xl font-bold tracking-tight text-white sm:text-5xl">Bring your team together on {APP_NAME}</h2>
           <p className="mx-auto mt-5 max-w-xl text-lg text-white/70">Create a company workspace in a minute, invite your teammates with a link, and start talking.</p>
           <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-            <Link href={SIGN_UP} className={btnAccent}>
-              Get started
+            <Link href={SIGN_UP} className={`group ${btnAccent}`}>
+              Get started <ForwardArrow />
             </Link>
             <Link href="/download" className={btnOutlineLight}>
               <Icon name="download" size={18} />

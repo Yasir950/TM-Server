@@ -8,7 +8,7 @@ import { InCallIcon } from "./InCall";
 import { useChat, useCloseDm, type DetailsTab } from "./store";
 import { usageChanged } from "./Plan";
 import { isGeneral } from "./commands";
-import { ChannelIcon, Icon, type IconName } from "../icons";
+import { ChannelIcon, ForwardArrow, Icon, type IconName } from "../icons";
 import { domainHref } from "@/lib/domains";
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9_\s-]/g, "");
@@ -182,8 +182,8 @@ export function BrowseChannels({ onClose }: { onClose: () => void }) {
                 {c.topic && ` · ${c.topic}`}
               </div>
             </div>
-            <button className={memberships[c.id] || c.archived ? btnGhost : btn} onClick={() => open(c)} disabled={!!joining} aria-busy={joining === c.id}>
-              {joining === c.id ? "Joining…" : memberships[c.id] ? "Open" : c.archived ? "View" : "Join"}
+            <button className={`${memberships[c.id] || c.archived ? btnGhost : btn} group inline-flex items-center justify-center gap-2`} onClick={() => open(c)} disabled={!!joining} aria-busy={joining === c.id}>
+              {joining === c.id ? "Joining…" : memberships[c.id] ? <>Open <ForwardArrow /></> : c.archived ? "View" : "Join"}
             </button>
           </li>
         ))}

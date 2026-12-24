@@ -7,7 +7,7 @@ import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { CompanyLogo } from "./Company";
-import { ChannelIcon, Icon, type IconName } from "../icons";
+import { ChannelIcon, ForwardArrow, Icon, type IconName } from "../icons";
 import { APP_NAME, RAIL } from "@/lib/brand";
 import { signOut } from "@/lib/push";
 import type { Review } from "@/lib/reviews";
@@ -549,7 +549,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
                   <option value="pro">Pro</option>
                   <option value="enterprise">Enterprise</option>
                 </select>
-                <button className={btn} onClick={() => enter(c.id)}>Open</button>
+                <button className={`${btn} group inline-flex items-center justify-center gap-2`} onClick={() => enter(c.id)}>Open <ForwardArrow /></button>
                 <button className={`${btnGhost} text-red-600`} onClick={() => remove(c)} title="Delete company">
                   <Icon name="trash" size={16} />
                 </button>
