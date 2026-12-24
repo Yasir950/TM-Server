@@ -2,14 +2,16 @@
 # so it repeats their rules. Only mobile/ is built; the web app, desktop app and their outputs stay home.
 node_modules/
 .git/
-.next/
-.vercel/
-.github/
-.vscode/
-desktop/
-public/
-src/
-supabase/
+# Anchored with a leading /: a bare "src/" also matched mobile/modules/*/android/src, so local native modules were
+# uploaded without their sources and the Android build failed (Unresolved reference 'FullScreenIntentModule').
+/.next/
+/.vercel/
+/.github/
+/.vscode/
+/desktop/
+/public/
+/src/
+/supabase/
 *.tsbuildinfo
 *.log
 
@@ -29,3 +31,4 @@ mobile/.expo/
 mobile/dist/
 mobile/ios/
 mobile/android/
+mobile/modules/*/android/build/

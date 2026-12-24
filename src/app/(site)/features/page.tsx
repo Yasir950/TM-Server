@@ -6,7 +6,7 @@ import { SIGN_UP, btnPrimary, btnOutline, Eyebrow, FeatureIcon, CtaBand } from "
 
 export const metadata: Metadata = {
   title: "Features",
-  description: `Everything in ${APP_NAME}: a project and task tracker, channels, threads, Meet calls, canvases, clips, AI summaries, workflows, webhooks and enterprise admin controls.`,
+  description: `Everything in ${APP_NAME}: a project and task tracker, channels, threads, Meet calls, canvases, clips, AI summaries and writing help, employee tracking, workflows, webhooks, multiple workspaces, email-code sign-in and admin controls, on web, desktop and mobile.`,
 };
 
 type Group = { id: string; eyebrow: string; title: string; intro: string; items: [IconName, string, string][] };
@@ -33,7 +33,7 @@ const groups: Group[] = [
     intro: "Channels keep work out in the open; threads and DMs keep the side conversations tidy.",
     items: [
       ["messages", "Public and private channels", "Create channels for teams, projects and topics. Browse, join, star, mute and set a topic for each."],
-      ["dms", "Direct and group messages", "Message one person or a group of up to nine, and turn a group DM into a channel when it outgrows it."],
+      ["dms", "Direct and group messages", "Message one person or a group of up to nine, keep notes, links and drafts in a DM with yourself, and turn a group DM into a private channel when it outgrows it."],
       ["unread", "Threads", "Reply in a side panel without derailing the channel. Follow threads and see unread replies in one view."],
       ["at", "Mentions and reactions", "@mention people with autocomplete, react with any emoji, and format messages with rich text and code."],
       ["search", "Search, pins and saved items", "Find any message, pin the important ones to the channel, and save others for later."],
@@ -46,7 +46,7 @@ const groups: Group[] = [
     title: "Calls without the meeting links",
     intro: "Every channel and DM can start a Meet: voice, video and screen sharing, right next to the conversation.",
     items: [
-      ["video", "Voice and video calls", "Start a call in any conversation and see who's already in it before you join."],
+      ["video", "Voice and video calls", "Start a call in any conversation and see who's already in it before you join. 1:1 on Free, up to 10 people on Pro."],
       ["monitorUp", "Screen sharing", "Share a window or your whole screen to walk the team through work."],
       ["hand", "Reactions and raised hands", "React without unmuting and raise a hand to take your turn."],
       ["calendar", "Scheduled meetings", "Book a Meet for a set time. When it starts, everyone invited gets rung in and the channel is notified."],
@@ -79,7 +79,35 @@ const groups: Group[] = [
       ["code", "Rich bot messages", "Format webhook messages with headers, sections, images, context and link buttons."],
       ["codeBlock", "Events API", "Receive signed callbacks when messages are posted, channels are created or people join, and build your own integrations."],
       ["type", "Slash commands", "Type /remind, /status, /dnd, /invite, /summarize and more to get things done without leaving the keyboard."],
-      ["messages", "AI summaries", "Summarize a channel or thread to catch up fast, limited to the messages you can see."],
+      ["zap", "AI summaries and writing help", "Summarize a channel or thread to catch up fast, limited to the messages you can see, or have AI improve, shorten or retone your draft before you send it."],
+    ],
+  },
+  {
+    id: "tracking",
+    eyebrow: "Employee tracking",
+    title: "Know how the work day went",
+    intro: "For remote and hybrid teams on Pro and Enterprise: screenshots and active time from the people you choose, captured by the Windows and macOS desktop apps, and never in secret.",
+    items: [
+      ["monitor", "Screenshots while people work", "The desktop app captures every screen every 5, 10, 15, 20, 30 or 60 minutes, only while a tracked member is active."],
+      ["clock", "Active and idle time", "Activity is checked every 15 seconds, so each screenshot shows how much of the interval was active and each day adds up to real hours."],
+      ["users", "Choose who is tracked", "Owners and admins turn tracking on in Admin and pick members one by one, or track everyone."],
+      ["calendar", "Daily review and summary email", "Browse any day by member and hour, open each screenshot full size, and get a daily email with everyone's hours."],
+      ["eye", "Transparent for your team", "Tracked members get a notification and a banner, can see their own screenshots, and the tray shows whenever tracking is on."],
+      ["trash", "Deleted on schedule", "Screenshots are stored privately and deleted automatically after 7 days to a year, as you choose. Admins can delete any of them sooner."],
+    ],
+  },
+  {
+    id: "platforms",
+    eyebrow: "Web, desktop and mobile",
+    title: "The same workspace on every device",
+    intro: "Your messages, calls and tasks stay in sync whether you're in the browser, at your desk or on your phone.",
+    items: [
+      ["home", "In any browser", "Use the full app in Chrome, Edge, Firefox or Safari, with notifications even when the tab is closed."],
+      ["monitor", "Desktop for Windows and macOS", "Stays in the tray, opens at login, rings for calls over other apps, shows an unread badge and updates itself."],
+      ["phone", "Native iPhone and Android app", "Channels, DMs, calls with a native ring screen, meetings, projects, admin tools and push notifications."],
+      ["lock", "Sign in with an emailed code", "Enter a one-time code we email you. The desktop and mobile apps sign in through your browser, and already signed-in browsers just tap Continue."],
+      ["users", "One account, many workspaces", "Pick a workspace after signing in and switch from the menu. Unread dots tell you when another workspace needs you."],
+      ["bell", "Calls and alerts that reach you", "Incoming calls and scheduled meetings ring on your phone and desktop, even when the app is closed."],
     ],
   },
   {
@@ -88,12 +116,15 @@ const groups: Group[] = [
     title: "Enterprise controls, built in",
     intro: "Everything an organization needs to run its workspace and keep information where it belongs.",
     items: [
-      ["users", "Company workspaces", "Separate companies with their own members, channels and profiles. Invite by email or link and approve join requests."],
-      ["shield", "Roles", "Owners, admins and members, enforced by row-level security in the database rather than only in the app."],
+      ["users", "Multiple workspaces", "Each company has its own members, channels, projects and plan. One account can belong to several and switch between them."],
+      ["lock", "Secure, bot-checked sign-in", "Sign-in and sign-up use one-time codes sent by email, behind a Cloudflare bot check that keeps automated sign-ups out."],
+      ["userPlus", "Invites, guests and domains", "Invite by email, CSV or link, approve join requests, add guests on Pro, and let people with your company email domain join automatically."],
+      ["shield", "Roles", "Owners, admins, members and guests, enforced by row-level security in the database rather than only in the app."],
       ["wrench", "SCIM 2.0 provisioning", "Create, update and deactivate users automatically from your identity provider."],
       ["eyeOff", "Data loss prevention", "Pattern rules that block or redact sensitive content before it's saved."],
       ["clock", "Message retention", "Set a retention window for each workspace. Pinned messages are kept."],
       ["list", "Audit log", "A record of administrative changes across the workspace."],
+      ["settings", "Admin on any device", "Manage members, your plan, retention, workflows, DLP and the audit log from the web, desktop or mobile app."],
     ],
   },
 ];

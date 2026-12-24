@@ -40,7 +40,7 @@ export default function SignIn() {
     <View style={s.wrap}>
       <Text style={s.logo}>Workchime</Text>
       <Text style={s.title}>Welcome to Workchime</Text>
-      <Text style={s.subtitle}>{busy ? "Finish signing in in the browser. You'll come straight back here." : "We'll open a secure browser page where you sign in with your email. No password needed."}</Text>
+      <Text style={s.subtitle}>{busy ? "Finish signing in in the browser. You'll come straight back here." : "We'll open a secure browser page where you sign in with your email."}</Text>
       <View style={{ gap: 12, marginTop: 28 }}>
         <Button title={busy ? "Waiting for the browser…" : "Sign in with your browser"} disabled={busy} onPress={() => start(false)} />
         <GhostButton title="Create an account" onPress={() => !busy && start(true)} />

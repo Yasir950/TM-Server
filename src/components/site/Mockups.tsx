@@ -600,3 +600,75 @@ export function Devices() {
     </div>
   );
 }
+
+// The Activity tracker view: tracked members with their active time, and one member's screenshots by hour with how
+// much of each interval was active (green at 50% or more, amber below), as in the app's Tracking view
+const tracked: [Person, string, number][] = [
+  ["priya", "6h 42m", 40],
+  ["marcus", "5h 18m", 32],
+  ["sam", "3h 05m", 19],
+];
+const shots: [string, number][] = [
+  ["10:00", 94],
+  ["10:10", 88],
+  ["10:20", 41],
+  ["10:30", 97],
+  ["10:40", 76],
+  ["10:50", 100],
+];
+
+export function TrackerMockup() {
+  return (
+    <div className="overflow-hidden rounded-2xl bg-tm-card shadow-xl ring-1 ring-black/5">
+      <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-3.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-tm-blue-light text-tm-blue">
+          <Icon name="eye" size={16} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-zinc-900">Activity tracker</p>
+          <p className="text-xs text-zinc-500">Today · updates every 10 min</p>
+        </div>
+        <span className="rounded-full bg-tm-green/15 px-2.5 py-1 text-xs font-semibold text-tm-green">Tracking on</span>
+      </div>
+      <div className="grid sm:grid-cols-[180px_1fr]">
+        <ul className="space-y-1 border-zinc-100 p-3 sm:border-r">
+          {tracked.map(([who, time, count], i) => (
+            <li key={who} className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 ${i === 0 ? "bg-tm-blue-light" : ""}`}>
+              <Avatar who={who} size={28} />
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-semibold text-zinc-800">{people[who].name}</span>
+                <span className="block text-[11px] text-zinc-500">
+                  {time} active · {count} shots
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <div className="p-4">
+          <p className="text-xs font-semibold tracking-wide text-zinc-400 uppercase">10 AM</p>
+          <div className="mt-2 grid grid-cols-3 gap-2.5">
+            {shots.map(([time, active]) => (
+              <div key={time}>
+                {/* A tiny drawn desktop in place of a real screenshot */}
+                <div className="aspect-video overflow-hidden rounded-md bg-zinc-100 p-1 ring-1 ring-black/5">
+                  <div className="flex h-full gap-1">
+                    <div className="w-1/5 rounded-sm" style={{ background: NAVY }} />
+                    <div className="flex flex-1 flex-col gap-1 rounded-sm bg-tm-card p-1">
+                      <div className="h-1 w-3/4 rounded-full bg-zinc-200" />
+                      <div className="h-1 w-1/2 rounded-full bg-zinc-200" />
+                      <div className="h-1 w-2/3 rounded-full bg-tm-blue/30" />
+                    </div>
+                  </div>
+                </div>
+                <p className="mt-1 flex justify-between text-[11px]">
+                  <span className="text-zinc-500">{time}</span>
+                  <span className={`font-semibold ${active >= 50 ? "text-tm-green" : "text-amber-600"}`}>{active}% active</span>
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

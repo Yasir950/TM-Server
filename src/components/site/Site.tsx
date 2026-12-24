@@ -106,6 +106,7 @@ const footer: [string, [string, string][]][] = [
       ["Channels & threads", "/features#messaging"],
       ["Meet", "/features#meet"],
       ["Canvas & clips", "/features#collaborate"],
+      ["Employee tracking", "/features#tracking"],
       ["Customer reviews", "/reviews"],
     ],
   ],
@@ -114,6 +115,7 @@ const footer: [string, [string, string][]][] = [
     [
       ["Workflows", "/features#automate"],
       ["Webhooks & Events API", "/features#automate"],
+      ["Web, desktop & mobile", "/features#platforms"],
       ["Admin & security", "/features#admin"],
       ["Pricing", "/pricing"],
       ["Contact sales", "/contact?topic=enterprise"],

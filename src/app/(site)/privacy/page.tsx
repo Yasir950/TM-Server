@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: `How ${APP_NAME} collects, uses and protects your information across the web, desktop, Android and iOS apps.`,
 };
 
-const UPDATED = "December 15, 2026";
+const UPDATED = "December 24, 2026";
 
 function H2({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
@@ -43,9 +43,9 @@ export default function Privacy() {
 
         <H2>Information we collect</H2>
         <P>
-          <B>Account information.</B> When you sign up we collect your name, email address, username and password (stored only as a
-          secure hash, never in readable form). You can add a profile photo, a status, and in a company profile a job title, department
-          and phone number.
+          <B>Account information.</B> When you sign up we collect your email address and create a username from it. You sign in with a
+          one-time code that we email to you. You can add your name, a profile photo, a status, and in a
+          company profile a job title, department and phone number. One account can belong to several company workspaces.
         </P>
         <P>
           <B>Company information.</B> If you create a company workspace we store its name, handle and any details you add, such as a logo,
@@ -87,17 +87,19 @@ export default function Privacy() {
         <H2>How we use information</H2>
         <UL>
           <li>To provide the Service: sign you in, deliver messages and files, connect calls and show your workspace.</li>
-          <li>To send notifications and service emails, such as invitations, password resets and task assignment emails.</li>
+          <li>To send notifications and service emails, such as sign-in codes, invitations and task assignment emails.</li>
           <li>To keep the Service secure, prevent abuse and spam, and fix problems.</li>
           <li>To enforce plan limits and respond to support and upgrade requests.</li>
           <li>To comply with legal obligations.</li>
         </UL>
 
-        <H2>AI summaries</H2>
+        <H2>AI features</H2>
         <P>
-          On paid plans, members can ask for an AI summary of a channel or thread. Only when someone asks for a summary, the recent messages
-          they are allowed to see in that conversation are sent to our AI provider, Google (Gemini API), to generate it. Google processes this content
-          on our behalf and does not use it to train its models. Summaries are not created automatically.
+          On paid plans, members can ask for an AI summary of a channel or thread, or ask AI to rewrite a message they are drafting. Only when
+          someone asks, the content needed is sent to our AI provider, Google (Gemini API): for a summary, the recent messages they are allowed
+          to see in that conversation; for a rewrite, only their own draft. Google processes this content on our behalf and does not use it to
+          train its models. Summaries are shown only to the person who asked and are not stored, and a rewritten draft is not sent until they
+          send it themselves. Nothing is summarized or rewritten automatically.
         </P>
 
         <H2 id="activity-tracking">Activity tracking</H2>
@@ -144,9 +146,9 @@ export default function Privacy() {
           <li><B>Supabase:</B> database, sign-in and file storage.</li>
           <li><B>Vercel:</B> website and server hosting.</li>
           <li><B>Google Firebase Cloud Messaging, Apple Push Notification service and Expo:</B> delivering push notifications to your devices.</li>
-          <li><B>Cloudflare:</B> relaying call audio and video when a direct connection is not possible.</li>
+          <li><B>Cloudflare:</B> relaying call audio and video when a direct connection is not possible, and checking that sign-in and sign-up requests come from a person rather than a bot (Turnstile), using signals from your browser such as your IP address.</li>
           <li><B>Email providers (Resend or Google):</B> sending service emails.</li>
-          <li><B>Google (Gemini API):</B> AI summaries, only when requested on paid plans.</li>
+          <li><B>Google (Gemini API):</B> AI summaries and writing help, only when requested on paid plans.</li>
         </UL>
         <P>
           <B>Legal reasons.</B> We may disclose information if required by law, or to protect the rights, property or safety of our users or

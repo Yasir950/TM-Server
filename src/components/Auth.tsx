@@ -12,7 +12,7 @@ import { appHref, domainHref } from "@/lib/domains";
 type Mode = "signin" | "signup";
 
 const copy: Record<Mode, { title: string; subtitle: string; submit: string }> = {
-  signin: { title: "Sign in to your workspace", subtitle: "We'll email you a code to sign in. No password needed.", submit: "Continue" },
+  signin: { title: "Sign in to your workspace", subtitle: "We'll email you a code to sign in.", submit: "Continue" },
   signup: { title: "Create your account", subtitle: "We suggest using the email address you use at work.", submit: "Continue" },
 };
 

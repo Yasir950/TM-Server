@@ -31,14 +31,14 @@ const desktop: [React.ReactNode, string, string, string, string[]][] = [
     "Windows",
     "Windows 10 and 11",
     DESKTOP_WIN_URL,
-    ["Opens at sign-in and stays in the tray", "Rings you for incoming calls, even when closed", "Native notifications"],
+    ["Opens at sign-in and stays in the tray", "Rings you for incoming calls, even when closed", "Signs in through your browser", "Native notifications, unread badge and automatic updates"],
   ],
   [
     <AppleLogo key="m" />,
     "macOS",
     "Apple silicon and Intel",
     DESKTOP_MAC_URL,
-    ["Lives in the menu bar when its window is closed", "Rings you for incoming calls, even when closed", "Native notifications"],
+    ["Lives in the menu bar when its window is closed", "Rings you for incoming calls, even when closed", "Signs in through your browser", "Native notifications, dock badge and automatic updates"],
   ],
 ];
 

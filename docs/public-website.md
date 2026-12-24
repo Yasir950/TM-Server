@@ -6,13 +6,13 @@ The marketing site (home, features, pricing, download, reviews, contact and lega
 
 | Path | Page | Notes |
 | --- | --- | --- |
-| `/` | Home ([page.tsx](../src/app/(site)/page.tsx)) | Hero, product mockups, `#projects` and `#admin` sections, latest reviews, closing CTA |
-| `/features` | Features ([features/page.tsx](../src/app/(site)/features/page.tsx)) | Feature groups (tasks, conversations, calls, sharing, integrations) |
+| `/` | Home ([page.tsx](../src/app/(site)/page.tsx)) | Hero, product mockups, `#projects`, feature rows (Meet, AI, `#tracking` employee tracking, automation), `#admin` section, latest reviews, closing CTA |
+| `/features` | Features ([features/page.tsx](../src/app/(site)/features/page.tsx)) | Feature groups with anchors: `#tasks`, `#messaging`, `#meet`, `#collaborate`, `#automate`, `#tracking` (employee tracking), `#platforms` (web, desktop, mobile, sign-in, workspaces), `#admin` |
 | `/pricing` | Pricing ([pricing/page.tsx](../src/app/(site)/pricing/page.tsx)) | Plan cards from `src/lib/plans.ts`; monthly/yearly toggle done with two radio inputs and CSS (`group-has-[...]`), no client JS. See [Plans and billing](plans-and-billing.md). |
 | `/download` | Download ([download/page.tsx](../src/app/(site)/download/page.tsx)) | Desktop installers and store badges; see [Desktop app](desktop-app.md), [Mobile app](mobile-app.md) |
 | `/reviews` | Reviews ([reviews/page.tsx](../src/app/(site)/reviews/page.tsx)) | All published reviews, then the review form (`#write-review`) |
 | `/contact` | Contact ([contact/page.tsx](../src/app/(site)/contact/page.tsx)) | Contact form; `?topic=enterprise` preselects the sales topic |
-| `/privacy`, `/terms` | Legal pages | Terms note they describe manual plan changes and no card billing, and should be reviewed |
+| `/privacy`, `/terms` | Legal pages | Terms note they describe manual plan changes and no card billing, and should be reviewed. Both describe passwordless sign-in (emailed codes); the privacy policy lists Cloudflare Turnstile and Google Gemini (AI summaries and writing help) as processors |
 | `/delete-account` | Account deletion | What is deleted and kept; prefilled contact form. Used as the Google Play account-deletion URL |
 | any unknown path | [not-found.tsx](../src/app/not-found.tsx) | 404 with site header/footer |
 
@@ -34,6 +34,10 @@ Anyone (signed in or not) can submit a review with a 1-5 star rating, name, opti
 Topics: `general` (message required) and `sales`. Each request is saved to `contact_requests` and emailed to `CONTACT_EMAIL` with the visitor as reply-to. Super admins see requests under Super admin > Requests. The same route also handles in-app **upgrade requests** from Admin > Plan (see [Plans and billing](plans-and-billing.md)).
 
 Both forms include a hidden `website` honeypot field; if it is filled the API returns `{ok:true}` and does nothing.
+
+### Keeping the site in step with the product
+
+The site describes the product in plain copy, so a feature change usually needs a copy change too. Plan numbers come from [plans.ts](../src/lib/plans.ts) (kept equal to `public.plans`). Feature claims follow the feature docs: [Employee tracking](employee-tracking.md) (Pro/Enterprise, desktop capture only), [Authentication](authentication.md) (email codes, Turnstile, browser sign-in for apps), [Companies and members](companies-and-members.md) (several workspaces per account, one open at a time), [AI features](ai-features.md) (summaries everywhere, rewrite on web), [Mobile app](mobile-app.md) (parity table). Wording about mobile store availability depends on `NEXT_PUBLIC_PLAY_STORE_URL` / `NEXT_PUBLIC_APP_STORE_URL`.
 
 ## How it works
 

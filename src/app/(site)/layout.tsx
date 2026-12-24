@@ -5,7 +5,7 @@ import AppOnly from "@/components/site/AppOnly";
 
 // The public website (/, /features, /download, …). On production app domains, / rewrites internally to /app.
 const title = `${APP_NAME}: where your team talks, meets and gets work done`;
-const description = `${APP_NAME} brings channels, direct messages, video meetings, task tracking and workflows together in one place for your whole company.`;
+const description = `${APP_NAME} brings channels, direct messages, video meetings, task tracking, employee activity tracking and workflows together in one place for your whole company, on web, desktop and mobile.`;
 
 export const metadata: Metadata = {
   title: { default: title, template: `%s | ${APP_NAME}` },

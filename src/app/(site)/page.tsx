@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { APP_NAME } from "@/lib/brand";
+import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL } from "@/lib/brand";
 import { ForwardArrow, Icon, type IconName } from "@/components/icons";
-import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
+import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, TrackerMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
 import Reviews from "@/components/site/Reviews";
 import { SIGN_UP, NAVY, btnAccent, btnOutlineLight, btnPrimary, Eyebrow, FeatureIcon, Check, CtaBand } from "@/components/site/Site";
 
@@ -13,8 +13,10 @@ const pillars: [IconName, string, string][] = [
 ];
 
 const admin: [IconName, string, string][] = [
-  ["users", "Company workspaces", "Invite by email or shareable link, review join requests, and keep each company's people and channels separate."],
-  ["shield", "Roles and permissions", "Owners, admins and members, with private channels and per-company access built into the database."],
+  ["users", "Multiple workspaces", "Belong to as many companies as you need with one account. Pick a workspace when you sign in and switch whenever you like."],
+  ["lock", "Secure sign-in", "People sign in with a one-time code sent to their email, with a bot check that keeps automated sign-ups out."],
+  ["userPlus", "Invites and join requests", "Invite by email, CSV or shareable link, approve join requests, or let anyone with your company email domain join."],
+  ["shield", "Roles and permissions", "Owners, admins, members and guests, with private channels and per-company access enforced in the database."],
   ["wrench", "SCIM provisioning", "Create and deactivate accounts automatically from your identity provider."],
   ["clock", "Retention policies", "Set how long messages are kept. Pinned messages stay put."],
   ["eyeOff", "Data loss prevention", "Rules that catch sensitive content before it's posted."],
@@ -68,7 +70,7 @@ export default function Home() {
         <div className="relative mx-auto max-w-7xl px-4 pt-20 pb-16 text-center sm:px-6 sm:pt-28 lg:px-8">
           <p className="mx-auto inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-sm text-white/80">
             <span className="h-2 w-2 rounded-full bg-tm-green" />
-            Projects, messaging and meetings in one place
+            Projects, messaging, meetings and time tracking in one place
           </p>
           <h1 className="mx-auto mt-7 max-w-4xl text-4xl font-bold tracking-tight text-white sm:text-6xl lg:text-7xl">
             The place your team <span className="bg-gradient-to-r from-tm-cyan to-[#7c9dff] bg-clip-text text-transparent">actually works</span>
@@ -162,11 +164,28 @@ export default function Home() {
             flip
             eyebrow="AI summaries"
             title="Catch up on a busy channel in seconds"
-            body="Back from a day off? Ask for a summary of any channel or thread and get the decisions, open questions and action items, drawn only from the messages you're allowed to see."
-            points={["Summaries for whole channels or a single thread", "Respects private channels and permissions", "Jump straight to what's unread"]}
+            body="Back from a day off? Ask for a summary of any channel or thread and get the decisions, open questions and action items, drawn only from the messages you're allowed to see. Writing something important? Let AI polish your draft before you send it."
+            points={[
+              "Summaries for whole channels or a single thread",
+              "Respects private channels and permissions",
+              "Rewrite a draft: improve it, fix grammar, shorten it or change its tone",
+            ]}
             visual={<SummaryMockup />}
           />
           <Row
+            id="tracking"
+            eyebrow="Employee tracking"
+            title="See how the work day actually went"
+            body="Turn on activity tracking for the people you choose. The desktop app takes a screenshot every few minutes while they work and records active and idle time, so managers of remote and hybrid teams can review the day without status meetings."
+            points={[
+              "Screenshots every 5 to 60 minutes, across every screen",
+              "Active and idle time per person, and a daily summary email",
+              "Members are always told they're tracked and can see their own screenshots",
+            ]}
+            visual={<TrackerMockup />}
+          />
+          <Row
+            flip
             eyebrow="Automation"
             title="Put the routine work on autopilot"
             body="Build workflows that welcome new people and answer common questions automatically. Connect your other tools with webhooks, and let them post rich, formatted updates."
@@ -188,7 +207,7 @@ export default function Home() {
             <Eyebrow light>For the whole company</Eyebrow>
             <h2 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-5xl">Controls your IT team will appreciate</h2>
             <p className="mt-5 text-lg text-white/70">
-              Run one company or many from a single deployment, with the admin tools you need to keep information where it belongs.
+              Run one company or many, with the admin tools you need to keep information where it belongs.
             </p>
           </div>
           <div className="mt-14 grid gap-px overflow-hidden rounded-2xl bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
@@ -210,8 +229,9 @@ export default function Home() {
             <Eyebrow>Everywhere you work</Eyebrow>
             <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-5xl">At your desk, in the browser, on your phone</h2>
             <p className="mt-5 text-lg leading-8 text-zinc-600">
-              Use {APP_NAME} in any modern browser, install the desktop app for Windows or macOS, or add it to your phone&apos;s home screen.
-              Notifications follow you, even when the app is closed.
+              Use {APP_NAME} in any modern browser, install the desktop app for Windows or macOS, or
+              {PLAY_STORE_URL || APP_STORE_URL ? " get the app for iPhone and Android" : " add it to your phone's home screen, with native apps for iPhone and Android on the way"}.
+              Sign in once with an emailed code, and notifications and calls follow you, even when the app is closed.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link href="/download" className={btnPrimary}>

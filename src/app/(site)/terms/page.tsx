@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 // Baseline terms written to match how the product works today (manual plan changes, no card billing).
 // Have them reviewed before relying on them, and update UPDATED whenever the text changes.
-const UPDATED = "December 21, 2026";
+const UPDATED = "December 24, 2026";
 
 function H2({ children }: { children: React.ReactNode }) {
   return <h2 className="mt-12 text-2xl font-bold tracking-tight text-zinc-900">{children}</h2>;
@@ -39,7 +39,7 @@ export default function Terms() {
 
         <H2>Accounts</H2>
         <UL>
-          <li>You need a valid email address to create an account, and you are responsible for keeping your password safe.</li>
+          <li>You need a valid email address to create an account. You sign in with one-time codes sent to it, so you are responsible for keeping access to that email account secure.</li>
           <li>Give accurate information, and don&apos;t create accounts for other people without their permission.</li>
           <li>You must be old enough to agree to these terms where you live, and in any case at least 16.</li>
         </UL>

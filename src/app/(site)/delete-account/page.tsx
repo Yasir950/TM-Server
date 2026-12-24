@@ -41,7 +41,7 @@ export default function DeleteAccount() {
 
           <h2 className="mt-10 text-lg font-semibold text-zinc-900">What we delete</h2>
           <ul className="mt-4 space-y-3 text-[15px]">
-            <Check>Your account, sign-in email and password</Check>
+            <Check>Your account and sign-in email</Check>
             <Check>Your profile: name, username, photo, status, job title and phone number</Check>
             <Check>Messages, replies, reactions, files, photos, voice and video clips you posted</Check>
             <Check>Your company memberships, saved items, reminders and drafts</Check>

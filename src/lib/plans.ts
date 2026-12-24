@@ -121,6 +121,14 @@ export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
     ],
   ],
   [
+    "Sign-in and apps",
+    [
+      ["Sign-in with emailed codes", true, true, true],
+      ["Web, Windows, macOS, iPhone and Android", true, true, true],
+      ["One account in several workspaces", true, true, true],
+    ],
+  ],
+  [
     "Automation",
     [
       ["Incoming webhooks", "2", "Unlimited", "Unlimited"],
@@ -161,13 +169,20 @@ export const faqs: [string, string][] = [
   ],
   [
     "How does the employee tracker work?",
-    "On Pro, owners and admins turn it on in Admin and pick which members are tracked. The desktop app takes a screenshot every few minutes while they work and records active and idle time. Tracked members always see a notice, and screenshots are deleted after the retention period you choose.",
+    "On Pro and Enterprise, owners and admins turn it on in Admin and pick which members are tracked. While a tracked member is active, the Windows or macOS desktop app takes a screenshot every 5 to 60 minutes and records active and idle time. Owners and admins review each day by member and hour and can get a daily summary email. Tracked members always see a notice and can view their own screenshots, which are deleted after the retention period you choose, from 7 days to a year.",
   ],
   [
     "What happens to messages older than 90 days on Free?",
     `They are hidden, not deleted, and come back as soon as you upgrade. After a year on Free they are removed to keep ${APP_NAME} fast for everyone.`,
   ],
-  ["Can one person belong to several companies?", "Yes. Each company has its own plan, members, channels and limits, and you switch between them in the app."],
+  [
+    "Can one person belong to several companies?",
+    "Yes. One account can join as many workspaces as you like. Each has its own plan, members, channels and limits. You pick a workspace after signing in and can switch at any time, and an unread dot shows when another workspace has something new.",
+  ],
+  [
+    "How do I sign in?",
+    `Enter your email and ${APP_NAME} sends you a one-time code, after a quick bot check. The desktop and mobile apps sign in through your browser.`,
+  ],
   ["How do I upgrade?", "An owner or admin opens Admin, then Plan, and requests Pro. We confirm and switch your company over, usually within one business day."],
   ["Do you offer discounts for nonprofits or education?", "Yes. Get in touch through the contact form and tell us about your organization."],
 ];
