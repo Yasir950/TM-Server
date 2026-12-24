@@ -6,7 +6,7 @@ import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, 
 import { dayLabel, fullDate, plainText, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn, dndTitle, useExpiry } from "../ui";
 import { InCallIcon } from "./InCall";
-import { dmClosed, useChat, useCloseDm, type ChatTab, type Toast } from "./store";
+import { dmClosed, isSelfDm, useChat, useCloseDm, type ChatTab, type Toast } from "./store";
 import { draftKey, readDraft, useDraftChannels } from "./drafts";
 import ChannelView from "./ChannelView";
 import ThreadPanel from "./ThreadPanel";
@@ -785,12 +785,31 @@ const PanelHeader = ({ title, action }: { title: string; action?: React.ReactNod
   </div>
 );
 
+// Your own DM, pinned first in the DM lists. Before the first visit there is no channel yet: opening the row creates it.
+function useSelfDm() {
+  const { me, channels, memberships, dmMembers, reload, setActive } = useChat();
+  const [busy, setBusy] = useState(false);
+  const self = Object.values(channels).find((c) => memberships[c.id] && !c.archived && isSelfDm(c, dmMembers));
+  const open = async () => {
+    if (self) return setActive(self.id);
+    if (busy) return;
+    setBusy(true);
+    const { data, error } = await supabase.rpc("get_or_create_dm", { p_user_ids: [me.id] });
+    if (!error) await reload();
+    setBusy(false);
+    if (error) return console.error("Couldn't open your own DM", error);
+    setActive(data);
+  };
+  return { self, open };
+}
+
 function DmList({ onNew }: { onNew: () => void }) {
   const { me, channels, memberships, previews, dmMembers, profiles, online, away, channelTitle, activeId, view, setActive, unread } = useChat();
   const closeDm = useCloseDm();
   const drafts = useDraftChannels(me.id);
+  const { self, open: openSelf } = useSelfDm();
   const dms = Object.values(channels)
-    .filter((c) => c.kind === "dm" && memberships[c.id] && !c.archived && (c.id === activeId || !dmClosed(memberships[c.id], previews[c.id])))
+    .filter((c) => c.kind === "dm" && c.id !== self?.id && memberships[c.id] && !c.archived && (c.id === activeId || !dmClosed(memberships[c.id], previews[c.id])))
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
 
   return (
@@ -803,9 +822,19 @@ function DmList({ onNew }: { onNew: () => void }) {
           </button>
         }
       />
-      {dms.length === 0 && <p className="px-2.5 text-sm text-zinc-400">No conversations yet.</p>}
       <div className="space-y-0.5">
-        {dms.map((c) => {
+        {/* Not made until first opened: a stand-in row with the same look */}
+        {!self && (
+          <button onClick={openSelf} className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-tm-surface">
+            <Avatar profile={profiles[me.id] ?? me} size={36} online={online.has(me.id)} away={away.has(me.id)} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] leading-snug font-semibold text-zinc-700">{displayName(profiles[me.id] ?? me)} (you)</span>
+              <span className="block truncate text-[13px] text-zinc-500">Notes, links and drafts, just for you</span>
+            </span>
+          </button>
+        )}
+        {(self ? [self, ...dms] : dms).map((c) => {
+          const mine = c.id === self?.id;
           const others = (dmMembers[c.id] ?? []).filter((id) => id !== me.id);
           const p = profiles[others[0] ?? me.id];
           const pv = previews[c.id];
@@ -817,7 +846,7 @@ function DmList({ onNew }: { onNew: () => void }) {
                 data-conversation={c.id}
                 onClick={() => setActive(c.id)}
                 aria-current={active ? "page" : undefined}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition group-hover:pr-9 group-has-[:focus-visible]:pr-9 ${active ? "bg-tm-card shadow-[inset_3px_0_0_var(--tm-cyan)]" : "hover:bg-tm-surface"}`}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${mine ? "" : "group-hover:pr-9 group-has-[:focus-visible]:pr-9"} ${active ? "bg-tm-card shadow-[inset_3px_0_0_var(--tm-cyan)]" : "hover:bg-tm-surface"}`}
               >
                 {others.length > 1 ? (
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-tm-blue-light text-sm font-bold text-tm-blue">{others.length}</span>
@@ -836,26 +865,30 @@ function DmList({ onNew }: { onNew: () => void }) {
                         <span className="font-semibold">Draft:</span> {plainText(readDraft(draftKey(me.id, c.id)))}
                       </>
                     ) : pv ? (
-                      `${pv.bot_name ? `${pv.bot_name}: ` : pv.user_id === me.id ? "You: " : ""}${pv.body || "Attachment"}`
+                      `${pv.bot_name ? `${pv.bot_name}: ` : pv.user_id === me.id && !mine ? "You: " : ""}${pv.body || "Attachment"}`
+                    ) : mine ? (
+                      "Notes, links and drafts, just for you"
                     ) : (
                       "No messages yet"
                     )}
                   </span>
                 </span>
                 {bold && (
-                  <span className="contents group-hover:hidden group-has-[:focus-visible]:hidden">
+                  <span className={mine ? "contents" : "contents group-hover:hidden group-has-[:focus-visible]:hidden"}>
                     <Badge count={unread[c.id].unread} strong />
                   </span>
                 )}
               </button>
-              <button
-                onClick={() => closeDm(c.id)}
-                title="Close conversation"
-                aria-label={`Close conversation with ${channelTitle(c)}`}
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-white"
-              >
-                <Icon name="x" size={14} />
-              </button>
+              {!mine && (
+                <button
+                  onClick={() => closeDm(c.id)}
+                  title="Close conversation"
+                  aria-label={`Close conversation with ${channelTitle(c)}`}
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-white"
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              )}
             </div>
           );
         })}
@@ -998,13 +1031,16 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
 
   // Closed DMs stay out until something new arrives in them (or while one is open)
   const list = Object.values(channels).filter(
-    (c) => memberships[c.id] && !c.archived && !(c.kind === "dm" && c.id !== activeId && dmClosed(memberships[c.id], previews[c.id])),
+    (c) => memberships[c.id] && !c.archived && !(c.kind === "dm" && c.id !== activeId && !isSelfDm(c, dmMembers) && dmClosed(memberships[c.id], previews[c.id])),
   );
   const starred = list.filter((c) => memberships[c.id].starred);
   const rooms = list.filter((c) => c.kind !== "dm" && !memberships[c.id].starred).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  // Your own DM is pinned first (unless starred, then it's under Starred like any other)
+  const { self, open: openSelf } = useSelfDm();
   const dms = list
-    .filter((c) => c.kind === "dm" && !memberships[c.id].starred)
+    .filter((c) => c.kind === "dm" && c.id !== self?.id && !memberships[c.id].starred)
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
+  if (self && !memberships[self.id].starred) dms.unshift(self);
   // What a collapsed section still lists, as in Slack: the open conversation and the ones with something new
   // (unread messages or followed-thread replies unless muted, mentions always: the same as the badges below)
   const stillShown = (c: Channel) => {
@@ -1022,7 +1058,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
         key={c.id}
         id={c.id}
         label={channelTitle(c)}
-        onClose={() => closeDm(c.id)}
+        onClose={c.id === self?.id ? undefined : () => closeDm(c.id)}
         status={others.length === 1 ? p : undefined}
         icon={
           others.length > 1 ? (
@@ -1107,6 +1143,15 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
             </button>
           </Section>
           <Section title="Direct messages" onAdd={() => setModal("dm")} whenCollapsed={dms.filter(stillShown).map(renderItem)}>
+            {/* Not made until first opened: a stand-in row with the same look */}
+            {!self && (
+              <button onClick={openSelf} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-[15px] text-zinc-600 transition hover:bg-tm-surface md:py-1.5">
+                <span className="flex w-5 shrink-0 justify-center">
+                  <Avatar profile={profiles[me.id] ?? me} size={18} online={online.has(me.id)} away={away.has(me.id)} />
+                </span>
+                <span className="truncate">{displayName(profiles[me.id] ?? me)} (you)</span>
+              </button>
+            )}
             {dms.map(renderItem)}
           </Section>
         </nav>

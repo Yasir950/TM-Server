@@ -22,9 +22,12 @@ function DMList() {
   const s = useStyles();
   const C = useColors();
   const { uid, channels, memberships, previews, profiles, dmMembers, online, reload } = useChat();
+  // Your own DM (notes to self), pinned first like Slack's and WhatsApp's "you" chat. It can't be closed.
+  const self = Object.values(channels).find((c) => c.kind === "dm" && memberships[c.id] && dmMembers[c.id]?.length === 1);
   const dms = Object.values(channels)
-    .filter((c) => c.kind === "dm" && memberships[c.id] && !dmClosed(memberships[c.id], previews[c.id]))
+    .filter((c) => c.kind === "dm" && c.id !== self?.id && memberships[c.id] && !dmClosed(memberships[c.id], previews[c.id]))
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
+  if (self) dms.unshift(self);
   // People without a 1:1 DM yet (a closed one doesn't count, so starting it again is one tap away)
   const talked = new Set(dms.filter((c) => (dmMembers[c.id] ?? []).length === 2).flatMap((c) => dmMembers[c.id]));
   const others = Object.values(profiles).filter((p) => p.id !== uid && !talked.has(p.id)).sort((a, b) => displayName(a).localeCompare(displayName(b)));
@@ -42,6 +45,18 @@ function DMList() {
       data={dms}
       keyExtractor={(c) => c.id}
       renderItem={({ item }) => <ConversationRow c={item} preview />}
+      // Not made until first opened: a stand-in row that creates it
+      ListHeaderComponent={
+        self || !profiles[uid] ? undefined : (
+          <Pressable onPress={() => start(uid)} style={s.row} accessibilityRole="button">
+            <Avatar p={profiles[uid]} size={40} online={online.has(uid)} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 16 }} numberOfLines={1}>{displayName(profiles[uid])} (you)</Text>
+              <Text style={{ fontSize: 14, color: C.muted, marginTop: 2 }} numberOfLines={1}>Notes, links and drafts, just for you</Text>
+            </View>
+          </Pressable>
+        )
+      }
       ListFooterComponent={
         others.length ? (
           <View>

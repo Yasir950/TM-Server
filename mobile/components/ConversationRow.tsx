@@ -21,12 +21,15 @@ export default function ConversationRow({ c, preview }: { c: Channel; preview?: 
   const bold = !!u?.unread && !muted;
   const p = previews[c.id];
   const other = c.kind === "dm" ? ((dmMembers[c.id] ?? []).find((id) => id !== uid) ?? uid) : null;
+  // Your own DM stays pinned in the DM list, so it can't be closed
+  const self = c.kind === "dm" && dmMembers[c.id]?.length === 1;
+  const closable = c.kind === "dm" && !self;
   return (
     <Pressable
       onPress={() => router.push(`/c/${c.id}`)}
       // A DM can be closed from the list (it comes back with the next message)
-      onLongPress={c.kind === "dm" ? () => Alert.alert(channelTitle(c), undefined, [{ text: "Close conversation", onPress: () => closeDm(c.id) }, { text: "Cancel", style: "cancel" }]) : undefined}
-      accessibilityActions={c.kind === "dm" ? [{ name: "longpress", label: "Close conversation" }] : undefined}
+      onLongPress={closable ? () => Alert.alert(channelTitle(c), undefined, [{ text: "Close conversation", onPress: () => closeDm(c.id) }, { text: "Cancel", style: "cancel" }]) : undefined}
+      accessibilityActions={closable ? [{ name: "longpress", label: "Close conversation" }] : undefined}
       onAccessibilityAction={(e) => e.nativeEvent.actionName === "longpress" && closeDm(c.id)}
       style={({ pressed }) => [s.row, pressed && { backgroundColor: C.surface }]}>
       {other ? (
@@ -42,7 +45,13 @@ export default function ConversationRow({ c, preview }: { c: Channel; preview?: 
         </Text>
         {preview && p && (
           <Text style={s.preview} numberOfLines={1}>
-            {p.bot_name ?? (p.user_id === uid ? "You" : displayName(profiles[p.user_id]))}: {plainText(p.body) || "Sent an attachment"}
+            {self && !p.bot_name ? "" : `${p.bot_name ?? (p.user_id === uid ? "You" : displayName(profiles[p.user_id]))}: `}
+            {plainText(p.body) || "Sent an attachment"}
+          </Text>
+        )}
+        {preview && !p && self && (
+          <Text style={s.preview} numberOfLines={1}>
+            Notes, links and drafts, just for you
           </Text>
         )}
       </View>

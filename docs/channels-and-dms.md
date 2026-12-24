@@ -41,6 +41,7 @@ Super admins can also read every conversation of the company they are viewing, i
   - More than 9 people in total raises `group DMs are limited to 9 people`.
   - Everyone must be an active member of the current company (`everyone in a DM must be in this company`).
 - DM titles (`channelTitle` in both stores) are the other members' display names joined with ", ". A self-DM shows "<your name> (you)".
+- Your own DM (notes to self, like Slack's and WhatsApp's "you" chat) is pinned first in **Direct messages**: the Home sidebar section (unless you starred it), the web DMs tab and the mobile DMs tab. Until you first open it there is no channel, so a stand-in "<your name> (you)" row is shown that calls `get_or_create_dm` with just your id. It can't be closed (no ×, no **Close conversation**, no long-press close on mobile), and its preview leaves out the "You:" prefix. Self-DMs are detected as a DM whose only member is you (`isSelfDm` on web).
 
 ### Converting a group DM to a private channel
 

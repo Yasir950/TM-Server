@@ -133,6 +133,10 @@ export const useChat = () => useContext(Ctx)!;
 export const dmClosed = (mem?: Membership, preview?: Preview) =>
   !!mem?.hidden_at && !(preview && Date.parse(preview.created_at) > Date.parse(mem.hidden_at));
 
+// Your own DM (notes to self, like Slack's and WhatsApp's "you" chat): a DM with nobody in it but you. It stays pinned
+// first in the DM lists and can't be closed.
+export const isSelfDm = (c: Channel | undefined, members: Record<string, string[]>) => c?.kind === "dm" && members[c.id]?.length === 1;
+
 // Closes a DM for this person only. It is stamped with its latest message's time (the server's clock, not this
 // device's, so a skewed clock can't swallow the next message); one that is open is left first.
 export function useCloseDm() {

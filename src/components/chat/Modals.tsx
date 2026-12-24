@@ -454,7 +454,8 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
                   </button>
                 )}
                 {/* Hides it from this person's sidebar until a new message arrives; the history and membership stay */}
-                {isDM && (
+                {/* Not your own DM: it stays pinned in the DM lists */}
+                {isDM && members.length > 1 && (
                   <button
                     className={btnGhost}
                     onClick={() => {
