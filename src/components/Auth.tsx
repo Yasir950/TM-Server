@@ -20,13 +20,33 @@ const copy: Record<Mode, { title: string; subtitle: string; submit: string }> = 
 // locally; Authentication > Providers > Email on the hosted project), or no code can be entered. 6 to 10.
 const CODE_LENGTH = Math.min(10, Math.max(6, Number(process.env.NEXT_PUBLIC_AUTH_CODE_LENGTH) || 6));
 
+// "Continue with Apple" shows once Apple is set up in Supabase (docs/authentication.md); before that it could only fail
+const APPLE_SIGN_IN = process.env.NEXT_PUBLIC_APPLE_SIGN_IN === "1";
+
+// Set in this tab while the person is away at Apple. app/desktop-auth reads it to tell someone who just signed in from
+// someone whose browser was signed in already.
+const APPLE_KEY = "tm-apple-sign-in";
+export function takeAppleReturn() {
+  try {
+    const was = sessionStorage.getItem(APPLE_KEY) === "1";
+    sessionStorage.removeItem(APPLE_KEY);
+    return was;
+  } catch {
+    return false;
+  }
+}
+
 // How long before another code can be requested; Supabase refuses sooner sends anyway (Auth > Rate limits)
 const RESEND_SECONDS = 60;
 
-// An old confirmation or reset link (sent before sign-in moved to codes) that failed comes back with the reason in the URL hash
+// An old confirmation or reset link (sent before sign-in moved to codes) or an Apple sign-in that failed comes back with
+// the reason in the URL hash
 function linkError() {
   if (typeof window === "undefined") return null;
-  const text = new URLSearchParams(window.location.hash.slice(1)).get("error_description");
+  const hash = new URLSearchParams(window.location.hash.slice(1));
+  // Cancelled on Apple's page: they know, so no error
+  if (hash.get("error") === "access_denied" && !hash.get("error_code")?.startsWith("otp")) return null;
+  const text = hash.get("error_description");
   return text ? { error: true, text: `${text.replace(/\+/g, " ")}. Sign in with a code instead.` } : null;
 }
 
@@ -155,6 +175,32 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
     }
   }
 
+  // Leaves for Apple's page and comes back to this one with a session. Unlike the emailed code, it creates the account
+  // when there isn't one, in either mode: only Apple knows the address until then.
+  async function continueWithApple() {
+    setMsg(null);
+    setBusy(true);
+    forgetWorkspaceChoice();
+    try {
+      sessionStorage.setItem(APPLE_KEY, "1");
+    } catch {}
+    const { error } = await supabase.auth.signInWithOAuth({ provider: "apple", options: { redirectTo: redirectTo ?? appHref("/") } });
+    if (!error) return;
+    takeAppleReturn();
+    setBusy(false);
+    setMsg({ error: true, text: "Couldn't open Apple sign-in. Try again, or use your email." });
+  }
+  // The browser's Back button can restore this page as it was left, still busy
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      takeAppleReturn();
+      setBusy(false);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!busy) sendCode();
@@ -235,6 +281,22 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
               </button>
             )}
           </form>
+          {APPLE_SIGN_IN && (
+            <div className="mt-5 w-full max-w-sm">
+              <div className="flex items-center gap-3 text-xs text-zinc-500">
+                <span className="h-px flex-1 bg-tm-line" aria-hidden /> or <span className="h-px flex-1 bg-tm-line" aria-hidden />
+              </div>
+              {/* Apple allows its button in black or white only, so not the app's blue */}
+              <button
+                type="button"
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-black bg-black px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-85 active:scale-[0.98] disabled:opacity-50"
+                disabled={busy}
+                onClick={continueWithApple}
+              >
+                <AppleMark /> Continue with Apple
+              </button>
+            </div>
+          )}
         </>
       )}
       {/* Turnstile's widget: invisible unless Cloudflare asks for a tick. Outside the steps, so it survives the move to
@@ -323,6 +385,12 @@ function CodeBoxes({ value, onChange, onComplete, disabled, invalid }: { value: 
     </div>
   );
 }
+
+const AppleMark = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+    <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+  </svg>
+);
 
 // Small stand-ins for the two mail services' marks, beside their links
 const GmailMark = () => (

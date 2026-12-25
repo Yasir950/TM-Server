@@ -1,6 +1,6 @@
 # Authentication
 
-Workchime signs people in with their email address and a one-time code. There are no passwords. The web app shows the form itself. The desktop and mobile apps send the person to the web app in a browser, the way Slack does, and get a session of their own back through a one-time token. Account deletion is a request form on the public site, not a self-service action.
+Workchime signs people in with their email address and a one-time code, or with Apple once that is switched on. There are no passwords. The web app shows the form itself. The desktop and mobile apps send the person to the web app in a browser, the way Slack does, and get a session of their own back through a one-time token. Account deletion is a request form on the public site, not a self-service action.
 
 ## What users can do
 
@@ -8,6 +8,7 @@ Workchime signs people in with their email address and a one-time code. There ar
 |---|---|---|---|
 | Create an account (email, then emailed code) | Yes | In the browser | In the browser sheet |
 | Sign in (email, then emailed code) | Yes | In the browser | In the browser sheet |
+| Continue with Apple (when `NEXT_PUBLIC_APPLE_SIGN_IN=1`) | Yes | In the browser | In the browser sheet |
 | Send a new code (after 60 s) | Yes | In the browser | In the browser sheet |
 | "Continue as …" when the browser is already signed in | n/a | Yes | Yes |
 
@@ -16,6 +17,10 @@ Workchime signs people in with their email address and a one-time code. There ar
   - Create an account calls the same with `shouldCreateUser: true`. An address that already has an account just gets a sign-in code, so the person ends up signed in either way.
   - The code step takes 6 to 10 digits (`autocomplete="one-time-code"`), calls `verifyOtp({ email, token, type: "email" })`, and offers "Use a different email" and "Send a new code" (enabled after 60 seconds).
   - Wrong or expired codes and rate limits are shown in plain words (`codeError`).
+- **Continue with Apple** calls `signInWithOAuth({ provider: "apple" })` and comes back to the same page with a session. It is on the shared page, so the desktop and mobile apps need no code of their own. It shows on every platform: someone who signed up with Apple on an iPhone needs it on Windows too.
+  - It creates the account when there is none, in either mode.
+  - Supabase links it to an existing account with the same verified email. With Apple's "Hide My Email" the address is a relay one, so it becomes a separate account that doesn't match invitations or a company's email domain.
+  - On `/desktop-auth`, a flag in `sessionStorage` (`takeAppleReturn`) lets a fresh Apple sign-in go straight back to the app, without "Continue as …".
 - **Full name** is no longer asked for at sign-up. The profile starts with a username taken from the email address (see Profile auto-creation); people set their name in Edit profile.
 - **Old emailed links**: confirmation and reset links sent before the switch to codes still work. [src/app/app/page.tsx](../src/app/app/page.tsx) verifies `?token_hash=…&type=…` and signs the person in. A reset link no longer asks for a new password.
 - **"Back to home"** goes to the public site. It is shown only in a normal browser tab: not in the desktop app, not in an installed PWA, and not on `/desktop-auth`.
@@ -81,6 +86,7 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser client |
 | `SUPABASE_SERVICE_ROLE_KEY` | Needed by `/api/desktop-auth`, so needed for desktop and mobile sign-in |
 | `EXPO_PUBLIC_WEB_URL` | Mobile: the web app origin whose `/desktop-auth` page it opens |
+| `NEXT_PUBLIC_APPLE_SIGN_IN` | `1` shows "Continue with Apple". Read at build time |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key for the bot check; unset turns the check off (local development) |
 
 **Hosted Supabase dashboard** (the repo's templates and `config.toml` are not synced to it):
@@ -90,9 +96,20 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 3. Check Authentication > Rate limits for emails sent per hour: every sign-in now sends an email.
 4. Authentication > Attack Protection: turn on captcha protection, choose Turnstile, and paste the Turnstile secret key. Deploy the site key (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`) first: once protection is on, a page without the key can't send codes.
 
+**Sign in with Apple** (once; needs an Admin or the Account Holder on the Apple team):
+
+1. Apple Developer > Identifiers: the App ID `app.workchime.mobile` with the Sign in with Apple capability.
+2. Identifiers > Services IDs: create one (for example `app.workchime.signin`), turn on Sign in with Apple, choose that App ID as primary, and set the domain `<project-ref>.supabase.co` and the return URL `https://<project-ref>.supabase.co/auth/v1/callback`.
+3. Keys: create a key with Sign in with Apple and download the `.p8` (Apple offers it once).
+4. Supabase > Authentication > Providers > Apple: turn it on, enter the Services ID as the client ID and the secret generated from the key. **The secret lasts at most 6 months**; Apple sign-in stops working until a new one is entered.
+5. Supabase > Authentication > URL Configuration > Redirect URLs: allow the app origin (`https://app.workchime.app/**`), which covers `/desktop-auth?state=…`.
+6. For codes sent to "Hide My Email" addresses, register the sender domain in Apple Developer > Services > Sign in with Apple for Email Communication.
+7. Set `NEXT_PUBLIC_APPLE_SIGN_IN=1` in the web deployment and redeploy.
+
 ## Limitations and notes
 
 - Older app builds still show the password form. Passwords set before the switch keep working there until the Email provider's password sign-in is turned off; new accounts have no password.
 - Signing in with an unknown address says there is no account, so it reveals whether an address is registered (the old duplicate sign-up check did too).
-- There is no OAuth/SSO or MFA for users.
+- Apple is the only OAuth provider. There is no SSO or MFA for users.
+- Apple requires apps that offer Sign in with Apple to revoke its tokens when an account is deleted; the manual deletion doesn't do that yet.
 - Account deletion is manual.

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
-import Auth from "@/components/Auth";
+import Auth, { takeAppleReturn } from "@/components/Auth";
 import { LoadingScreen, Logo, btn, btnGhost } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
 import { appHref } from "@/lib/domains";
@@ -28,7 +28,9 @@ export default function DesktopAuth() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
-      if (!data.session) setGo(true);
+      // Back from Apple with a session counts as signing in here: that page load starts signed in, but they just chose
+      const fromApple = takeAppleReturn();
+      if (!data.session || fromApple) setGo(true);
     });
     const { data } = supabase.auth.onAuthStateChange((e, s) => {
       setSession(s);
