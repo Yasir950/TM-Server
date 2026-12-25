@@ -56,9 +56,10 @@ jobs:
           echo "Building version $v"
         shell: bash
       # Unset secrets arrive as empty strings, and electron-builder reads an empty CSC_LINK as the current
-      # directory ("not a file"), so drop them before building
+      # directory ("not a file"), so drop them before building.
+      # Windows drops them all: it would otherwise sign the installer with the Apple certificate, which Windows does not trust
       - run: |
-          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do [ -n "${!v}" ] || unset "$v"; done
+          for v in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do { [ "$RUNNER_OS" = "macOS" ] && [ -n "${!v}" ]; } || unset "$v"; done
           npm run ${{ matrix.cmd }} -- --publish never
         shell: bash
         env:
