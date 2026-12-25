@@ -9,6 +9,7 @@ import Choice from "@/components/Choice";
 import { Avatar, Button, GhostButton, Label, useExpiry, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { isExpoGo } from "@/lib/runtime";
+import { confirmBlock } from "@/lib/safety";
 
 // Admin section of a member's profile (port of MemberCard's admin box in src/components/chat/Company.tsx)
 function AdminTools({ userId }: { userId: string }) {
@@ -71,7 +72,7 @@ function AdminTools({ userId }: { userId: string }) {
 export default function MemberScreen() {
   const C = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { uid, me, profiles, members, online, away, reload } = useChat();
+  const { uid, me, profiles, members, online, away, reload, blocked, setBlocked } = useChat();
   const p = profiles[id];
   const m = members[id];
   useExpiry(p);
@@ -137,6 +138,12 @@ export default function MemberScreen() {
         {row("Joined", m?.joined_at && new Date(m.joined_at).toLocaleDateString())}
         {row("Last signed in", m?.last_sign_in_at && new Date(m.last_sign_in_at).toLocaleString())}
       </View>
+      {id !== uid && (
+        <>
+          {blocked.has(id) ? <GhostButton title="Unblock" onPress={() => setBlocked(id, false)} /> : <GhostButton title="Block" danger onPress={() => confirmBlock(p, () => setBlocked(id, true))} />}
+          <GhostButton title="Report" danger onPress={() => router.push(`/report?u=${id}`)} />
+        </>
+      )}
       {isAdmin(me) && id !== uid && m && m.role !== "owner" && <AdminTools userId={id} />}
     </ScrollView>
   );

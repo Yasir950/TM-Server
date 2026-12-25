@@ -18,7 +18,7 @@ import { SummarizeButton } from "./Summarize";
 import { TypingLine, useTyping } from "./typing";
 
 export default function ChannelView({ channelId }: { channelId: string }) {
-  const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails, superAdmin, reload } = useChat();
+  const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails, superAdmin, reload, blocked, setBlocked } = useChat();
   // A permalink, search result or archived channel can open a channel this person isn't in, which the store doesn't
   // hold: it is fetched here (undefined: loading; null: missing or not readable, such as private or another company)
   const known = !!channels[channelId];
@@ -283,6 +283,14 @@ export default function ChannelView({ channelId }: { channelId: string }) {
         <div className="m-5 mt-0 flex items-center justify-center gap-2 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
           <Icon name="shield" size={16} className="shrink-0" />
           You&apos;re viewing this {isDM ? "conversation" : "channel"} as a super admin. You aren&apos;t a member, so you can read but not post.
+        </div>
+      ) : isDM && others.length === 1 && blocked.has(others[0]) ? (
+        <div className="m-5 mt-0 flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
+          <Icon name="ban" size={16} className="shrink-0" />
+          You blocked {title}. Unblock them to send a message.
+          <button onClick={() => setBlocked(others[0], false)} className="ml-1 font-medium text-tm-blue hover:underline">
+            Unblock
+          </button>
         </div>
       ) : (
         <Composer

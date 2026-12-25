@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase, setActiveCompany, displayName, withMentionNames, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
+import { supabase, friendlyError, setActiveCompany, displayName, withMentionNames, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
 import { APP_NAME, CALL, call } from "@/lib/brand";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
@@ -39,6 +39,9 @@ type ChatState = {
   members: Record<string, Member>;
   // Platform operator: sees every company and is owner of each (supabase/migrations/*_super_admin.sql)
   superAdmin: boolean;
+  // People this person blocked (user_blocks): their messages are hidden and they don't notify or ring
+  blocked: Set<string>;
+  setBlocked: (userId: string, on: boolean) => Promise<void>;
   // In-place switch, for the platform console (super admins open any company); everyone else uses enterCompany
   switchCompany: (id: string) => Promise<boolean>;
   // Several workspaces and none launched on this device since signing in: the workspace picker comes first (as in
@@ -287,6 +290,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [companyUnread, setCompanyUnread] = useState<Record<string, { unread: number; mentions: number }>>({});
   const [members, setMembers] = useState<Record<string, Member>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
+  const [blocked, setBlockedIds] = useState<Set<string>>(new Set());
   const [memberCard, setMemberCard] = useState<string | null>(null);
   const [channelDetails, setChannelDetails] = useState<string | null>(null);
   const [channelDetailsTab, setChannelDetailsTab] = useState<DetailsTab>("about");
@@ -395,10 +399,10 @@ export function ChatProvider({ session, children }: { session: Session; children
   }, [tab]);
 
   // Realtime callbacks read the latest state through this ref
-  const live = useRef({ activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere });
+  const live = useRef({ activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere, blocked });
   useEffect(() => {
-    live.current = { activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere };
-  }, [activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere]);
+    live.current = { activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere, blocked };
+  }, [activeId, memberships, channels, profiles, thread, threadUnread, dmMembers, huddle, huddles, huddleTitles, ring, elsewhere, blocked]);
 
   const loadThreadUnread = useCallback(async () => {
     const { data } = await supabase.rpc("thread_unreads");
@@ -497,7 +501,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       setProjectId(null);
       setTaskId(null);
     }
-    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: dir }, , { data: planRows }] = await Promise.all([
+    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: dir }, , { data: planRows }, , { data: blockRows }] = await Promise.all([
       supabase.from("profiles").select("*"),
       supabase.from("channel_members").select("*").eq("user_id", uid),
       supabase.rpc("unread_counts"),
@@ -506,6 +510,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       loadThreadUnread(),
       supabase.from("plans").select("*"),
       loadCompanyUnread(),
+      supabase.from("user_blocks").select("blocked_id"),
     ]);
     // Super admins get every conversation in the company so they can open any of them; the sidebar still lists only their own
     const chanQuery = supabase.from("channels").select("*").eq("company_id", co ?? crypto.randomUUID());
@@ -525,6 +530,8 @@ export function ChatProvider({ session, children }: { session: Session; children
       else if (memMap[id]) memMap[id] = { ...memMap[id], ...p.patch };
     }
     setSuperAdmin(!!sa);
+    // A failed fetch keeps the blocks we have
+    if (blockRows) setBlockedIds(new Set(blockRows.map((b) => b.blocked_id as string)));
     setCompanies(mine);
     setCompany(mine.find((c) => c.id === co) ?? null);
     setPlans(Object.fromEntries(((planRows ?? []) as Plan[]).map((p) => [p.id, p])));
@@ -850,6 +857,17 @@ export function ChatProvider({ session, children }: { session: Session; children
     return () => navigator.serviceWorker?.removeEventListener("message", onMessage);
   }, [uid]);
 
+  const setBlocked = useCallback(
+    async (userId: string, on: boolean) => {
+      const { error } = await (on ? supabase.from("user_blocks").insert({ blocker_id: uid, blocked_id: userId }) : supabase.from("user_blocks").delete().match({ blocker_id: uid, blocked_id: userId }));
+      // 23505: blocked already, on another device
+      if (error && error.code !== "23505") return void showAlert(`Couldn't ${on ? "block" : "unblock"} this person: ${friendlyError(error)}`);
+      // Also brings the unread counts, which leave out blocked people's messages
+      await reload();
+    },
+    [uid, reload],
+  );
+
   const dismissToast = useCallback((id: string) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   // At most 3 at once. The same id again (a message seen twice over realtime) replaces its card instead of adding a
   // second one with the same React key.
@@ -926,6 +944,8 @@ export function ChatProvider({ session, children }: { session: Session; children
           }
           return;
         }
+        // From someone this person blocked: no preview, badge or notification
+        if (!msg.bot_name && live.current.blocked.has(msg.user_id)) return;
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) onThreadReply(msg);
         if (msg.parent_id && !msg.also_in_channel) return;
         setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at, bot_name: msg.bot_name } }));
@@ -1066,6 +1086,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       .on("broadcast", { event: "ring" }, ({ payload }) => {
         const r = payload as Ring & { to: string[] };
         const { huddle, huddles, profiles } = live.current;
+        if (live.current.blocked.has(r.from)) return;
         // Already in it, here or on another device
         if (!r.to.includes(uid) || huddle === r.channelId || live.current.elsewhere?.channelId === r.channelId || huddles[r.channelId]?.includes(uid)) return;
         setHuddleTitles((t) => ({ ...t, [r.channelId]: r.title }));
@@ -1479,6 +1500,8 @@ export function ChatProvider({ session, children }: { session: Session; children
             companyUnread,
             members,
             superAdmin,
+            blocked,
+            setBlocked,
             switchCompany,
             needsPick,
             openCompany,
@@ -1546,7 +1569,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, companyUnread, members, superAdmin, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, companyUnread, members, superAdmin, blocked, setBlocked, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

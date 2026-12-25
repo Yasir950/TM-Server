@@ -6,6 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, MediaStream, mediaDevices, type MediaStreamTrack } from "react-native-webrtc";
 import InCallManager from "react-native-incall-manager";
 import type { RealtimeChannel } from "@supabase/supabase-js";
+import { showsPlans } from "@/lib/runtime";
 import { supabase, displayName, inDnd, keepAuthForCall, meetingEnd, meetingLive, WEB_URL } from "./supabase";
 import { useChat } from "./store";
 import { answerSystemCall, endSystemCall, onSystemAnswer, onSystemHangup, startOngoingCall, stopOngoingCall, systemRinging } from "./callkit";
@@ -89,7 +90,7 @@ const Ctx = createContext<CallState | null>(null);
 export const useCall = () => useContext(Ctx)!;
 
 export function CallProvider({ children }: { children: React.ReactNode }) {
-  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company, companies, openCompany, needsPick, entering } = useChat();
+  const { uid, profiles, channels, dmMembers, meetings, plan, channelTitle, company, companies, openCompany, needsPick, entering, blocked } = useChat();
   // Rings, call presence and call rooms are private topics scoped to the company (can_use_topic in the database), and
   // only the launched one: none while the workspace picker is up
   const companyId = needsPick || entering ? null : (company?.id ?? null);
@@ -99,8 +100,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [rung, setRung] = useState<Record<string, number>>({});
-  const live = useRef({ huddle, huddles, ring, profiles });
-  live.current = { huddle, huddles, ring, profiles };
+  const live = useRef({ huddle, huddles, ring, profiles, blocked });
+  live.current = { huddle, huddles, ring, profiles, blocked };
 
   const room = () => supabase.getChannels().find((c) => c.topic.startsWith("realtime:huddles:"));
 
@@ -155,7 +156,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       .on("broadcast", { event: "ring" }, ({ payload }) => {
         const r = payload as Ring & { to: string[] };
         const { huddle: h, huddles: hs, profiles: ps } = live.current;
-        if (!r.to.includes(uid) || h === r.channelId || hs[r.channelId]?.includes(uid)) return;
+        if (live.current.blocked.has(r.from) || !r.to.includes(uid) || h === r.channelId || hs[r.channelId]?.includes(uid)) return;
         setTitles((t) => ({ ...t, [r.channelId]: r.title }));
         if (inDnd(ps[uid])) return;
         setRing({ channelId: r.channelId, from: r.from, title: r.title });
@@ -233,7 +234,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       // Calls are capped by the plan (Free: 1:1)
       const cap = plan?.max_call_participants;
       if (channelId && channelId !== huddle && cap && !(huddles[channelId] ?? []).includes(uid) && (huddles[channelId]?.length ?? 0) >= cap) {
-        Alert.alert("This call is full", `The ${plan?.name} plan allows up to ${cap} people in a call${plan?.id === "free" ? "; upgrade to Pro for group calls" : ""}.`);
+        Alert.alert("This call is full", `The ${plan?.name} plan allows up to ${cap} people in a call${plan?.id === "free" && showsPlans ? "; upgrade to Pro for group calls" : ""}.`);
         return;
       }
       // Hanging up before anyone answered stops the ringing on their end
@@ -571,7 +572,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
       const { error: refused } = await admitted;
       if (closed) return;
       if (refused?.message.startsWith("This call is full")) {
-        Alert.alert("This call is full", refused.message);
+        Alert.alert("This call is full", showsPlans ? refused.message : refused.message.replace(/; upgrade[^.]*/, ""));
         return endRef.current();
       }
       beat = setInterval(() => heartbeat().then(), 20_000);

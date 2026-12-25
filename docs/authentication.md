@@ -24,7 +24,10 @@ Workchime signs people in with their email address and a one-time code, or with 
 - **Full name** is no longer asked for at sign-up. The profile starts with a username taken from the email address (see Profile auto-creation); people set their name in Edit profile.
 - **Old emailed links**: confirmation and reset links sent before the switch to codes still work. [src/app/app/page.tsx](../src/app/app/page.tsx) verifies `?token_hash=…&type=…` and signs the person in. A reset link no longer asks for a new password.
 - **"Back to home"** goes to the public site. It is shown only in a normal browser tab: not in the desktop app, not in an installed PWA, and not on `/desktop-auth`.
-- **Account deletion**: `/delete-account` ([page.tsx](../src/app/(site)/delete-account/page.tsx)) is a public contact form. Staff do the deletion by hand.
+- **Account deletion**: `/delete-account` ([page.tsx](../src/app/(site)/delete-account/page.tsx)) explains it and has a contact form for people who can't sign in; staff handle those by hand. In the apps, **Edit profile > Delete account** (also on the no-company screen) does it at once: the web asks the person to type DELETE, mobile confirms twice.
+  - `POST /api/account/delete` ([route.ts](../src/app/api/account/delete/route.ts)) takes the caller's token. It removes their files through the Storage API with the service role key (`my_account_files`), then calls `delete_my_account`. If a file can't be removed, the account stays and the person can try again.
+  - Refused for super admins, and for the owner of a company that has other active members (transfer or delete it first). A company only they are in is deleted with the account.
+  - Threads they started go with all replies. Webhooks, workflows and their posts pass to the company owner.
 
 ## How it works
 
@@ -111,5 +114,4 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 - Older app builds still show the password form. Passwords set before the switch keep working there until the Email provider's password sign-in is turned off; new accounts have no password.
 - Signing in with an unknown address says there is no account, so it reveals whether an address is registered (the old duplicate sign-up check did too).
 - Apple is the only OAuth provider. There is no SSO or MFA for users.
-- Apple requires apps that offer Sign in with Apple to revoke its tokens when an account is deleted; the manual deletion doesn't do that yet.
-- Account deletion is manual.
+- Apple requires apps that offer Sign in with Apple to revoke its tokens when an account is deleted; account deletion doesn't do that yet.

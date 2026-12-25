@@ -168,6 +168,7 @@ Node 20+ is required; run `npx expo install --fix` after installing.
 
 ## Limitations and notes
 
+- The iPhone app shows no prices, upgrade buttons, pricing links or locked Pro features (`showsPlans` in [runtime.ts](../mobile/lib/runtime.ts)): Apple requires in-app purchase for those. Android shows them.
 - Invite links are web URLs; opening them straight in the app needs universal links / app links, which are not set up.
 - Orientation is locked to portrait and the UI style to light.
 - app.json lists the app group entitlement and each `UIBackgroundModes` entry twice (harmless duplicates, likely from a plugin re-run).

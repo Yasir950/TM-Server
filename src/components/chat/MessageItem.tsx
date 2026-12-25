@@ -8,6 +8,7 @@ import BlockKit, { normalizeBlocks } from "./BlockKit";
 import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
+import { ReportModal } from "./Safety";
 import { InCallIcon } from "./InCall";
 import { toggleSaved, useSavedIds } from "./useMessages";
 import { EditorContent } from "@tiptap/react";
@@ -46,7 +47,10 @@ type Props = {
 };
 
 export default function MessageItem({ msg, reactions, grouped, inThread, highlight, tabStop, onReact }: Props) {
-  const { me, profiles, channels, setThread, markUnread, showMember } = useChat();
+  const { me, profiles, channels, setThread, markUnread, showMember, blocked } = useChat();
+  const [reporting, setReporting] = useState(false);
+  // A blocked person's message, opened anyway
+  const [revealed, setRevealed] = useState(false);
   const savedIds = useSavedIds();
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -257,6 +261,20 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
       </div>
     );
 
+  if (blocked.has(msg.user_id) && !msg.bot_name && !revealed)
+    return (
+      <div id={`msg-${msg.id}`} data-msg={msg.id} role="article" aria-label={`Message from someone you blocked, ${fullDate(msg.created_at)}`} tabIndex={tabStop ? 0 : -1} className="flex gap-3 px-4 py-1 text-sm text-zinc-400 outline-none focus-visible:bg-tm-surface/80 focus-visible:shadow-[inset_0_0_0_2px_var(--tm-blue)] md:px-6">
+        <span className="w-9 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <div>
+            Message from someone you blocked.{" "}
+            <button className="font-medium text-tm-blue hover:underline" onClick={() => setRevealed(true)}>Show</button>
+          </div>
+          {msg.reply_count > 0 && !inThread && <ReplyLink msg={msg} onOpen={openThread} />}
+        </div>
+      </div>
+    );
+
   return (
     <div
       ref={rowRef}
@@ -405,6 +423,12 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                 <MenuBtn icon="link" onClick={copyLink}>Copy link</MenuBtn>
                 <MenuBtn icon="unread" onClick={() => { markUnread(msg); setMenu(false); }}>Mark unread</MenuBtn>
                 <MenuBtn icon="pin" onClick={togglePin}>{msg.pinned_at ? "Unpin from channel" : "Pin to channel"}</MenuBtn>
+                {!mine && !msg.bot_name && (
+                  <>
+                    <div className="my-1 h-px bg-tm-line" />
+                    <MenuBtn icon="flag" onClick={() => { setReporting(true); setMenu(false); }} danger>Report message</MenuBtn>
+                  </>
+                )}
                 {mine && (
                   <>
                     <div className="my-1 h-px bg-tm-line" />
@@ -430,6 +454,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           <Icon name="more" size={16} />
         </button>
       )}
+      {reporting && <ReportModal message={msg} person={author} onClose={() => setReporting(false)} />}
       {copied && <span className="tm-pop absolute top-1 right-4 rounded-lg md:right-6 bg-tm-ink px-2 py-1 text-xs text-tm-card">Link copied</span>}
     </div>
   );

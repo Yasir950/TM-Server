@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import { supabase, fmtBytes, type PlanId, type Profile, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import Choice from "@/components/Choice";
+import Reports from "@/components/Reports";
 import { Avatar, GhostButton, Segmented, useColors, useField } from "@/components/ui";
 import { Icon, channelIcon } from "@/components/Icon";
 
@@ -26,7 +27,7 @@ const ask = (title: string, msg: string, go: () => void) =>
 
 export default function SuperAdmin() {
   const C = useColors();
-  const [tab, setTab] = useState<"companies" | "users" | "requests">("companies");
+  const [tab, setTab] = useState<"companies" | "users" | "requests" | "reports">("companies");
   const [stats, setStats] = useState<Stats | null>(null);
   const [notice, setNotice] = useState("");
   const [now] = useState(() => Date.now());
@@ -73,11 +74,12 @@ export default function SuperAdmin() {
           ["companies", "Companies"],
           ["users", "Users"],
           ["requests", "Requests"],
+          ["reports", "Reports"],
         ]}
         value={tab}
         onChange={setTab}
       />
-      {tab === "companies" ? <Companies notify={setNotice} /> : tab === "users" ? <Users notify={setNotice} /> : <Requests notify={setNotice} />}
+      {tab === "companies" ? <Companies notify={setNotice} /> : tab === "users" ? <Users notify={setNotice} /> : tab === "requests" ? <Requests notify={setNotice} /> : <Reports notify={setNotice} />}
     </ScrollView>
   );
 }

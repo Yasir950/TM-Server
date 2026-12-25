@@ -32,7 +32,9 @@ export const callLength = (sec: number) => {
 function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
   const s = useStyles();
   const C = useColors();
-  const { uid, profiles, markUnread } = useChat();
+  const { uid, profiles, markUnread, blocked } = useChat();
+  // A blocked person's message, opened anyway
+  const [revealed, setRevealed] = useState(false);
   const saved = useSavedIds()?.has(msg.id);
   const [sheet, setSheet] = useState(false);
   const [emoji, setEmoji] = useState(false);
@@ -71,6 +73,28 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
     // A reaction not saved yet has no time: it sorts last
     return [...m.entries()].sort(([, a], [, b]) => (a.first || "~").localeCompare(b.first || "~")).map(([emoji, g]) => [emoji, g.users] as const);
   })();
+
+  if (blocked.has(msg.user_id) && !msg.bot_name && !msg.deleted_at && !revealed)
+    return (
+      <View style={s.row}>
+        <View style={{ width: 36 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.deleted}>
+            Message from someone you blocked.{" "}
+            <Text style={{ color: C.blue, fontWeight: "600" }} onPress={() => setRevealed(true)} accessibilityRole="button">
+              Show
+            </Text>
+          </Text>
+          {!inThread && msg.reply_count > 0 && (
+            <Pressable onPress={openThread} accessibilityRole="button">
+              <Text style={s.replies}>
+                {msg.reply_count} {msg.reply_count === 1 ? "reply" : "replies"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      </View>
+    );
 
   return (
     <Pressable
@@ -159,6 +183,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
           <Item text={saved ? "Remove from saved" : "Save for later"} onPress={act(() => toggleSaved(msg.id))} />
           <Item text={msg.pinned_at ? "Unpin from conversation" : "Pin to conversation"} onPress={act(pin)} />
           {!inThread && <Item text="Mark unread" onPress={act(() => markUnread(msg))} />}
+          {!mine && !msg.bot_name && <Item text="Report message" danger onPress={act(() => router.push(`/report?m=${msg.id}`))} />}
           {mine && <Item text="Edit message" onPress={act(() => setEditing(true))} />}
           {mine && <Item text="Delete message" danger onPress={act(remove)} />}
         </View>

@@ -185,6 +185,13 @@ Ctrl/Cmd+K, or the conversations button next to the search box (desktop widths),
 - `ConversationRow` bolds the title when there are unread messages (and the conversation is not muted). The badge shows the unread count for DMs and the mention count for channels.
 - The app icon badge (`Notifications.setBadgeCountAsync`) is unread DM messages + channel mentions + thread mentions, excluding muted conversations.
 
+## Reporting and blocking
+
+Migration: `20261228000000_account_deletion_reports_blocks.sql`. Web and desktop: [Safety.tsx](../src/components/chat/Safety.tsx). Mobile: [safety.ts](../mobile/lib/safety.ts), [report.tsx](../mobile/app/report.tsx), [Reports.tsx](../mobile/components/Reports.tsx).
+
+- **Report** a message from its menu, or a person from their profile, with a reason and optional details (`report_content`, at most 20 an hour). The report keeps a copy of the message text. The company's admins see it on the Admin page and super admins see every company's (`list_reports`, `resolve_report`). Admins don't see reports about themselves; super admins do.
+- **Block** a person from their profile (`user_blocks`, private to the blocker). Their messages collapse to "Message from someone you blocked" with a **Show** link, and they no longer count as unread, notify or ring. Neither side can post in their 1:1 DM (trigger `messages_guard_blocked_dm`). Group conversations keep working. The blocked person isn't told, but does see that a DM can't be sent.
+
 ## Unread state, mentions and read cursors
 
 ### Read cursor model

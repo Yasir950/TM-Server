@@ -122,6 +122,7 @@ function App() {
         <Stack.Screen name="t/[id]" options={{ title: "Thread", ...ownInsets }} />
         <Stack.Screen name="details/[id]" options={{ title: "Details" }} />
         <Stack.Screen name="member/[id]" options={{ title: "Profile" }} />
+        <Stack.Screen name="report" options={{ title: "Report" }} />
         <Stack.Screen name="browse" options={{ title: "Browse channels" }} />
         <Stack.Screen name="new-channel" options={{ title: "Create a channel", presentation: "modal" }} />
         <Stack.Screen name="new-dm" options={{ title: "New message", presentation: "modal" }} />

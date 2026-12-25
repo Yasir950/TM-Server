@@ -171,8 +171,8 @@ export default function Privacy() {
 
         <H2 id="delete">Deleting your account and data</H2>
         <P>
-          You can ask us to delete your account at any time on our <A href="/delete-account">account deletion page</A>, which lists exactly
-          what is deleted and what is kept. We permanently delete your account, profile, messages and files within 30 days; backup copies are
+          You can delete your account at any time in the app, under Edit profile, or ask us to do it on our{" "}
+          <A href="/delete-account">account deletion page</A>, which lists exactly what is deleted and what is kept. When you ask us, we permanently delete your account, profile, messages and files within 30 days; backup copies are
           overwritten within a further 30 days. If you own a company workspace, transfer ownership to another member or ask us to delete the
           whole company. You can also remove individual messages and files yourself in the app, and leave a company from
           your profile.

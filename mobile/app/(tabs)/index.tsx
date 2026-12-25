@@ -10,6 +10,7 @@ import { WorkspaceForm } from "@/components/WorkspaceForm";
 import { Badge, GhostButton, useColors } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
+import { deleteAccount } from "@/lib/safety";
 import { Icon, type IconName } from "@/components/Icon";
 
 // Slack-style Home: starred, channels, then direct messages
@@ -44,6 +45,7 @@ export default function Home() {
         )}
         <WorkspaceForm />
         <GhostButton title="Sign out" onPress={signOut} />
+        <GhostButton title="Delete account" danger onPress={() => deleteAccount()} />
       </ScrollView>
     );
 

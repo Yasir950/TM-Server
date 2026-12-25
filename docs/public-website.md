@@ -112,4 +112,4 @@ curl -X POST https://workchime.app/api/contact -H 'Content-Type: application/jso
 - Reviews are auto-published with no moderation queue; the header comment of `20261214000000_reviews.sql` still describes the old approval flow.
 - `PUT /api/reviews` is unauthenticated, so anyone can force a cache refresh (harmless but uncached reads hit the database).
 - Spam protection is only the honeypot field plus the hourly throttles; there is no CAPTCHA.
-- Account deletion is a request handled by a person, not a self-service flow.
+- The `/delete-account` form is a request handled by a person. Signed-in people can delete their account themselves in the apps (see [Authentication](authentication.md)).

@@ -7,6 +7,7 @@ import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { CompanyLogo } from "./Company";
+import { Reports } from "./Safety";
 import { ChannelIcon, ForwardArrow, Icon, type IconName } from "../icons";
 import { APP_NAME, RAIL } from "@/lib/brand";
 import { signOut } from "@/lib/push";
@@ -71,12 +72,13 @@ type UserRow = {
 const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "–");
 const num = (n: number | undefined) => (n ?? 0).toLocaleString();
 
-type Section = "overview" | "companies" | "users" | "requests" | "reviews" | "email";
+type Section = "overview" | "companies" | "users" | "requests" | "reports" | "reviews" | "email";
 const SECTIONS: [Section, IconName, string, string][] = [
   ["overview", "home", "Overview", "Platform activity at a glance"],
   ["companies", "folder", "Companies", "Every company on the platform"],
   ["users", "users", "Users", "Every account, its companies and access"],
   ["requests", "messages", "Requests", "Contact form and upgrade requests"],
+  ["reports", "flag", "Reports", "Messages and people reported in every company"],
   ["reviews", "star", "Reviews", "Customer reviews shown on the website"],
   ["email", "send", "Email", "Emails to company owners"],
 ];
@@ -97,6 +99,8 @@ export default function SuperAdminView({ onOpenWorkspace, standalone }: { onOpen
       <Users notify={setNotice} />
     ) : section === "requests" ? (
       <Requests notify={setNotice} />
+    ) : section === "reports" ? (
+      <Reports notify={setNotice} />
     ) : section === "reviews" ? (
       <Reviews notify={setNotice} />
     ) : (
@@ -217,6 +221,7 @@ const SECTION_TONE: Record<Section, (typeof TONES)[keyof typeof TONES]> = {
   companies: TONES.violet,
   users: TONES.green,
   requests: TONES.amber,
+  reports: TONES.rose,
   reviews: TONES.rose,
   email: TONES.sky,
 };

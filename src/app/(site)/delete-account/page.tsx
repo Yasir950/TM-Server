@@ -6,7 +6,7 @@ import ContactForm from "@/components/site/ContactForm";
 
 export const metadata: Metadata = {
   title: "Delete your account",
-  description: `How to request deletion of your ${APP_NAME} account and its data, what is deleted and what is kept.`,
+  description: `How to delete your ${APP_NAME} account and its data, what is deleted and what is kept.`,
 };
 
 const steps = [
@@ -25,11 +25,16 @@ export default function DeleteAccount() {
           <Eyebrow>{APP_NAME} account</Eyebrow>
           <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">Delete your {APP_NAME} account</h1>
           <p className="mt-6 text-lg leading-8 text-zinc-600">
-            You can ask us to delete your {APP_NAME} account and its data at any time, whether you use {APP_NAME} on Android, iOS,
-            desktop or the web.
+            You can delete your {APP_NAME} account and its data at any time, whether you use {APP_NAME} on Android, iOS, desktop or
+            the web.
           </p>
 
-          <h2 className="mt-10 text-lg font-semibold text-zinc-900">How to request deletion</h2>
+          <h2 className="mt-10 text-lg font-semibold text-zinc-900">Delete it yourself in the app</h2>
+          <p className="mt-4 text-[15px] leading-6 text-zinc-600">
+            Sign in, open Edit profile and choose Delete account. Your account is deleted right away.
+          </p>
+
+          <h2 className="mt-10 text-lg font-semibold text-zinc-900">Or ask us to do it</h2>
           <ol className="mt-4 space-y-3 text-[15px] text-zinc-600">
             {steps.map((s, i) => (
               <li key={i} className="flex gap-3">
@@ -43,7 +48,7 @@ export default function DeleteAccount() {
           <ul className="mt-4 space-y-3 text-[15px]">
             <Check>Your account and sign-in email</Check>
             <Check>Your profile: name, username, photo, status, job title and phone number</Check>
-            <Check>Messages, replies, reactions, files, photos, voice and video clips you posted</Check>
+            <Check>Messages, replies, reactions, files, photos, voice and video clips you posted, and the threads you started with their replies</Check>
             <Check>Your company memberships, saved items, reminders and drafts</Check>
             <Check>Your devices and push notification tokens</Check>
           </ul>
@@ -59,7 +64,7 @@ export default function DeleteAccount() {
           </ul>
 
           <p className="mt-8 text-sm leading-6 text-zinc-500">
-            If you own a company workspace, transfer ownership to another member in the app first, or ask us in your message to delete the
+            A company workspace that only you are in is deleted with your account. If you own one with other people in it, transfer ownership to another member in the app first, or ask us in your message to delete the
             whole company and everything in it. See our{" "}
             <Link href="/privacy" className="font-medium text-tm-blue hover:underline">privacy policy</Link> for more.
           </p>

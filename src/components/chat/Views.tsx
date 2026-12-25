@@ -49,7 +49,7 @@ const shortDate = (iso: string) => {
 };
 
 function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
-  const { profiles, channels, channelTitle, setActive, setThread } = useChat();
+  const { blocked, profiles, channels, channelTitle, setActive, setThread } = useChat();
   const ch = channels[m.channel_id];
   // Search results also come from public channels this person isn't in, which the store doesn't hold
   const joined = (m as Message & { channels?: { name: string | null } }).channels;
@@ -75,7 +75,7 @@ function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
             </span>
           </span>
         </div>
-        <div className="mt-0.5 line-clamp-3 text-[15px] text-zinc-700">{m.deleted_at ? <i className="text-zinc-400">Deleted</i> : m.body || "Attachment"}</div>
+        <div className="mt-0.5 line-clamp-3 text-[15px] text-zinc-700">{m.deleted_at ? <i className="text-zinc-400">Deleted</i> : blocked.has(m.user_id) && !m.bot_name ? <i className="text-zinc-400">Message from someone you blocked</i> : m.body || "Attachment"}</div>
         {extra}
       </div>
     </button>

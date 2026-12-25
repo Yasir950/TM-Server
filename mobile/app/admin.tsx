@@ -5,7 +5,9 @@ import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile, comp
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
 import { dayLabel, timeOf } from "@/lib/format";
+import { showsPlans } from "@/lib/runtime";
 import Choice from "@/components/Choice";
+import Reports from "@/components/Reports";
 import { Avatar, Button, GhostButton, Label, TapText, Toast, type Notice, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 
@@ -46,8 +48,10 @@ const Card = ({ title, hint, children }: { title: string; hint?: string; childre
   </View>
 );
 };
+// Features of a higher plan: nothing to show where plans can't be bought (showsPlans)
 const Locked = ({ title, children }: { title: string; children: React.ReactNode }) => {
   const C = useColors();
+  if (!showsPlans) return null;
   return (
   <View style={{ borderWidth: 1, borderStyle: "dashed", borderColor: C.lineStrong, borderRadius: 14, padding: 14, gap: 4 }}>
     <Text style={{ fontWeight: "800", color: C.muted }}>
@@ -60,7 +64,7 @@ const Locked = ({ title, children }: { title: string; children: React.ReactNode 
 
 export default function Admin() {
   const C = useColors();
-  const { plan } = useChat();
+  const { plan, company } = useChat();
   // Feedback floats over the page so it shows wherever the page is scrolled; errors are red and stay longer
   const [notice, setNoticeState] = useState<Notice>(null);
   const setNotice = useCallback<Notify>((text, error = false) => setNoticeState(text ? { text, error } : null), []);
@@ -69,6 +73,7 @@ export default function Admin() {
     <View style={{ flex: 1, backgroundColor: C.bg }}>
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, paddingBottom: 90, gap: 12 }} keyboardShouldPersistTaps="handled">
       <PlanCard notify={setNotice} />
+      <Card title="Reports">{company && <Reports key={company.id} companyId={company.id} notify={setNotice} />}</Card>
       <Analytics />
       <Members notify={setNotice} />
       <Retention notify={setNotice} />
@@ -132,11 +137,12 @@ function PlanCard({ notify }: { notify: Notify }) {
   return (
     <Card title="Plan">
       <Text style={{ fontSize: 22, fontWeight: "800" }}>
-        {plan.name} <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}>{plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}</Text>
+        {plan.name}
+        {showsPlans && <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}> {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}</Text>}
       </Text>
-      {company.upgrade_requested_at && <Text style={{ color: C.blue, fontSize: 12 }}>Upgrade requested {new Date(company.upgrade_requested_at).toLocaleDateString()}. We'll be in touch by email.</Text>}
-      {next && !asking && <Button title={next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/user/month` : "Talk to us about Enterprise"} onPress={() => setAsking(true)} />}
-      <GhostButton title="Compare plans" onPress={() => Linking.openURL(`${WEB_URL}/pricing`)} />
+      {showsPlans && company.upgrade_requested_at && <Text style={{ color: C.blue, fontSize: 12 }}>Upgrade requested {new Date(company.upgrade_requested_at).toLocaleDateString()}. We'll be in touch by email.</Text>}
+      {showsPlans && next && !asking && <Button title={next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/user/month` : "Talk to us about Enterprise"} onPress={() => setAsking(true)} />}
+      {showsPlans && <GhostButton title="Compare plans" onPress={() => Linking.openURL(`${WEB_URL}/pricing`)} />}
       {asking && (
         <View style={{ backgroundColor: C.surface, borderRadius: 10, padding: 12, gap: 8 }}>
           <Text style={{ color: C.muted }}>
@@ -157,7 +163,7 @@ function PlanCard({ notify }: { notify: Notify }) {
         History: {plan.history_days ? `${plan.history_days} days` : "unlimited"} · Calls: {plan.max_call_participants === 2 ? "1:1" : plan.max_call_participants === null ? "unlimited" : `up to ${plan.max_call_participants} people`} · Largest file:{" "}
         {plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "unlimited"}
       </Text>
-      {FEATURES.map(([k, label]) => (
+      {FEATURES.filter(([k]) => showsPlans || plan[k]).map(([k, label]) => (
         <Text key={k} style={plan[k] ? { color: C.text } : { color: C.faint, textDecorationLine: "line-through" }}>
           {plan[k] ? "✓ " : ""}
           {label}

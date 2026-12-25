@@ -8,6 +8,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { randomUUID } from "expo-crypto";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
+import { showsPlans } from "@/lib/runtime";
 import { supabase, displayName, fmtBytes, type Attachment, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { resolveMentions } from "@/lib/format";
@@ -200,7 +201,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
         const path = `${channelId}/${randomUUID()}/${storageName(f.name)}`;
         const { error } = await supabase.storage.from("attachments").upload(path, data, { contentType: f.type });
         if (error && /row-level security|policy/i.test(error.message))
-          throw new Error(`Your company has used all of its file storage${plan ? ` on the ${plan.name} plan` : ""}. An admin can free up space or upgrade.`);
+          throw new Error(`Your company has used all of its file storage${plan ? ` on the ${plan.name} plan` : ""}. An admin can free up space${showsPlans ? " or upgrade" : ""}.`);
         if (error) throw error;
         attachments.push({ name: f.name, path, size, type: f.type, ...(f.duration ? { duration: f.duration } : {}) });
       }
@@ -259,7 +260,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
             <Pressable key={cmd} onPress={() => setText(`${cmd} `)} style={s.option}>
               <Text style={{ fontWeight: "700" }}>{cmd}</Text>
               <Text style={{ color: C.muted, flex: 1 }} numberOfLines={1}>
-                {cmd === "/summarize" && aiLocked ? "Pro plan only" : hint}
+                {cmd === "/summarize" && aiLocked ? (showsPlans ? "Pro plan only" : "Not available for your company") : hint}
               </Text>
             </Pressable>
           ))}

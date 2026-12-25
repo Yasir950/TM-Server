@@ -24,9 +24,12 @@ import { joinTyping, sendTyping } from "@/lib/typing";
 export default function Conversation({ channelId, parentId, focusId, channel }: { channelId: string; parentId: string | null; focusId?: string; channel?: Channel }) {
   const s = useStyles();
   const C = useColors();
-  const { uid, me, profiles, memberships, channels, superAdmin, setOpen, markRead, markThreadRead, updateMembership, reload } = useChat();
+  const { uid, me, profiles, memberships, channels, superAdmin, setOpen, markRead, markThreadRead, updateMembership, reload, dmMembers, blocked, setBlocked } = useChat();
   const ch = channels[channelId] ?? channel;
   const member = !!memberships[channelId];
+  // The other person in a 1:1 DM, when blocked: neither side can post (the database refuses it too)
+  const others = ch?.kind === "dm" ? (dmMembers[channelId] ?? []).filter((id) => id !== uid) : [];
+  const blockedPeer = others.length === 1 && blocked.has(others[0]) ? others[0] : null;
   const [joinError, setJoinError] = useState("");
   const [joining, setJoining] = useState(false);
   async function join() {
@@ -230,6 +233,13 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
             </Text>
           )}
           {!!joinError && <Text style={{ color: C.red, width: "100%" }}>{joinError}</Text>}
+        </View>
+      ) : blockedPeer ? (
+        <View style={s.notice}>
+          <Text style={{ color: C.muted, flex: 1 }}>You blocked {displayName(profiles[blockedPeer])}. Unblock them to send a message.</Text>
+          <Text onPress={() => setBlocked(blockedPeer, false)} style={s.join} accessibilityRole="button">
+            Unblock
+          </Text>
         </View>
       ) : (
         <Composer channelId={channelId} parentId={parentId} onSent={upsert} onTyping={onTyping} />

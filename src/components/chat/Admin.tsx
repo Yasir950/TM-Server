@@ -10,6 +10,7 @@ import { Icon } from "../icons";
 import AdminPlatform from "./AdminPlatform";
 import PlanCard, { Locked } from "./Plan";
 import { TrackingSettingsCard } from "./Tracking";
+import { Reports } from "./Safety";
 
 type Stats = {
   members: number;
@@ -96,6 +97,7 @@ export default function AdminView() {
         </div>
       )}
       <PlanCard notify={setNotice} />
+      <Card title="Reports">{company && <Reports key={company.id} companyId={company.id} notify={setNotice} />}</Card>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {(
           [

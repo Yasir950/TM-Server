@@ -5,7 +5,8 @@ import { supabase, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
 import { pickAndUploadImage } from "@/lib/upload";
-import { Avatar, Button, Label, useColors, useField } from "@/components/ui";
+import { deleteAccount } from "@/lib/safety";
+import { Avatar, Button, GhostButton, Label, useColors, useField } from "@/components/ui";
 
 // Port of the profile editor in src/components/chat/Company.tsx
 export default function Profile() {
@@ -22,6 +23,7 @@ export default function Profile() {
   const [authEmail, setAuthEmail] = useState({ current: "", pending: "" });
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -125,6 +127,7 @@ export default function Profile() {
       </View>
       {!!notice && <Text style={{ color: notice.startsWith("Saved") ? C.greenText : C.red }}>{notice}</Text>}
       <Button title={busy ? "Saving…" : "Save"} disabled={busy} onPress={save} />
+      <GhostButton title={deleting ? "Deleting your account…" : "Delete account"} danger onPress={() => !deleting && deleteAccount(setDeleting)} />
     </ScrollView>
   );
 }

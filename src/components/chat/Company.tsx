@@ -8,6 +8,7 @@ import { plural } from "@/lib/format";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
+import { ReportModal, confirmBlock, deleteAccount } from "./Safety";
 import { ForwardArrow, Icon } from "../icons";
 import { CALL } from "@/lib/brand";
 import { appHref, appPath } from "@/lib/domains";
@@ -270,6 +271,10 @@ export function Onboarding({ onClose }: { onClose?: () => void }) {
         Not you?{" "}
         <button className="font-semibold text-tm-blue hover:underline" onClick={signOut}>
           Sign out
+        </button>{" "}
+        or{" "}
+        <button className="font-semibold text-red-600 hover:underline" onClick={deleteAccount}>
+          delete your account
         </button>
       </p>
     </div>
@@ -755,7 +760,8 @@ const InfoList = ({ title, rows }: { title: string; rows: [string, React.ReactNo
 
 // Profile pane docked on the right, opened by clicking anyone's name or card
 export function MemberCard() {
-  const { me, members, profiles, online, away, memberCard, showMember, setActive, setHuddle, reload } = useChat();
+  const { me, members, profiles, online, away, memberCard, showMember, setActive, setHuddle, reload, blocked, setBlocked } = useChat();
+  const [reporting, setReporting] = useState(false);
   const m = memberCard ? members[memberCard] : undefined;
   const p = memberCard ? profiles[memberCard] : undefined;
   const [designation, setDesignation] = useState(m?.designation ?? "");
@@ -912,8 +918,21 @@ export function MemberCard() {
             </div>
           </div>
         )}
+        {!self && (
+          <div className="flex gap-2">
+            <button className={`${btnGhost} flex flex-1 items-center justify-center gap-2`} onClick={async () => (blocked.has(p.id) || (await confirmBlock(p))) && setBlocked(p.id, !blocked.has(p.id))}>
+              <Icon name="ban" size={16} />
+              {blocked.has(p.id) ? "Unblock" : "Block"}
+            </button>
+            <button className={`${btnGhost} flex flex-1 items-center justify-center gap-2`} onClick={() => setReporting(true)}>
+              <Icon name="flag" size={16} />
+              Report
+            </button>
+          </div>
+        )}
         {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
+      {reporting && <ReportModal person={p} onClose={() => setReporting(false)} />}
       {editing && <ProfileModal onClose={() => setEditing(false)} />}
     </SidePanel>
   );
@@ -1018,6 +1037,9 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
         <div className="flex justify-end gap-2">
           <button className={btnGhost} onClick={onClose}>Close</button>
           <button className={btn} onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+        </div>
+        <div className="border-t border-tm-line pt-3">
+          <button className="text-sm font-medium text-red-600 hover:underline" onClick={deleteAccount}>Delete account</button>
         </div>
       </div>
     </Modal>

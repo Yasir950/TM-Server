@@ -3,6 +3,7 @@ import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import { emitResync, onResync } from "./resync";
+import { friendlyError } from "./errors";
 import { supabase, setActiveCompany, displayName, mentionsMe, type AppNotification, type Meeting, type Project, type Channel, type Company, type Member, type Membership, type Message, type Plan, type Profile } from "./supabase";
 
 type Counts = Record<string, { unread: number; mentions: number }>;
@@ -21,6 +22,9 @@ type ChatState = {
   companyUnread: Record<string, { unread: number; mentions: number }>;
   members: Record<string, Member>;
   superAdmin: boolean;
+  // People this person blocked (user_blocks): their messages are hidden and they don't notify or ring
+  blocked: Set<string>;
+  setBlocked: (userId: string, on: boolean) => Promise<void>;
   channels: Record<string, Channel>;
   memberships: Record<string, Membership>;
   dmMembers: Record<string, string[]>;
@@ -80,6 +84,9 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const [companyUnread, setCompanyUnread] = useState<Record<string, { unread: number; mentions: number }>>({});
   const [members, setMembers] = useState<Record<string, Member>>({});
   const [superAdmin, setSuperAdmin] = useState(false);
+  const [blocked, setBlockedIds] = useState<Set<string>>(new Set());
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
   const [channels, setChannels] = useState<Record<string, Channel>>({});
   const [memberships, setMemberships] = useState<Record<string, Membership>>({});
   const [dmMembers, setDmMembers] = useState<Record<string, string[]>>({});
@@ -166,13 +173,14 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       ]);
       if ([rOwn, rCos, rSa].some((r) => r.error)) throw new Error("load failed");
       const co = await pickCompany(rCos.data ?? [], rOwn.data?.current_company_id ?? null, !!rSa.data);
-      const [rProfs, rMems, rCounts, rPrev, rDir, rPlans] = await Promise.all([
+      const [rProfs, rMems, rCounts, rPrev, rDir, rPlans, rBlocks] = await Promise.all([
         supabase.from("profiles").select("*"),
         supabase.from("channel_members").select("*").eq("user_id", uid),
         supabase.rpc("unread_counts"),
         supabase.rpc("channel_previews"),
         supabase.rpc("company_directory"),
         supabase.from("plans").select("*"),
+        supabase.from("user_blocks").select("blocked_id"),
         loadThreadUnread(),
         loadCompanyUnread(),
       ]);
@@ -193,6 +201,8 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       const dirMap: Record<string, Member> = Object.fromEntries(((rDir.data ?? []) as Member[]).map((m) => [m.user_id, m]));
       const cos = rCos.data;
       setSuperAdmin(!!sa);
+      // A failed fetch keeps the blocks we have
+      if (rBlocks.data) setBlockedIds(new Set(rBlocks.data.map((b) => b.blocked_id as string)));
       setCompanies(cos ?? []);
       setCompany((cos ?? []).find((c) => c.id === co) ?? null);
       setPlans(Object.fromEntries(((rPlans.data ?? []) as Plan[]).map((p) => [p.id, p])));
@@ -224,6 +234,17 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const reloadAll = useCallback(async () => {
     await reload();
   }, [reload]);
+
+  const setBlocked = useCallback(
+    async (userId: string, on: boolean) => {
+      const { error } = await (on ? supabase.from("user_blocks").insert({ blocker_id: uid, blocked_id: userId }) : supabase.from("user_blocks").delete().match({ blocker_id: uid, blocked_id: userId }));
+      // 23505: blocked already, on another device
+      if (error && error.code !== "23505") return alert(`Couldn't ${on ? "block" : "unblock"} this person: ${friendlyError(error)}`);
+      // Also brings the unread counts, which leave out blocked people's messages
+      await reload();
+    },
+    [uid, reload],
+  );
 
   const markRead = useCallback(
     (channelId: string) => {
@@ -345,6 +366,8 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
           }
           return;
         }
+        // From someone this person blocked: no preview or badge
+        if (!msg.bot_name && blockedRef.current.has(msg.user_id)) return;
         if (msg.parent_id && (msg.user_id !== uid || msg.bot_name)) loadThreadUnread();
         if (msg.parent_id && !msg.also_in_channel) return;
         setPreviews((p) => ({ ...p, [msg.channel_id]: { body: msg.body, user_id: msg.user_id, created_at: msg.created_at, bot_name: msg.bot_name } }));
@@ -549,6 +572,8 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
             companyUnread,
             members,
             superAdmin,
+            blocked,
+            setBlocked,
             channels,
             memberships,
             dmMembers,
@@ -579,7 +604,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
             channelTitle,
           }
         : null,
-    [uid, profiles, company, plan, companies, companyUnread, members, superAdmin, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, entering, channelTitle],
+    [uid, profiles, company, plan, companies, companyUnread, members, superAdmin, blocked, setBlocked, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, notifications, markNotificationsRead, meetings, reloadMeetings, projects, reloadProjects, setOpen, markRead, markUnread, markThreadRead, updateMembership, closeDm, reloadAll, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, entering, channelTitle],
   );
 
   if (!loaded || !value) return <>{typeof fallback === "function" ? fallback({ failed: loadFailed, retry: () => void reload() }) : fallback}</>;
