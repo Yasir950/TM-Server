@@ -7,6 +7,8 @@ import { supabase, displayName, isAdmin, webAppUrl, type Company, type Role } fr
 import { useChat } from "@/lib/store";
 import { pickAndUploadImage } from "@/lib/upload";
 import { friendlyError } from "@/lib/errors";
+import { formatPhone, phoneError } from "@/lib/phone";
+import PhoneField from "@/components/PhoneField";
 import { onResync } from "@/lib/resync";
 import Choice from "@/components/Choice";
 import { Avatar, Button, GhostButton, Label, Segmented, TapText, Toast, type Notice, useColors, useField } from "@/components/ui";
@@ -110,6 +112,14 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
   }
   const active = Object.values(members).filter((m) => m.status === "active");
   const owner = profiles[company.owner_id ?? ""];
+  // With no company phone, the owner's own number stands in. company_directory() leaves it empty for anyone who may
+  // not see it, so an unshared number only shows to the owner and admins, and says so.
+  const ownerMember = members[company.owner_id ?? ""];
+  const phoneText = company.phone
+    ? formatPhone(company.phone)
+    : ownerMember?.phone
+      ? `${formatPhone(ownerMember.phone)} (owner${ownerMember.phone_visible ? "" : ", only admins can see this"})`
+      : "–";
   const set = (k: keyof Company) => (v: string) => setForm({ ...form, [k]: v });
 
   const logo = async () => {
@@ -127,6 +137,8 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
   const save = async () => {
     const changed = PROFILE_FIELDS.filter((k) => profileValue(form, k) !== base[k]);
     if (!changed.length) return notify("No changes to save");
+    const badPhone = changed.includes("phone") && phoneError(form.phone);
+    if (badPhone) return notify(badPhone, true);
     // Only the changed fields, and only while they still hold the values this form started from
     let q = supabase.from("companies").update(Object.fromEntries(changed.map((k) => [k, profileValue(form, k)]))).eq("id", company.id);
     for (const k of changed) q = q.eq(k, base[k]);
@@ -149,7 +161,7 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
     ["Admins", active.filter((m) => m.role === "admin").map((m) => displayName(profiles[m.user_id])).join(", ") || "–"],
     ["Members", String(active.length)],
     ["Email", company.email || "–"],
-    ["Phone", company.phone || "–"],
+    ["Phone", phoneText],
     ["Website", company.website || "–"],
     ["Industry", company.industry || "–"],
     ["Size", company.size || "–"],
@@ -200,7 +212,9 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
               ["address", "Address"],
               ["description", "Description"],
             ] as [keyof Company, string][]
-          ).map(([k, label]) => (
+          ).map(([k, label]) => k === "phone" ? (
+            <PhoneField key={k} value={form.phone} onChange={set("phone")} />
+          ) : (
             <TextInput key={k} style={field} placeholder={label} autoCapitalize={k === "handle" || k === "email" || k === "website" ? "none" : "sentences"} value={String(form[k] ?? "")} onChangeText={set(k)} multiline={k === "description"} />
           ))}
           <Button title="Save company profile" onPress={save} />

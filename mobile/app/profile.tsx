@@ -4,8 +4,10 @@ import { Text, TextInput } from "@/components/Text";
 import { supabase, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
+import { phoneError, withCode } from "@/lib/phone";
 import { pickAndUploadImage } from "@/lib/upload";
 import { deleteAccount } from "@/lib/safety";
+import PhoneField from "@/components/PhoneField";
 import { Avatar, Button, GhostButton, Label, useColors, useField } from "@/components/ui";
 
 // Port of the profile editor in src/components/chat/Company.tsx
@@ -17,7 +19,7 @@ export default function Profile() {
   const [fullName, setFullName] = useState(me.full_name);
   const [username, setUsername] = useState(me.username);
   const [designation, setDesignation] = useState(mine?.designation ?? "");
-  const [phone, setPhone] = useState(mine?.phone ?? "");
+  const [phone, setPhone] = useState(withCode(mine?.phone ?? ""));
   const [phoneVisible, setPhoneVisible] = useState(mine?.phone_visible ?? false);
   const [email, setEmail] = useState("");
   const [authEmail, setAuthEmail] = useState({ current: "", pending: "" });
@@ -46,8 +48,8 @@ export default function Profile() {
   }
 
   async function save() {
-    const cleanPhone = phone.replace(/[\s()-]/g, "");
-    if (cleanPhone && !/^\+[1-9]\d{6,14}$/.test(cleanPhone)) return setNotice("Enter the phone number with its country code, e.g. +44 20 7946 0000");
+    const badPhone = me.current_company_id && phoneError(phone);
+    if (badPhone) return setNotice(badPhone);
     const nextEmail = email.trim().toLowerCase();
     if (nextEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nextEmail)) return setNotice("Enter a valid email address.");
     const emailChanged = !!nextEmail && nextEmail !== authEmail.current.toLowerCase() && nextEmail !== authEmail.pending.toLowerCase();
@@ -56,7 +58,7 @@ export default function Profile() {
     const [p, m] = await Promise.all([
       supabase.from("profiles").update({ full_name: fullName.trim(), username: username.trim().toLowerCase() }).eq("id", me.id),
       me.current_company_id
-        ? supabase.from("company_members").update({ designation: designation.trim(), phone: cleanPhone, phone_visible: phoneVisible }).eq("company_id", me.current_company_id).eq("user_id", me.id)
+        ? supabase.from("company_members").update({ designation: designation.trim(), phone, phone_visible: phoneVisible }).eq("company_id", me.current_company_id).eq("user_id", me.id)
         : Promise.resolve({ error: null }),
     ]);
     const err = p.error ?? m.error;
@@ -110,7 +112,7 @@ export default function Profile() {
           </View>
           <View>
             <Label>Phone</Label>
-            <TextInput style={field} value={phone} onChangeText={setPhone} placeholder="+44 20 7946 0000" keyboardType="phone-pad" />
+            <PhoneField value={phone} onChange={setPhone} />
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={{ fontSize: 16 }}>Show my phone to the workspace</Text>

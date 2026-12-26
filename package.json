@@ -19,6 +19,7 @@
     "@tiptap/react": "^3.32.2",
     "@tiptap/starter-kit": "^3.32.2",
     "emoji-picker-react": "^5.1.4",
+    "libphonenumber-js": "^1.13.19",
     "next": "16.5.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",

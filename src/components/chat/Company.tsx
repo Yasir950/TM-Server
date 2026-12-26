@@ -5,6 +5,8 @@ import { supabase, companyHeaders, displayName, activeStatus, inDnd, isAdmin, up
 import { signOut } from "@/lib/push";
 import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnDanger, btnGhost, input, showAlert, inputBase } from "../ui";
 import { plural } from "@/lib/format";
+import { formatPhone, phoneError, withCode } from "@/lib/phone";
+import { PhoneField } from "./PhoneField";
 import { InCallIcon } from "./InCall";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
@@ -320,7 +322,8 @@ export function WorkspacePicker() {
       <Logo height={48} light={dark} />
       <h1 className="mt-8 text-center text-3xl font-bold sm:text-4xl">Welcome back!</h1>
       <p className="mt-2 max-w-md text-center text-zinc-600">Choose a workspace to get started.</p>
-      <div className="tm-raised mt-8 w-full max-w-lg overflow-hidden rounded-2xl border border-tm-line bg-tm-card">
+      {/* shrink-0: with overflow-hidden, a short window would otherwise squeeze the card and cut off its last row */}
+      <div className="tm-raised mt-8 w-full max-w-lg shrink-0 overflow-hidden rounded-2xl border border-tm-line bg-tm-card">
         {/* The app's navy chrome (top bar, rail, sidebar) heads the list */}
         <div className="bg-tm-rail px-5 py-3 text-sm text-white/70">
           Workspaces for <b className="text-white">{email}</b>
@@ -790,7 +793,7 @@ export function MemberCard() {
   };
   const contact: [string, React.ReactNode][] = [
     ["Email", m.email ? <a className="text-tm-blue hover:underline" href={`mailto:${m.email}`}>{m.email}</a> : "Hidden"],
-    ["Phone", m.phone ? <a className="text-tm-blue hover:underline" href={`tel:${m.phone}`}>{m.phone}</a> : "Not shared"],
+    ["Phone", m.phone ? <a className="text-tm-blue hover:underline" href={`tel:${m.phone}`}>{formatPhone(m.phone)}</a> : "Not shared"],
   ];
   const about: [string, React.ReactNode][] = [
     ["Department", m.department || "–"],
@@ -946,7 +949,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
   const [fullName, setFullName] = useState(me.full_name);
   const [username, setUsername] = useState(me.username);
   const [designation, setDesignation] = useState(mine?.designation ?? "");
-  const [phone, setPhone] = useState(mine?.phone ?? "");
+  const [phone, setPhone] = useState(withCode(mine?.phone ?? ""));
   const [phoneVisible, setPhoneVisible] = useState(mine?.phone_visible ?? false);
   const [email, setEmail] = useState(mine?.email ?? "");
   // The account's real email and any change still waiting for confirmation, read from Supabase Auth
@@ -965,7 +968,8 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
   }, []);
 
   const save = async () => {
-    if (phone && !/^\+[1-9]\d{6,14}$/.test(phone.replace(/[\s()-]/g, ""))) return setNotice("Enter the phone number with its country code, e.g. +44 20 7946 0000");
+    const badPhone = phoneError(phone);
+    if (badPhone) return setNotice(badPhone);
     const nextEmail = email.trim().toLowerCase();
     if (nextEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nextEmail)) return setNotice("Enter a valid email address.");
     const current = (authEmail?.current ?? mine?.email ?? "").toLowerCase();
@@ -977,7 +981,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
     setNotice("");
     const [profileRes, memberRes] = await Promise.all([
       supabase.from("profiles").update({ full_name: fullName.trim(), username: username.trim().toLowerCase() }).eq("id", me.id),
-      supabase.from("company_members").update({ designation: designation.trim(), phone: phone.replace(/[\s()-]/g, ""), phone_visible: phoneVisible }).eq("company_id", me.current_company_id).eq("user_id", me.id),
+      supabase.from("company_members").update({ designation: designation.trim(), phone, phone_visible: phoneVisible }).eq("company_id", me.current_company_id).eq("user_id", me.id),
     ]);
     const profileErr = profileRes.error ?? memberRes.error;
     if (profileErr) {
@@ -1028,7 +1032,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
         <Field label="Username"><input className={input} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Used for @mentions" /></Field>
         <Field label="Designation"><input className={input} value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="e.g. Sales Manager" /></Field>
         <Field label="Email"><input className={input} type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Field label="Phone number"><input className={input} type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 010 0000" /></Field>
+        <PhoneField label="Phone number" value={phone} onChange={setPhone} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={phoneVisible} onChange={(e) => setPhoneVisible(e.target.checked)} />
           Show my phone number to the company
@@ -1119,6 +1123,14 @@ export function CompanyView() {
   const set = (k: keyof Company) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm({ ...form, [k]: e.target.value });
   const active = Object.values(members).filter((m) => m.status === "active");
   const ownerProfile = profiles[company.owner_id ?? ""];
+  // With no company phone, the owner's own number stands in. company_directory() leaves it empty for anyone who may
+  // not see it, so an unshared number only shows to the owner and admins, and says so.
+  const ownerMember = members[company.owner_id ?? ""];
+  const phoneText = company.phone
+    ? formatPhone(company.phone)
+    : ownerMember?.phone
+      ? `${formatPhone(ownerMember.phone)} (owner${ownerMember.phone_visible ? "" : ", only admins can see this"})`
+      : "–";
 
   return (
     <ViewShell icon="users" title="Company" subtitle={company.name}>
@@ -1146,7 +1158,7 @@ export function CompanyView() {
                 ["Owner", ownerProfile ? <button className="text-tm-blue hover:underline" onClick={() => showMember(ownerProfile.id)}>{displayName(ownerProfile)}</button> : "–"],
                 ["Admins", active.filter((m) => m.role === "admin").map((m) => displayName(profiles[m.user_id])).join(", ") || "–"],
                 ["Email", company.email || "–"],
-                ["Phone", company.phone || "–"],
+                ["Phone", phoneText],
                 ["Website", company.website ? (websiteHref(company.website) ? <a className="text-tm-blue hover:underline" href={websiteHref(company.website)!} target="_blank" rel="noreferrer">{company.website}</a> : company.website) : "–"],
                 ["Industry", company.industry || "–"],
                 ["Size", company.size || "–"],
@@ -1179,7 +1191,7 @@ export function CompanyView() {
               <Field label="Name"><input className={input} value={form.name} onChange={set("name")} /></Field>
               <Field label="URL handle"><input className={input} value={form.handle} onChange={set("handle")} disabled={!owner} /></Field>
               <Field label="Company email"><input className={input} type="email" value={form.email} onChange={set("email")} /></Field>
-              <Field label="Phone"><input className={input} type="tel" value={form.phone} onChange={set("phone")} /></Field>
+              <PhoneField label="Phone" value={form.phone} onChange={(phone) => setForm({ ...form, phone })} />
               <Field label="Industry"><input className={input} value={form.industry} onChange={set("industry")} /></Field>
               <Field label="Size">
                 <select className={input} value={form.size} onChange={(e) => setForm({ ...form, size: e.target.value })}>
@@ -1195,6 +1207,8 @@ export function CompanyView() {
               onClick={async () => {
                 const changed = PROFILE_FIELDS.filter((k) => profileValue(form, k) !== base[k]);
                 if (!changed.length) return setNotice({ text: "No changes to save" });
+                const badPhone = changed.includes("phone") && phoneError(form.phone);
+                if (badPhone) return setNotice({ text: badPhone, error: true });
                 // Only the changed fields, and only while they still hold the values this form started from
                 let q = supabase.from("companies").update(Object.fromEntries(changed.map((k) => [k, profileValue(form, k)]))).eq("id", company.id);
                 for (const k of changed) q = q.eq(k, base[k]);

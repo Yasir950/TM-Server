@@ -4,6 +4,7 @@ import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase, activeStatus, displayName, inDnd, isAdmin, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
+import { formatPhone } from "@/lib/phone";
 import { friendlyError } from "@/lib/errors";
 import Choice from "@/components/Choice";
 import { Avatar, Button, GhostButton, Label, useExpiry, useColors, useField } from "@/components/ui";
@@ -134,7 +135,7 @@ export default function MemberScreen() {
         {row("Role", m?.role && m.role[0].toUpperCase() + m.role.slice(1))}
         {row("Department", m?.department)}
         {row("Email", m?.email, m?.email ? () => Linking.openURL(`mailto:${m.email}`) : undefined)}
-        {row("Phone", m?.phone, m?.phone ? () => Linking.openURL(`tel:${m.phone}`) : undefined)}
+        {row("Phone", m?.phone && formatPhone(m.phone), m?.phone ? () => Linking.openURL(`tel:${m.phone}`) : undefined)}
         {row("Joined", m?.joined_at && new Date(m.joined_at).toLocaleDateString())}
         {row("Last signed in", m?.last_sign_in_at && new Date(m.last_sign_in_at).toLocaleString())}
       </View>
