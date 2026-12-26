@@ -250,11 +250,11 @@ otp_expiry = 600
 # Local Supabase auth email templates; copy these to the hosted dashboard separately.
 # Sign-in and sign-up are by emailed code only (no passwords, no links): both templates show {{ .Token }}.
 [auth.email.template.confirmation]
-subject = "Your Workchime sign-up code"
+subject = "[Workchime] Sign-up verification code"
 content_path = "./supabase/templates/confirmation.html"
 
 [auth.email.template.magic_link]
-subject = "Your Workchime sign-in code"
+subject = "[Workchime] Sign-in verification code"
 content_path = "./supabase/templates/magic_link.html"
 
 [auth.email.smtp]
