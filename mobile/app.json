@@ -13,15 +13,11 @@
       "supportsTablet": true,
       "entitlements": {
         "com.apple.security.application-groups": [
-          "group.app.workchime.mobile",
           "group.app.workchime.mobile"
         ]
       },
       "infoPlist": {
         "UIBackgroundModes": [
-          "audio",
-          "voip",
-          "remote-notification",
           "audio",
           "voip",
           "remote-notification"
