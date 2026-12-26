@@ -10,6 +10,7 @@
     "backgroundColor": "#ffffff",
     "ios": {
       "bundleIdentifier": "app.workchime.mobile",
+      "appleTeamId": "CDM7GBHCYT",
       "supportsTablet": true,
       "entitlements": {
         "com.apple.developer.applesignin": ["Default"],

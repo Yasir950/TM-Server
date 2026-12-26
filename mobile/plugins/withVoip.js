@@ -66,7 +66,8 @@ function withIos(config) {
   return withAppDelegate(config, (c) => {
     if (c.modResults.language !== "swift") throw new Error("withVoip expects a Swift AppDelegate (Expo SDK 53+)");
     let src = c.modResults.contents;
-    if (!src.includes("import PushKit")) src = src.replace(/^import Expo$/m, "import Expo\nimport PushKit\nimport CallKit");
+    if (!src.includes("import PushKit")) src = src.replace(/^((?:internal )?import Expo)\r?$/m, "$1\nimport PushKit\nimport CallKit");
+    if (!src.includes("import PushKit")) throw new Error("withVoip: import Expo not found in AppDelegate");
     if (!src.includes("voipRegistration"))
       src = src.replace(/(didFinishLaunchingWithOptions[^{]*\{)/, "$1\n    RNVoipPushNotificationManager.voipRegistration()");
     if (!src.includes("PKPushRegistryDelegate")) src += DELEGATE;
