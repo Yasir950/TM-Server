@@ -26,7 +26,8 @@
         ],
         "RTCAppGroupIdentifier": "group.app.workchime.mobile",
         "RTCScreenSharingExtension": "app.workchime.mobile.broadcast",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "Workchime uses the local network to connect calls directly to people near you."
       },
       "bitcode": false
     },
