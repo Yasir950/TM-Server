@@ -19,6 +19,10 @@
   },
   "submit": {
     "production": {
+      "ios": {
+        "ascAppId": "6852318000",
+        "appleTeamId": "CDM7GBHCYT"
+      },
       "android": {
         "serviceAccountKeyPath": "./play-service-account.json",
         "track": "internal",
