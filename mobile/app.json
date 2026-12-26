@@ -11,8 +11,8 @@
     "ios": {
       "bundleIdentifier": "app.workchime.mobile",
       "supportsTablet": true,
-      "usesAppleSignIn": true,
       "entitlements": {
+        "com.apple.developer.applesignin": ["Default"],
         "com.apple.security.application-groups": [
           "group.app.workchime.mobile"
         ]
