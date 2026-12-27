@@ -489,7 +489,7 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
 
         {tab === "members" && (
           <>
-            {channel.kind === "private" && mem && (
+            {!isDM && mem && (
               <button className="mb-2 text-sm font-medium text-tm-blue hover:underline" onClick={() => setAdding([])}>
                 + Add people
               </button>
