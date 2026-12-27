@@ -139,7 +139,7 @@ lock-screen calls on iOS. See [Setup and deployment](setup-and-deployment.md).
 
 ### Native configuration (app.json)
 
-- iOS: tablet support, background modes `audio`, `voip`, `remote-notification`; app group `group.app.workchime.mobile`;
+- iOS: iPhone only (`supportsTablet: false`; iPads run the iPhone app), background modes `audio`, `voip`, `remote-notification`; app group `group.app.workchime.mobile`;
   `RTCScreenSharingExtension = app.workchime.mobile.broadcast`; `ITSAppUsesNonExemptEncryption: false`.
 - Android: permissions for mic, camera, Bluetooth, foreground services (microphone, media projection), full-screen intent,
   notifications, system alert window.
