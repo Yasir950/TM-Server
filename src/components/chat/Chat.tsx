@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
 import { dayLabel, fullDate, plainText, timeOf } from "@/lib/format";
-import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, btn, dndTitle, useExpiry } from "../ui";
+import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, dndTitle, useExpiry } from "../ui";
 import { InCallIcon } from "./InCall";
 import { dmClosed, isSelfDm, useChat, useCloseDm, type ChatTab, type Toast } from "./store";
 import { draftKey, readDraft, useDraftChannels } from "./drafts";
@@ -21,9 +21,9 @@ import Huddle, { HuddleElsewhere, IncomingHuddle } from "./Huddle";
 import { MeetingsView, useNow } from "./Meetings";
 import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projects";
 import { ChannelIcon, Icon, type IconName } from "../icons";
-import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_MAC_URL, DESKTOP_RELEASE, DESKTOP_WIN_URL } from "@/lib/brand";
+import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_RELEASE } from "@/lib/brand";
 import { enablePush, signOut } from "@/lib/push";
-import { domainHref, isAdminLocation } from "@/lib/domains";
+import { isAdminLocation } from "@/lib/domains";
 import { setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 
 export default function Chat() {
@@ -280,7 +280,7 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
     <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar" : ""} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
       {/* Lines up over the 64px rail on desktop */}
       <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:border-r md:border-white/10 md:shadow-[1px_0_1px_rgb(0_0_0/0.3)]">
-        <AppMenu />
+        <Mark size={32} className="rounded-[25%]" animated />
       </span>
       <div className="min-w-0 shrink-0 sm:max-w-[38vw] sm:shrink md:w-56 md:max-w-none md:shrink-0">
         <CompanySwitcher />
@@ -501,61 +501,6 @@ function DesktopUpdateBar() {
       <button onClick={dismiss} className="rounded-lg p-1 hover:bg-amber-100" aria-label="Dismiss">
         <Icon name="x" size={14} />
       </button>
-    </div>
-  );
-}
-
-// The installer for this computer, or null where there is no desktop build (phones, tablets, Linux).
-// iPadOS reports itself as a Mac, so a Mac with a touch screen counts as a tablet.
-function desktopInstaller(): string | null {
-  const ua = navigator.userAgent;
-  const platform = navigator.platform || ua;
-  if (/Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(platform) && navigator.maxTouchPoints > 1)) return null;
-  if (/Mac/i.test(platform)) return DESKTOP_MAC_URL;
-  if (/Win/i.test(platform)) return DESKTOP_WIN_URL;
-  return null;
-}
-
-// The app mark opens a small menu offering the desktop app
-function AppMenu() {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", esc);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-
-  return (
-    <div className="relative" ref={ref}>
-      <button onClick={() => setOpen(!open)} title={APP_NAME} aria-label={`${APP_NAME} menu`} aria-haspopup="true" aria-expanded={open} className="tm-hit block rounded-[25%] transition hover:opacity-90">
-        <Mark size={32} className="rounded-[25%]" animated />
-      </button>
-      {open && (
-        <div className="tm-pop tm-float absolute top-11 left-0 z-40 w-64 rounded-2xl bg-tm-card p-2 text-sm">
-          <div className="px-2 py-2 font-semibold text-zinc-900">{APP_NAME}</div>
-          {navigator.userAgent.includes("WorkchimeDesktop") ? (
-            <p className="px-2 pb-1 text-zinc-500">You&apos;re using the desktop app.</p>
-          ) : (
-            // Mac gets the .dmg and Windows the installer; phones, tablets and other systems get the download page
-            <a
-              href={desktopInstaller() ?? domainHref("site", "/download")}
-              onClick={() => setOpen(false)}
-              className={`${btn} flex w-full items-center justify-center gap-2`}
-            >
-              <Icon name="download" size={16} />
-              Download desktop app
-            </a>
-          )}
-        </div>
-      )}
     </div>
   );
 }

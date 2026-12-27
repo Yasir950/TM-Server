@@ -320,7 +320,7 @@ flowchart TB
   subgraph Chat["Chat (dark RAIL background)"]
     DUB[DesktopUpdateBar]
     AT[ActivityTracker]
-    TB["TopBar: app menu, search (Ctrl/Cmd+G) + switcher button (Ctrl/Cmd+K),<br/>profile menu (status, pause notifications, sign out)"]
+    TB["TopBar: logo, search (Ctrl/Cmd+G) + switcher button (Ctrl/Cmd+K),<br/>profile menu (status, pause notifications, sign out)"]
     subgraph Row
       RAIL["Rail: company logo, Home, DMs, Activity,<br/>Tasks, Saved, Reminders, Tracker*, Admin*"]
       SB["Sidebar: lists for the selected tab"]
@@ -339,8 +339,8 @@ flowchart TB
 - **Responsive behaviour.** On phones one pane is visible at a time and the rail becomes a bottom tab bar. From `md`
   up the rail is a left column. The right pane docks beside `main` from `lg` up and replaces it below `lg`. Safe-area
   insets are respected (`viewportFit: "cover"` in the root layout).
-- **TopBar app menu** offers the desktop installers (`DESKTOP_WIN_URL` / `DESKTOP_MAC_URL` in
-  [src/lib/brand.ts](../src/lib/brand.ts)); `DesktopUpdateBar` asks desktop builds older than
+- **Desktop installers** (`DESKTOP_WIN_URL` / `DESKTOP_MAC_URL` in
+  [src/lib/brand.ts](../src/lib/brand.ts)) are offered on the public `/download` page; `DesktopUpdateBar` asks desktop builds older than
   `DESKTOP_AUTO_UPDATE_SINCE` (1.5.0) to install once from `DESKTOP_RELEASE`.
 - **Sidebar** shows an "Enable notifications" banner while the browser permission is still `default`.
 

@@ -9,10 +9,8 @@ screenshots. The source is in [`desktop/`](../desktop). Builds exist for Windows
 
 ## What users can do
 
-- **Install** `Workchime-Setup.exe` (Windows, one-click per-user install) or `Workchime.dmg` (macOS). The web app's
-  logo menu (top-left mark, `AppMenu` in [Chat.tsx](../src/components/chat/Chat.tsx)) offers the right installer
-  on Windows and macOS, and links phones, tablets and other systems to the public `/download` page, which lists both. Inside the desktop app the menu says "You're using the
-  desktop app" instead.
+- **Install** `Workchime-Setup.exe` (Windows, one-click per-user install) or `Workchime.dmg` (macOS). The public
+  `/download` page lists both.
 - **Sign in through the browser.** A signed-out desktop window shows "Welcome to Workchime" with a **Sign in with your
   browser** button. The system browser opens `/desktop-auth`, the user signs in or signs up there, and the browser
   hands the session back to the app through a `workchime://` link (see [Sign-in handoff](#sign-in-handoff)).
@@ -314,7 +312,7 @@ Pages: `/desktop-auth` ([page.tsx](../src/app/desktop-auth/page.tsx)) is served 
 | `WORKCHIME_URL` | Build machine / Actions variable, or a dev shell | App origin to load. `configure-url.mjs` requires it for packaging: HTTPS with path `/`, or `localhost` with path `/app`, with no query or hash. The workflow defaults to `https://app.workchime.app`. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Web deployment | Needed by `/api/desktop-auth` |
 | `VERCEL_DEPLOYMENT_ID` / `VERCEL_GIT_COMMIT_SHA` / `NEXT_DEPLOYMENT_ID` | Web deployment | Version reported by `/api/version` |
-| `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Web deployment | Installer links in the logo menu and download page (trimmed). The defaults are `Workchime-Setup.exe` and `Workchime.dmg` on the GitHub `desktop-latest` release (`DESKTOP_RELEASE` in brand.ts). |
+| `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Web deployment | Installer links in the download page (trimmed). The defaults are `Workchime-Setup.exe` and `Workchime.dmg` on the GitHub `desktop-latest` release (`DESKTOP_RELEASE` in brand.ts). |
 | `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | GitHub Actions secrets | macOS signing and notarization (optional) |
 
 Supabase Auth must allow redirects to `https://app.workchime.app/desktop-auth` (README), so confirmation and reset emails

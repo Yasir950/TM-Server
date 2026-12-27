@@ -5,7 +5,7 @@ export const APP_NAME = "Workchime";
 // (also where the app updates itself from: desktop/package.json build.publish)
 export const DESKTOP_RELEASE = "https://github.com/Yasir950/TM-Server/releases/download/desktop-latest";
 
-// Desktop app installers, offered from the logo menu in the top bar and on /download. Trimmed, since a value pasted
+// Desktop app installers, offered on /download. Trimmed, since a value pasted
 // into the hosting dashboard can carry a trailing newline.
 export const DESKTOP_WIN_URL = process.env.NEXT_PUBLIC_DESKTOP_WIN_URL?.trim() || `${DESKTOP_RELEASE}/Workchime-Setup.exe`;
 export const DESKTOP_MAC_URL = process.env.NEXT_PUBLIC_DESKTOP_MAC_URL?.trim() || `${DESKTOP_RELEASE}/Workchime.dmg`;
