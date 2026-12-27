@@ -5,7 +5,7 @@ import Link from "next/link";
 import { supabase, forgetWorkspaceChoice } from "@/lib/supabase";
 import { Logo, btn, input } from "./ui";
 import { ForwardArrow } from "./icons";
-import { useCaptcha } from "@/lib/turnstile";
+import { CaptchaError, useCaptcha } from "@/lib/turnstile";
 import { APP_NAME } from "@/lib/brand";
 import { appHref, domainHref } from "@/lib/domains";
 
@@ -57,11 +57,14 @@ function linkError() {
   return { error: true, text: `${text.replace(/\+/g, " ")}. Sign in with a code instead.` };
 }
 
+const captchaFailed = (code: string) => `We couldn't check that you're human. Try again. (Code: ${code})`;
+
 // Supabase's wording for the two failures people actually hit, in plain words
 function codeError(message: string) {
+  // Supabase turned down a token the page did get. First, as its wording has "invalid" in it too
+  if (/captcha/i.test(message)) return captchaFailed("refused");
   if (/expired|invalid|otp/i.test(message)) return "That code is wrong or has expired. Check the latest email, or send a new code.";
   if (/rate|too many|security purposes/i.test(message)) return "Too many attempts. Wait a minute, then try again.";
-  if (/captcha/i.test(message)) return "We couldn't check that you're human. Try again.";
   return message;
 }
 
@@ -144,9 +147,9 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
     let captchaToken: string | undefined;
     try {
       captchaToken = await checkHuman();
-    } catch {
+    } catch (e) {
       setBusy(false);
-      return setMsg({ error: true, text: codeError("captcha") });
+      return setMsg({ error: true, text: captchaFailed(e instanceof CaptchaError ? e.code : "unknown") });
     }
     const { error } = await supabase.auth.signInWithOtp({
       email: address,
@@ -226,9 +229,9 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
     let captchaToken: string | undefined;
     try {
       captchaToken = await checkHuman();
-    } catch {
+    } catch (e) {
       setBusy(false);
-      return setMsg({ error: true, text: codeError("captcha") });
+      return setMsg({ error: true, text: captchaFailed(e instanceof CaptchaError ? e.code : "unknown") });
     }
     forgetWorkspaceChoice();
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password, options: { captchaToken } });
