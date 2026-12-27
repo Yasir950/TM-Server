@@ -189,12 +189,12 @@ body {
   overscroll-behavior: none;
   overflow-x: clip;
 }
-/* The same for every scrolling area inside a page (sidebar, message list, panels, dialogs): on iPhones, holding a
-   list past its top or bottom stretched it and opened an empty gap under the top bar or above the tab bar. Only the
-   vertical axis, so sideways scrollers (the task board, tables) keep their feel. Harmless on elements that don't scroll. */
-*,
-::before,
-::after {
+/* The same for the scrolling panes inside a page (sidebar, message list, panels, dialogs): on iPhones, holding a
+   list past its top or bottom stretched it and opened an empty gap under the top bar or above the tab bar.
+   Only on real vertical scrollers, never on *: overflow:hidden boxes and sideways scrollers count as scroll containers
+   too, and browsers now apply this to ones with nothing to scroll, so the mouse wheel did nothing over them (the whole
+   landing page). Short max-h lists are left out for the same reason; the pane around them already stops the bounce. */
+[class*="overflow-y-auto"]:not([class*="max-h-"]) {
   overscroll-behavior-y: none;
 }
 
