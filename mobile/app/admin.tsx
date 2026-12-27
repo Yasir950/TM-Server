@@ -19,7 +19,7 @@ type DlpRule = { id: string; name: string; pattern: string; action: "block" | "r
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
 type Audit = { id: number; actor: string | null; action: string; target: string | null; details: Record<string, unknown>; created_at: string };
 
-const PRO_PRICE = 1; // per user per month, as on the web (src/lib/plans.ts)
+const PRO_PRICE = 5; // per user per month, as on the web (src/lib/plans.ts)
 const FEATURES: [keyof Plan, string][] = [
   ["guests", "Guest accounts"],
   ["ai_summaries", "AI summaries and writing help"],

@@ -5,9 +5,14 @@ import { appHref } from "./domains";
 // (supabase/migrations/*_plans.sql); keep these numbers the same as that table.
 
 // Pro is billed per user (member): monthly, or yearly at two months free
-export const PRO_PRICE = 1;
-export const PRO_PRICE_YEARLY = 10;
+export const PRO_PRICE = 5;
+export const PRO_PRICE_YEARLY = 50;
 export const YEARLY_SAVING = Math.round((1 - PRO_PRICE_YEARLY / (PRO_PRICE * 12)) * 100);
+
+// Fair-use limit on Pro, per user per month, pooled across the company. Shown here and in the terms
+// (app/(site)/terms); the app does not measure or enforce it.
+export const PRO_VIDEO_MINUTES = 1000;
+const videoMinutes = PRO_VIDEO_MINUTES.toLocaleString("en-US");
 
 export type Billing = "monthly" | "yearly";
 
@@ -58,7 +63,7 @@ export const tiers: Tier[] = [
       "Projects and task tracker for the whole team",
       "Unlimited message history",
       "25 GB file storage, 250 MB per file",
-      "Group calls with up to 10 people",
+      `Group calls with up to 10 people, with ${videoMinutes} video minutes per user a month (fair use)`,
       "Unlimited webhooks and workflows",
       "Employee tracker: screenshots, active and idle time",
       "Daily activity reports by email",
@@ -86,6 +91,13 @@ export const tiers: Tier[] = [
 
 type Cell = string | boolean;
 export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
+  [
+    "Price",
+    [
+      ["Billed monthly", "$0", `$${PRO_PRICE} per user / month`, "Custom"],
+      ["Billed yearly", "$0", `$${PRO_PRICE_YEARLY} per user / year`, "Custom"],
+    ],
+  ],
   [
     "Task management",
     [
@@ -116,7 +128,7 @@ export const comparison: [string, [string, Cell, Cell, Cell][]][] = [
   [
     "Meet",
     [
-      ["Voice, video and screen sharing", "1:1", "Up to 10 people", "Up to 10 people"],
+      ["Voice, video and screen sharing", "1:1", `Up to 10 people (fair use: ${videoMinutes} video minutes per user a month)`, "Up to 10 people"],
       ["Scheduled meetings", true, true, true],
     ],
   ],
@@ -165,7 +177,11 @@ export const faqs: [string, string][] = [
   ["Is the Pro price per user?", `Yes. Pro is $${PRO_PRICE} per user a month, for up to 250 members, so you only pay for the people on your team.`],
   [
     "Is there a yearly plan?",
-    `Yes. Pay yearly and Pro is $${PRO_PRICE_YEARLY} per user a year instead of $${PRO_PRICE * 12}, a ${YEARLY_SAVING}% saving. Mention yearly billing in the note when you request Pro.`,
+    `Yes. Pay yearly and Pro is $${PRO_PRICE_YEARLY} per user a year instead of $${PRO_PRICE * 12}, a ${YEARLY_SAVING}% saving. Choose monthly or yearly when you upgrade, and switch later from Admin, then Plan.`,
+  ],
+  [
+    "Is there a limit on video calls on Pro?",
+    `Pro has a fair-use limit of ${videoMinutes} video minutes per user a month, shared across your company: a team of 10 has ${(PRO_VIDEO_MINUTES * 10).toLocaleString("en-US")} minutes to use between them. Each person in a video call counts, so a 30-minute call with 4 people uses 120 minutes. Voice-only calls don't count. If your team regularly needs more, we'll get in touch to find a plan that fits.`,
   ],
   [
     "How does the employee tracker work?",
@@ -183,6 +199,6 @@ export const faqs: [string, string][] = [
     "How do I sign in?",
     `Enter your email and ${APP_NAME} sends you a one-time code, after a quick bot check. The desktop and mobile apps sign in through your browser.`,
   ],
-  ["How do I upgrade?", "An owner or admin opens Admin, then Plan, and requests Pro. We confirm and switch your company over, usually within one business day."],
+  ["How do I upgrade?", "An owner or admin opens Admin, then Plan, in the web or desktop app and pays by card. Your company moves to Pro as soon as the payment goes through. You can change your card, see invoices or cancel from the same place."],
   ["Do you offer discounts for nonprofits or education?", "Yes. Get in touch through the contact form and tell us about your organization."],
 ];

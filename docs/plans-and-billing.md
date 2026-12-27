@@ -1,6 +1,6 @@
 # Plans and billing
 
-Every company is on one of three plans: Free, Pro or Enterprise. The plan sets limits on members, storage, file size, message history, call size and integrations, and switches some features on or off. The limits are rows in `public.plans` and are enforced in the database with triggers, RLS and RPCs, plus a few client-side checks. Payments are not built in. An admin asks to upgrade from Admin > Plan, and a super admin switches the plan by hand.
+Every company is on one of three plans: Free, Pro or Enterprise. The plan sets limits on members, storage, file size, message history, call size and integrations, and switches some features on or off. The limits are rows in `public.plans` and are enforced in the database with triggers, RLS and RPCs, plus a few client-side checks. Pro is paid by card through Stripe from Admin > Plan. Enterprise, and upgrade requests from the mobile app, are switched by a super admin by hand.
 
 ## What users can do
 
@@ -8,7 +8,7 @@ Every company is on one of three plans: Free, Pro or Enterprise. The plan sets l
 
 | Limit / feature | Free | Pro | Enterprise |
 |---|---|---|---|
-| `price_cents` (per user per month) | 0 | 100 ($1) | null (custom) |
+| `price_cents` (per user per month) | 0 | 500 ($5) | null (custom) |
 | `max_members` (active members, guests included) | 10 | 250 | unlimited |
 | `storage_bytes` (per company) | 1 GB | 25 GB | unlimited |
 | `max_file_bytes` | 10 MB | 250 MB | 250 MB |
@@ -19,7 +19,9 @@ Every company is on one of three plans: Free, Pro or Enterprise. The plan sets l
 | `guests`, `ai_summaries`, `events_api`, `dlp`, `audit_log`, `custom_retention` | no | yes | yes |
 | `employee_tracking` | no | yes | yes |
 
-The public pricing page (`src/lib/plans.ts`) shows the same numbers. It lists Pro at `$1` per user per month or `$10` per user per year (`YEARLY_SAVING` works out to 17%). It also lists Enterprise extras such as SCIM and dedicated support, which are not plan columns.
+The public pricing page (`src/lib/plans.ts`) shows the same numbers. It lists Pro at `$5` per user per month or `$50` per user per year (`YEARLY_SAVING` works out to 17%). It also lists Enterprise extras such as SCIM and dedicated support, which are not plan columns.
+
+Pro has a fair-use limit of 1,000 video minutes per user per month, pooled across the company (`PRO_VIDEO_MINUTES` in `src/lib/plans.ts`, shown on the pricing page and in the terms). It is a written term only: the app does not measure or enforce it.
 
 ### Admin > Plan (`PlanCard`)
 
@@ -27,7 +29,8 @@ Owners and admins see:
 - The plan name and price ("$0 forever", "$X / user / month" or "custom pricing"). If `upgrade_requested_at` is set, they also see "Upgrade requested <date>".
 - Usage meters for members, file storage, webhooks and workflows, from `company_usage()`. A meter turns amber at 70% and red at 90%. Meters refresh when the `tm-usage-changed` window event fires (`usageChanged()`).
 - History, call size, largest file ("unlimited" when the plan has no limit), and a checklist of which features are on ("AI summaries and writing help" is the one `ai_summaries` flag).
-- **Upgrade to Pro** on Free, or **Talk to us about Enterprise** on Pro. Either one opens an optional note field (max 2000 characters) and posts `{ kind: "upgrade", plan, message }` to `/api/contact`. "Compare plans" opens `/pricing`.
+- **Upgrade to Pro** on Free, or **Set up payment** on Pro without a subscription: choose monthly or yearly, see the total, and continue to Stripe Checkout. **Manage billing** opens the Stripe portal (card, invoices, monthly/yearly, cancel).
+- **Talk to us about Enterprise** on Pro opens an optional note field (max 2000 characters) and posts `{ kind: "upgrade", plan, message }` to `/api/contact`. The mobile app still uses this for Pro too. "Compare plans" opens `/pricing`.
 - The `Locked` component shows a dashed "PRO" card in place of admin tools the plan does not include; see [Admin console](admin-console.md).
 
 ### What hitting a limit looks like
@@ -67,11 +70,27 @@ sequenceDiagram
 - **Feature flags**: `has_feature(cid, f)` reads a boolean column from the company's plan. `channel_has_feature(channel, f)` also checks `can_read`. The AI routes use it ([AI features](ai-features.md)). DLP, the Events API and the audit log are scoped to a company and depend on the plan (`apply_dlp`, `emit_event`, `audit` in the plans migration).
 - When the plans migration ran, every existing company was moved to `pro`.
 
+## Stripe
+
+- `POST /api/billing/checkout` and `/portal` (owners and admins, checked by `billing_context()`) return the URL of a Stripe page. Checkout refuses a second subscription, and refuses to run if the Stripe price differs from `plans.ts`.
+- `POST /api/billing/webhook` handles `customer.subscription.created/updated/deleted`. It re-reads the subscription and calls `billing_apply()`, which stores it in `company_billing`. Active, trialing and past due mean Pro. Cancelled or unpaid moves the company back to Free, but only if that subscription was the one paying.
+- `POST /api/billing/seats` runs daily (`billing_daily()`, pg_cron 05:30 UTC, `PUSH_SECRET`). Seats are active members, guests included. It updates changed seat counts with proration and cancels subscriptions of deleted workspaces.
+- Pro without a `company_billing` subscription (gifts, or from before billing) is never downgraded automatically.
+- Moving a paying company to Enterprise in Super admin does not stop its Pro subscription: cancel it in Stripe.
+
+Setup, once per Stripe account (sandbox and live):
+1. Run the migrations `20261229000000_pro_price_5.sql` and `20261229010000_stripe_billing.sql`.
+2. Set `STRIPE_SECRET_KEY`, then run `node --env-file=.env.local scripts/stripe-setup.mjs https://app.workchime.app` (add `--live` for a live key). It creates the product, prices, portal settings and webhook, and prints `STRIPE_WEBHOOK_SECRET`.
+3. On the host set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` and `PUSH_SECRET`.
+4. In Stripe, Billing > Revenue recovery: after failed retries, cancel the subscription.
+
+Testing on localhost: use a sandbox key, set `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`, and keep `node --env-file=.env.local scripts/stripe-forward.mjs` running, since Stripe cannot reach localhost. If the database is shared with production, delete the test rows from `company_billing` before going live: sandbox customers do not exist in the live account.
+
 ## Data model
 
 | Object | Notes | Defined in |
 |---|---|---|
-| `plans` | Columns from the table above, plus `name`, `sort`. RLS: readable by `anon` and `authenticated` | [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql); `employee_tracking` added in [20261217000000_employee_tracking.sql](../supabase/migrations/20261217000000_employee_tracking.sql); Pro price per user in [20261216000000_pro_per_user.sql](../supabase/migrations/20261216000000_pro_per_user.sql) |
+| `plans` | Columns from the table above, plus `name`, `sort`. RLS: readable by `anon` and `authenticated` | [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql); `employee_tracking` added in [20261217000000_employee_tracking.sql](../supabase/migrations/20261217000000_employee_tracking.sql); Pro price per user in [20261216000000_pro_per_user.sql](../supabase/migrations/20261216000000_pro_per_user.sql), raised to $5 in [20261229000000_pro_price_5.sql](../supabase/migrations/20261229000000_pro_price_5.sql) |
 | `companies.plan` (default `free`), `plan_changed_at`, `upgrade_requested_at`, `retention_days` (≥ 1) | `workspace_settings` was dropped; its retention value moved to each company | plans |
 | `contact_requests` | Written by `/api/contact` and `request_upgrade`. Super admins read and update it. Limited to 5 per email per hour (`throttle_contact`) | plans |
 
@@ -107,17 +126,16 @@ sequenceDiagram
 
 ## Code map
 
-- [src/lib/plans.ts](../src/lib/plans.ts): pricing page tiers, comparison table, FAQs, `PRO_PRICE`, `PRO_PRICE_YEARLY`
+- [src/lib/plans.ts](../src/lib/plans.ts): pricing page tiers, comparison table, FAQs, `PRO_PRICE`, `PRO_PRICE_YEARLY`, `PRO_VIDEO_MINUTES`
 - [src/components/chat/Plan.tsx](../src/components/chat/Plan.tsx): `PlanCard`, `Meter`, `Locked`, `usageChanged`
 - [src/components/chat/store.tsx](../src/components/chat/store.tsx): `plan` in context, call cap
 - [src/components/chat/Composer.tsx](../src/components/chat/Composer.tsx): per-file and storage checks
 - [src/app/api/contact/route.ts](../src/app/api/contact/route.ts): upgrade requests
-- Migrations: [plans](../supabase/migrations/20261104010000_plans.sql), [pro_per_user](../supabase/migrations/20261216000000_pro_per_user.sql), [employee_tracking](../supabase/migrations/20261217000000_employee_tracking.sql)
+- Migrations: [plans](../supabase/migrations/20261104010000_plans.sql), [pro_per_user](../supabase/migrations/20261216000000_pro_per_user.sql), [pro_price_5](../supabase/migrations/20261229000000_pro_price_5.sql), [employee_tracking](../supabase/migrations/20261217000000_employee_tracking.sql)
 
 ## Limitations and notes
 
-- There is no payment processing, invoicing or seat-based billing. Prices are for display only, and the plan is switched by hand. Yearly billing is a note in the upgrade request ("Mention yearly billing in the note").
-- The plans migration's header comment still describes Pro as "$100/month per company". Since `pro_per_user`, `price_cents = 100` means $1 per user per month.
+- The plans migration's header comment still describes Pro as "$100/month per company". Since `pro_per_user`, `price_cents` is per user per month; `pro_price_5` sets it to 500 ($5).
 - Per-plan call size is checked only in the client. The storage bucket allows 250 MB for every company; the per-plan file size comes from a trigger, which runs after the bytes are uploaded.
 - The storage quota is soft: the last upload may push the company over it.
 - The pricing FAQ in `plans.ts` says one person can belong to several companies. Since [one_company_per_user](../supabase/migrations/20261112010000_one_company_per_user.sql) that is not true; see [Companies and members](companies-and-members.md).

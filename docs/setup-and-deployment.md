@@ -50,6 +50,7 @@ npm start              # expo start; also android / ios / typecheck
 | `NEXT_PUBLIC_ADMIN_URL` | Prod | domains.ts, email-layout.ts | Super-admin console origin |
 | `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` | Prod | domains.ts | Parent domain (e.g. `.workchime.app`) for a session shared across subdomains |
 | `SUPABASE_SERVICE_ROLE_KEY` | For some features | [desktop-auth](../src/app/api/desktop-auth/route.ts), [scim](../src/app/api/scim/v2/Users/scim.ts), [tracking/cleanup](../src/app/api/tracking/cleanup/route.ts) | Server-only admin key |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | For card payments | [stripe.ts](../src/lib/stripe.ts), [billing/webhook](../src/app/api/billing/webhook/route.ts) | See [Plans and billing](plans-and-billing.md#stripe) |
 | `SCIM_TOKEN` | Optional | scim.ts | Bearer token for `/api/scim/v2/Users` |
 | `RESEND_API_KEY` | For email | [mailer.ts](../src/lib/mailer.ts) | Without it, no app email is sent |
 | `EMAIL_FROM` | Optional | mailer.ts | Defaults to `Workchime <info@workchime.app>` |

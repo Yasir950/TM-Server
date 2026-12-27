@@ -144,6 +144,7 @@ export default function Privacy() {
         </P>
         <UL>
           <li><B>Supabase:</B> database, sign-in and file storage.</li>
+          <li><B>Stripe:</B> payments for paid plans. Stripe receives the card details, the company name, and the name and email of the admin who pays; we never see or store card numbers.</li>
           <li><B>Vercel:</B> website and server hosting.</li>
           <li><B>Google Firebase Cloud Messaging, Apple Push Notification service and Expo:</B> delivering push notifications to your devices.</li>
           <li><B>Cloudflare:</B> relaying call audio and video when a direct connection is not possible, and checking that sign-in and sign-up requests come from a person rather than a bot (Turnstile), using signals from your browser such as your IP address.</li>

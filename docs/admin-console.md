@@ -335,7 +335,7 @@ Both are enabled by the migrations only if they are available in the Supabase pr
 | Workflow add/delete updates usage meters | yes | no |
 | Audit log export | downloads `audit-log.jsonl` | system share sheet |
 | Events API hint | mentions "Requires pg_net" | does not |
-| Pro price on upgrade button | `PRO_PRICE` from [src/lib/plans.ts](../src/lib/plans.ts) | hard-coded `PRO_PRICE = 1` |
+| Pro price on upgrade button | `PRO_PRICE` from [src/lib/plans.ts](../src/lib/plans.ts) | hard-coded `PRO_PRICE = 5` |
 
 The desktop app loads the web app, so it behaves like web (see [Desktop app](desktop-app.md)).
 
