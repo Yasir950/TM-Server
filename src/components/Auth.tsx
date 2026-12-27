@@ -23,6 +23,10 @@ const CODE_LENGTH = Math.min(10, Math.max(6, Number(process.env.NEXT_PUBLIC_AUTH
 // "Continue with Apple" shows once Apple is set up in Supabase (docs/authentication.md); before that it could only fail
 const APPLE_SIGN_IN = process.env.NEXT_PUBLIC_APPLE_SIGN_IN === "1";
 
+// The App Store and Google Play reviewers' demo account. They can't read its email, so this one address signs in with a
+// password (Supabase checks it and limits the tries) instead of a code. Unset = no such account.
+const REVIEW_EMAIL = process.env.NEXT_PUBLIC_REVIEW_EMAIL?.trim().toLowerCase();
+
 // Set in this tab while the person is away at Apple. app/desktop-auth reads it to tell someone who just signed in from
 // someone whose browser was signed in already.
 const APPLE_KEY = "tm-apple-sign-in";
@@ -45,9 +49,12 @@ function linkError() {
   if (typeof window === "undefined") return null;
   const hash = new URLSearchParams(window.location.hash.slice(1));
   // Cancelled on Apple's page: they know, so no error
+  if (hash.get("error") === "user_cancelled_authorize") return null;
   if (hash.get("error") === "access_denied" && !hash.get("error_code")?.startsWith("otp")) return null;
   const text = hash.get("error_description");
-  return text ? { error: true, text: `${text.replace(/\+/g, " ")}. Sign in with a code instead.` } : null;
+  if (!text) return null;
+  if (/external code/i.test(text)) return { error: true, text: "Apple sign-in didn't work. Try again, or use your email." };
+  return { error: true, text: `${text.replace(/\+/g, " ")}. Sign in with a code instead.` };
 }
 
 // Supabase's wording for the two failures people actually hit, in plain words
@@ -107,9 +114,10 @@ export function DesktopSignIn() {
 // signup: open on "Create an account" (the public site's Get started buttons)
 export default function Auth({ redirectTo, signup }: { redirectTo?: string; signup?: boolean }) {
   const [mode, setMode] = useState<Mode>(signup ? "signup" : "signin");
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [step, setStep] = useState<"email" | "code" | "password">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ error?: boolean; text: string; toSignup?: boolean } | null>(linkError);
   // The bot check before each code is sent (lib/turnstile)
@@ -203,7 +211,29 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!busy) sendCode();
+    if (busy) return;
+    if (step === "password") signInWithPassword();
+    else if (REVIEW_EMAIL && email.trim().toLowerCase() === REVIEW_EMAIL) {
+      setMsg(null);
+      setStep("password");
+    } else sendCode();
+  }
+
+  // The reviewers' account only (REVIEW_EMAIL)
+  async function signInWithPassword() {
+    setMsg(null);
+    setBusy(true);
+    let captchaToken: string | undefined;
+    try {
+      captchaToken = await checkHuman();
+    } catch {
+      setBusy(false);
+      return setMsg({ error: true, text: codeError("captcha") });
+    }
+    forgetWorkspaceChoice();
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password, options: { captchaToken } });
+    setBusy(false);
+    if (error) setMsg({ error: true, text: /credentials/i.test(error.message) ? "That password is wrong." : codeError(error.message) });
   }
 
   // A way back to the public site, for browsers only: the desktop app and the installed home-screen app are just the app,
@@ -268,9 +298,22 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
               autoComplete="email"
               autoFocus
               value={email}
-              onChange={(e) => (setEmail(e.target.value), setMsg(null))}
+              onChange={(e) => (setEmail(e.target.value), setStep("email"), setMsg(null))}
               required
             />
+            {step === "password" && (
+              <input
+                className={input}
+                type="password"
+                placeholder="Password"
+                aria-label="Password"
+                autoComplete="current-password"
+                autoFocus
+                value={password}
+                onChange={(e) => (setPassword(e.target.value), setMsg(null))}
+                required
+              />
+            )}
             <button className={`${btn} $group inline-flex items-center justify-center gap-2 w-full py-2.5`} disabled={busy}>
               {busy ? "Please wait…" : <>{copy[mode].submit} <ForwardArrow /></>}
             </button>

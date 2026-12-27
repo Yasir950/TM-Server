@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type Session } from "@supabase/supabase-js";
 import { getAuthCookieDomain } from "@/lib/domains";
 import { COMPANY_HEADER } from "@/lib/company-header";
 
@@ -91,6 +91,27 @@ export const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, proc
   auth: crossSubdomainStorage ? { storage: crossSubdomainStorage } : undefined,
   global: { fetch: companyFetch },
 });
+
+// Right after a sign-in with Apple the session carries Apple's refresh token, once. The server keeps it so that deleting
+// the account can revoke it, which Apple requires (/api/account/delete). Never rejects: sign-in goes on without it.
+let savedAppleToken: { token: string; done: Promise<void> } | null = null;
+export function saveAppleToken(session: Session | null): Promise<void> {
+  // Apple is the only provider there is, so any provider token is Apple's
+  const token = session?.provider_refresh_token;
+  if (!token) return Promise.resolve();
+  if (savedAppleToken?.token !== token) {
+    const done = Promise.resolve(supabase.rpc("save_apple_token", { p_token: token })).then(
+      ({ error }) => {
+        if (error) console.error("Couldn't save the Apple token:", error.message);
+      },
+      () => {},
+    );
+    savedAppleToken = { token, done };
+  }
+  return savedAppleToken.done;
+}
+// In a timeout: supabase-js holds its lock during this callback, and the request needs it
+if (typeof window !== "undefined") supabase.auth.onAuthStateChange((_, s) => void setTimeout(() => saveAppleToken(s), 0));
 
 export type Profile = {
   id: string;

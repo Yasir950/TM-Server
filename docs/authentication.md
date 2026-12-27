@@ -26,6 +26,7 @@ Workchime signs people in with their email address and a one-time code, or with 
 - **"Back to home"** goes to the public site. It is shown only in a normal browser tab: not in the desktop app, not in an installed PWA, and not on `/desktop-auth`.
 - **Account deletion**: `/delete-account` ([page.tsx](../src/app/(site)/delete-account/page.tsx)) explains it and has a contact form for people who can't sign in; staff handle those by hand. In the apps, **Edit profile > Delete account** (also on the no-company screen) does it at once: the web asks the person to type DELETE, mobile confirms twice.
   - `POST /api/account/delete` ([route.ts](../src/app/api/account/delete/route.ts)) takes the caller's token. It removes their files through the Storage API with the service role key (`my_account_files`), then calls `delete_my_account`. If a file can't be removed, the account stays and the person can try again.
+  - For someone who signed in with Apple it also revokes their Apple token ([apple.ts](../src/lib/apple.ts)). The web page saves that token in `apple_tokens` right after the sign-in (`saveAppleToken` in [supabase.ts](../src/lib/supabase.ts)); only the server can read it. A failed revocation is logged and doesn't stop the deletion.
   - Refused for super admins, and for the owner of a company that has other active members (transfer or delete it first). A company only they are in is deleted with the account.
   - Threads they started go with all replies. Webhooks, workflows and their posts pass to the company owner.
 
@@ -90,6 +91,8 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 | `SUPABASE_SERVICE_ROLE_KEY` | Needed by `/api/desktop-auth`, so needed for desktop and mobile sign-in |
 | `EXPO_PUBLIC_WEB_URL` | Mobile: the web app origin whose `/desktop-auth` page it opens |
 | `NEXT_PUBLIC_APPLE_SIGN_IN` | `1` shows "Continue with Apple". Read at build time |
+| `APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY`, `APPLE_TEAM_ID`, `APPLE_SIGN_IN_CLIENT_ID` | Server only: revoke Apple tokens on account deletion ([apple.ts](../src/lib/apple.ts)). The team falls back to `APNS_TEAM_ID`, the client ID to `app.workchime.signin` |
+| `NEXT_PUBLIC_REVIEW_EMAIL` | Store reviewers' demo account, which signs in with a password. Read at build time |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Turnstile site key for the bot check; unset turns the check off (local development) |
 
 **Hosted Supabase dashboard** (the repo's templates and `config.toml` are not synced to it):
@@ -108,10 +111,18 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 5. Supabase > Authentication > URL Configuration > Redirect URLs: allow the app origin (`https://app.workchime.app/**`), which covers `/desktop-auth?state=…`.
 6. For codes sent to "Hide My Email" addresses, register the sender domain in Apple Developer > Services > Sign in with Apple for Email Communication.
 7. Set `NEXT_PUBLIC_APPLE_SIGN_IN=1` in the web deployment and redeploy.
+8. Run `20261230000000_apple_tokens.sql` and set `APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY` (the `.p8` from step 3) and `APPLE_TEAM_ID` on the web host, so deleting an account revokes its Apple token.
+
+**Store reviewers' account** (App Store and Google Play reviewers can't read an emailed code):
+
+1. Supabase > Authentication > Users > Add user: an address of your own, a long password, "Auto Confirm User" on. Never use a super admin or a real person's account.
+2. Set `NEXT_PUBLIC_REVIEW_EMAIL` to that address in the web deployment and redeploy. Only this address gets a password field; Supabase checks the password and limits the tries.
+3. Sign in as it, create a company with sample channels and messages, and add a second user to message and call.
+4. Put the email and password in App Store Connect > App Review Information (and Play Console > App access).
 
 ## Limitations and notes
 
 - Older app builds still show the password form. Passwords set before the switch keep working there until the Email provider's password sign-in is turned off; new accounts have no password.
 - Signing in with an unknown address says there is no account, so it reveals whether an address is registered (the old duplicate sign-up check did too).
 - Apple is the only OAuth provider. There is no SSO or MFA for users.
-- Apple requires apps that offer Sign in with Apple to revoke its tokens when an account is deleted; account deletion doesn't do that yet.
+- Accounts that signed in with Apple before `20261230000000_apple_tokens.sql` have no saved token to revoke until they sign in with Apple again. Accounts removed by a super admin aren't revoked at Apple either.

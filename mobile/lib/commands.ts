@@ -1,5 +1,6 @@
 import { router } from "expo-router";
 import { supabase, isGeneral, WEB_URL, type Channel, type Profile, companyHeaders } from "./supabase";
+import { allowsAi } from "./safety";
 
 // Port of src/components/chat/commands.ts
 export type CommandCtx = { me: Profile; channel?: Channel; profiles: Record<string, Profile>; reload: () => Promise<void> };
@@ -148,6 +149,7 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     }
     case "summarize": {
       if (!channel) fail("/summarize only works in a conversation");
+      if (!(await allowsAi(me.id))) return { notice: "No summary was made, and nothing was sent to Google." };
       const { data: s } = await supabase.auth.getSession();
       const res = await fetch(`${WEB_URL}/api/ai/summarize`, {
         method: "POST",

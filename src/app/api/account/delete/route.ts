@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { revokeAppleToken } from "@/lib/apple";
 
 // Deletes the caller's own account (web, desktop and mobile: Edit profile > Delete account). The files go first, through
 // the Storage API, because deleting their rows in SQL leaves the bytes behind; then delete_my_account() removes the
@@ -47,6 +48,12 @@ export async function POST(req: Request) {
     if (files.length < PAGE) break;
     if (page === 50) return refuse({ message: "too many files for one request" });
   }
+
+  // Someone who signed in with Apple: end that link at Apple too. Before the account goes, because the token goes with
+  // it. Apple being down or not set up doesn't stop anyone from deleting their account.
+  const { data: apple, error: appleError } = await admin.from("apple_tokens").select("refresh_token").eq("user_id", auth.user.id).maybeSingle();
+  if (appleError) console.error("account/delete: reading the Apple token:", appleError.message);
+  if (apple) await revokeAppleToken(apple.refresh_token).catch((e) => console.error("account/delete: revoking the Apple token:", e instanceof Error ? e.message : e));
 
   const { error } = await user.rpc("delete_my_account");
   if (error) return refuse(error);

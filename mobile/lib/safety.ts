@@ -1,4 +1,5 @@
 import { Alert } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase, displayName, WEB_URL, type Profile } from "./supabase";
 import { signOut } from "./push";
 
@@ -24,18 +25,33 @@ export const confirmBlock = (p: Profile | undefined, block: () => void) =>
     ],
   );
 
-const ask = (title: string, message: string, confirm: string) =>
+const ask = (title: string, message: string, confirm: string, destructive = true) =>
   new Promise<boolean>((resolve) =>
     Alert.alert(
       title,
       message,
       [
         { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-        { text: confirm, style: "destructive", onPress: () => resolve(true) },
+        { text: confirm, style: destructive ? "destructive" : "default", onPress: () => resolve(true) },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
     ),
   );
+
+// Before the first AI summary, asks this person's permission to send messages to Google, as the App Store requires.
+// Remembered per person on this device; a "no" isn't, so the next /summarize asks again.
+export async function allowsAi(userId: string) {
+  const key = `tm-ai-consent:${userId}`;
+  if ((await AsyncStorage.getItem(key).catch(() => null)) === "google") return true;
+  const yes = await ask(
+    "Send messages to Google?",
+    "To write the summary, Workchime sends the recent messages in this conversation, with people's names, to Google's Gemini AI. Google doesn't use them to train its models. This happens only when you ask for a summary.",
+    "Allow",
+    false,
+  );
+  if (yes) await AsyncStorage.setItem(key, "google").catch(() => {});
+  return yes;
+}
 
 // Asks twice, deletes the account on the server and signs out here. Works without a workspace too. `onBusy` follows the
 // request itself, which can take a while when there are many files.

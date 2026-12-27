@@ -3,12 +3,21 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Session } from "@supabase/supabase-js";
-import { supabase } from "@/lib/supabase";
+import { saveAppleToken, supabase } from "@/lib/supabase";
 import Auth, { takeAppleReturn } from "@/components/Auth";
 import { LoadingScreen, Logo, btn, btnGhost } from "@/components/ui";
 import { APP_NAME } from "@/lib/brand";
 import { appHref } from "@/lib/domains";
 import { ForwardArrow } from "@/components/icons";
+
+// This page's address to come back to, without what a failed or cancelled Apple sign-in added to it: supabase-js refuses
+// a sign-in whose address still has an old ?error=, so every try after the first failure would fail too
+function returnUrl() {
+  const url = new URL(window.location.href);
+  for (const key of ["error", "error_code", "error_description"]) url.searchParams.delete(key);
+  url.hash = "";
+  return url.href;
+}
 
 // Browser half of app sign-in, like Slack's: the desktop app (desktop/main.js) and the mobile app
 // (mobile/lib/browserSignIn.ts, which adds &app=mobile) open this page with ?state=…. Once the user is signed in here,
@@ -43,7 +52,10 @@ export default function DesktopAuth() {
     if (!userId || !state || !go) return;
     let live = true;
     (async () => {
-      const token = (await supabase.auth.getSession()).data.session?.access_token;
+      const current = (await supabase.auth.getSession()).data.session;
+      // Before the jump to the app, which can close this page mid-request
+      await Promise.race([saveAppleToken(current), new Promise((r) => setTimeout(r, 4000))]);
+      const token = current?.access_token;
       const res = await fetch("/api/desktop-auth", { method: "POST", headers: { authorization: `Bearer ${token}` } });
       const body = await res.json().catch(() => ({}));
       if (!live) return;
@@ -66,7 +78,7 @@ export default function DesktopAuth() {
       </Shell>
     );
   // The emailed code is entered right here, so the app's sign-in carries on in this tab
-  if (!session) return <Auth redirectTo={window.location.href} signup={new URLSearchParams(window.location.search).has("signup")} />;
+  if (!session) return <Auth redirectTo={returnUrl()} signup={new URLSearchParams(window.location.search).has("signup")} />;
 
   return (
     <Shell title={error ? `Couldn't sign in the ${appName}` : go ? `Opening ${APP_NAME}…` : `Sign in to the ${APP_NAME} ${appName}`}>
