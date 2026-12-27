@@ -350,6 +350,14 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     if (error) return setError(error.message);
     onClose();
   }
+  // One way only: making a private channel public would open its history to the whole company
+  async function makePrivate() {
+    if (!(await askConfirm(`Make #${channel.name} private? Only its current members will see it and its history, and new people have to be added by a member. You can't make it public again.`, { title: "Make channel private?", confirmLabel: "Make private" }))) return;
+    setError("");
+    const { error } = await supabase.from("channels").update({ kind: "private" }).eq("id", channel.id);
+    if (error) return setError(friendlyError(error));
+    await reload();
+  }
   async function convert() {
     const n = await askText("Convert to private channel", "Name for the new private channel:", "e.g. project-team");
     if (!n) return;
@@ -471,6 +479,14 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
                 )}
                 {!isDM && !general && (
                   <>
+                    {channel.kind === "public" && (
+                      <button className={btnGhost} onClick={makePrivate}>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Icon name="lock" size={15} />
+                          Make private
+                        </span>
+                      </button>
+                    )}
                     <button className={btnGhost} onClick={archive}>
                       <span className="inline-flex items-center gap-1.5">
                         <Icon name="archive" size={15} />

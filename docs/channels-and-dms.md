@@ -54,7 +54,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
 | Tab | Contents |
 | --- | --- |
 | About | Channel name and topic (channels only; saved on blur; the name follows the same rules as creating a channel), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), **Close conversation** (DMs, web), Archive/Unarchive and Leave (channels only). On web the per-member controls (notifications, star, mute, close, archive, leave) and editing name and topic are only offered to members, not to a super admin viewing a conversation they aren't in. Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
-| Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link only appears for private channels you are in, and a failed add keeps the picker open with the error; on mobile it appears for every non-DM channel. |
+| Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link appears for every non-DM channel you are in, and a failed add keeps the picker open with the error; on mobile it appears for every non-DM channel, and the channel header has a button that opens the picker directly. |
 | Pinned | Pinned messages, newest pin first. Click one to jump to it. |
 | Files | Attachments from the last 100 messages that have files. Click one to jump to its message. |
 | Integrations (web) / Hooks (mobile) | Incoming webhooks. Only shown to super admins, and only for channels. See [Integrations](integrations.md). |
@@ -63,6 +63,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
 
 - Any member of a channel can rename it, change the topic or archive it. The RLS policy "members update channel" allows updates by any member when `kind <> 'dm'`. There is no owner or admin check.
 - The topic is shown in the channel header on large screens, after the name; when space runs short the topic is cut first, so the name keeps its room. A rename shows up live in the header and in the message box's "Message #name" placeholder. The topic can also be set with `/topic` (see [Slash commands](slash-commands.md)), which truncates it to 250 characters.
+- **Make private** in a public channel's details (any member, after a confirmation; not `#general`) sets `kind = 'private'`. Members and history stay; everyone else loses access. There is no way back to public in the apps, because that would open the history to the whole company.
 - Archiving sets `channels.archived = true`. Web asks for confirmation before archiving; mobile asks for both archive and unarchive. An archived channel:
   - disappears from the sidebar and the quick switcher, and moves to Browse's **Show archived channels** list;
   - keeps its history readable;
@@ -294,7 +295,7 @@ There are no insert or delete policies on `channels`. Channels are created only 
 | --- | --- | --- |
 | Browse search | Name only | Name and topic |
 | New DM picker | Can pick yourself; no client limit (server limit 9) | Excludes you, max 8 picks; empty selection means self-DM |
-| Add people (Members tab) | Only for private channels | For any non-DM channel |
+| Add people (Members tab) | Channels you are in | Any non-DM channel, plus a header button in channels you are in |
 | Leave confirmation | No | Yes |
 | Archive confirmation | Archive only | Archive and unarchive |
 | Mark unread hold | Held until you navigate away | Not held |

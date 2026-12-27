@@ -15,7 +15,7 @@ import { isExpoGo } from "@/lib/runtime";
 export default function ChannelScreen() {
   const C = useColors();
   const { id, m } = useLocalSearchParams<{ id: string; m?: string }>();
-  const { me, uid, channels, channelTitle, dmMembers, meetings, companies, enterCompany } = useChat();
+  const { me, uid, channels, memberships, channelTitle, dmMembers, meetings, companies, enterCompany } = useChat();
   const now = useNow(15_000);
   const { huddles } = useCall();
   // A permalink, search result or archived channel can open a channel this person isn't in, which the store doesn't
@@ -91,6 +91,11 @@ export default function ChannelScreen() {
                 <Pressable onPress={() => router.push(`/call/${id}`)} hitSlop={10} accessibilityRole="button" accessibilityLabel={inCall > 0 ? `Join the call, ${inCall} in it` : "Start a call"} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                   <Icon name="headphones" size={20} color="#fff" />
                   {inCall > 0 && <Text style={{ color: "#fff", fontSize: 16 }}>{inCall}</Text>}
+                </Pressable>
+              )}
+              {known && !c.archived && c.kind !== "dm" && memberships[id] && (
+                <Pressable onPress={() => router.push(`/details/${id}?add=1`)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Add people">
+                  <Icon name="user-plus" size={20} color="#fff" />
                 </Pressable>
               )}
               {known && (

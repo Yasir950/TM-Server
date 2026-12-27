@@ -19,10 +19,11 @@ type Webhook = { id: string; name: string; token: string; created_by: string };
 export default function Details() {
   const C = useColors();
   const field = useField();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // add=1 (the channel header's Add people button) opens straight on the people picker
+  const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
   const { uid, channels, memberships, profiles, online, reload, updateMembership, closeDm, channelTitle, superAdmin } = useChat();
   const channel = channels[id];
-  const [tab, setTab] = useState<Tab>("about");
+  const [tab, setTab] = useState<Tab>(add ? "members" : "about");
   const [members, setMembers] = useState<string[]>([]);
   // Only what this person is editing is held here (null: show the live value). Each field saves on its own, so a stale
   // copy of the other field can never be written back over someone else's change.
@@ -30,7 +31,7 @@ export default function Details() {
   const [topicEdit, setTopic] = useState<string | null>(null);
   const name = nameEdit ?? channel?.name ?? "";
   const topic = topicEdit ?? channel?.topic ?? "";
-  const [adding, setAdding] = useState<string[] | null>(null);
+  const [adding, setAdding] = useState<string[] | null>(add ? [] : null);
   const [error, setError] = useState("");
   const [newName, setNewName] = useState("");
 
@@ -126,6 +127,20 @@ export default function Details() {
         },
       },
     ]);
+  // One way only: making a private channel public would open its history to the whole company
+  const makePrivate = () =>
+    Alert.alert(`Make #${channel.name} private?`, "Only its current members will see it and its history, and new people have to be added by a member. You can't make it public again.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Make private",
+        onPress: async () => {
+          setError("");
+          const { error } = await supabase.from("channels").update({ kind: "private" }).eq("id", id);
+          if (error) return setError(friendlyError(error));
+          await reload();
+        },
+      },
+    ]);
   async function convert() {
     if (!slug(newName)) return;
     const { error } = await supabase.rpc("convert_dm_to_channel", { p_id: id, p_name: slug(newName) });
@@ -204,6 +219,7 @@ export default function Details() {
               </View>
             )}
             {isDM && mem && <GhostButton icon="x" title="Close conversation" onPress={() => { closeDm(id); router.dismissAll(); }} />}
+            {channel.kind === "public" && !general && mem && <GhostButton icon="lock" title="Make private" onPress={makePrivate} />}
             {!isDM && !general && <GhostButton icon="archive" title={channel.archived ? "Unarchive" : "Archive"} onPress={archive} />}
             {!isDM && !general && mem && <GhostButton title="Leave channel" danger onPress={leave} />}
           </>
