@@ -50,8 +50,8 @@ const groups: Group[] = [
       ["monitorUp", "Screen sharing", "Share a window or your whole screen to walk the team through work."],
       ["hand", "Reactions and raised hands", "React without unmuting and raise a hand to take your turn."],
       ["calendar", "Scheduled meetings", "Book a Meet for a set time. When it starts, everyone invited gets rung in and the channel is notified."],
-      ["phone", "Calls that find you", "Incoming calls ring on phones and in the desktop app, even when it's closed to the tray."],
-      ["headphones", "Ring someone directly", "Call a teammate from a DM and it rings like a phone, with a missed-call notice if they can't pick up."],
+      ["bell", "Calls that find you", "Incoming calls ring on phones and in the desktop app, even when it's closed to the tray."],
+      ["phone", "Ring someone directly", "Call a teammate from a DM and it rings like a phone, with a missed-call notice if they can't pick up."],
     ],
   },
   {

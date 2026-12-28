@@ -405,6 +405,7 @@ export default function Huddle({
     huddleName,
     huddleNotice,
     huddleResume,
+    huddleVideo,
     ringing,
   } = useChat();
   const leave = useRef(onLeave);
@@ -421,6 +422,8 @@ export default function Huddle({
   const [connectedAt, setConnectedAt] = useState<number | null>(null);
   // Rejoining after a reload: keep the mute, and don't play ringback as if calling anew
   const [resumed] = useState(() => (huddleResume?.channelId === channelId ? huddleResume : null));
+  // Started or joined with the video call button: the camera comes on with the call
+  const [startVideo] = useState(huddleVideo);
   const [present, setPresent] = useState<Record<string, State>>({});
   const [remotes, setRemotes] = useState<Record<string, MediaStream[]>>({});
   const [mine, setMine] = useState<State>({ muted: !!resumed?.muted, sharing: false, camera: false, hand: false });
@@ -699,6 +702,23 @@ export default function Huddle({
       } catch {
         setError("Microphone unavailable. You can still listen and share your screen.");
       }
+      if (closed) return;
+      // Before the room is joined, so the camera is there from the first connection
+      if (startVideo) {
+        try {
+          const cam = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 } });
+          // Left the call, or turned the camera on by hand, while the permission prompt was up
+          if (closed || sending[CAMERA]) cam.getTracks().forEach((t) => t.stop());
+          else {
+            sending[CAMERA] = cam.getVideoTracks()[0];
+            setLocal((l) => [l[MIC], l[SCREEN], cam]);
+            state.current = { ...state.current, camera: true };
+            setMine(state.current);
+          }
+        } catch {
+          if (!closed) setError("Camera unavailable.");
+        }
+      }
       await servers;
       if (closed) return;
       // The server refuses a call that is already full for the plan
@@ -782,7 +802,7 @@ export default function Huddle({
       room.current = null;
       supabase.removeChannel(ch);
     };
-  }, [channelId, me.id]);
+  }, [channelId, me.id, startVideo]);
 
   // Calling the conversation: ringback until someone picks up, for up to 30 seconds
   // Only before anyone has answered: someone leaving later doesn't start the ringback again
@@ -1208,7 +1228,7 @@ export default function Huddle({
         <span
           className={`h-2 w-2 shrink-0 rounded-full ring-2 ring-white/40 ${alone ? "bg-amber-300" : "bg-tm-card"} ${calling ? "animate-pulse" : ""}`}
         />
-        <Icon name="headphones" size={16} className="shrink-0 text-white/90" />
+        <Icon name="phone" size={16} className="shrink-0 text-white/90" />
         <span className="min-w-0 flex-1 truncate text-sm">
           <span className="font-semibold">{title}</span>
           <span className="text-white/75"> · {CALL}</span>
@@ -1281,7 +1301,7 @@ export default function Huddle({
                   className={`relative flex items-center justify-center rounded-[30%] bg-tm-blue/10 ring-tm-green/40 ${mini ? "ring-[3px] ring-offset-2" : "ring-4 ring-offset-4"}`}
                   style={{ width: mini ? 60 : 104, height: mini ? 60 : 104 }}
                 >
-                  <Icon name="headphones" size={mini ? 26 : 44} className="text-tm-blue" />
+                  <Icon name="phone" size={mini ? 26 : 44} className="text-tm-blue" />
                 </span>
               )}
             </div>
@@ -1423,7 +1443,7 @@ export function HuddleElsewhere() {
       style={bottom === null ? undefined : { bottom }}
       className="tm-pop tm-float fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-32px)] items-center gap-2 rounded-2xl bg-tm-card py-2 pr-2 pl-3"
     >
-      <Icon name="headphones" size={18} className="shrink-0 text-tm-green" />
+      <Icon name="phone" size={18} className="shrink-0 text-tm-green" />
       <span className="min-w-0 flex-1 truncate text-sm">
         <span className="font-semibold">{CALL}</span>
         <span className="text-zinc-500"> · {huddleName(huddleElsewhere)} · open in another tab or device</span>
@@ -1543,7 +1563,7 @@ export function IncomingHuddle() {
         className="tm-pop tm-float flex w-full max-w-sm flex-col items-center rounded-3xl bg-tm-card px-8 pt-10 pb-8 text-center"
       >
         <div className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-zinc-400 uppercase">
-          <Icon name={ring.meeting ? "calendar" : "headphones"} size={14} />
+          <Icon name={ring.meeting ? "calendar" : "phone"} size={14} />
           {ring.meeting ? `Scheduled ${call} starting` : `Incoming ${call}`}
         </div>
         <div className="mt-6 rounded-[30%] ring-4 ring-tm-line ring-offset-4">
@@ -1576,7 +1596,7 @@ export function IncomingHuddle() {
             Decline
           </button>
           <button onClick={join} autoFocus className="flex items-center justify-center gap-2 rounded-xl bg-tm-blue py-3 text-sm font-semibold text-tm-on-blue transition hover:bg-tm-blue-dark active:scale-[0.98]">
-            <Icon name="headphones" size={18} />
+            <Icon name="phone" size={18} />
             Join
           </button>
         </div>

@@ -279,7 +279,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
       <div className="flex shrink-0 flex-col items-end gap-1.5">
         {live && huddle !== m.channel_id && (
           <button onClick={() => join(m)} className={`${btn} flex items-center gap-1.5`}>
-            <Icon name="headphones" size={16} />
+            <Icon name="phone" size={16} />
             Join
           </button>
         )}

@@ -87,6 +87,13 @@ export default function MemberScreen() {
     router.replace(`/c/${data}`);
   }
 
+  async function startCall(video = false) {
+    const { data, error } = await supabase.rpc("get_or_create_dm", { p_user_ids: [id] });
+    if (error) return alert(friendlyError(error));
+    await reload();
+    router.replace(`/call/${data}${video ? "?video=1" : ""}`);
+  }
+
   const row = (label: string, value?: string | null, onPress?: () => void) =>
     value ? (
       <View style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: C.line }}>
@@ -119,16 +126,14 @@ export default function MemberScreen() {
       <Button title={id === uid ? "Message yourself" : "Message"} onPress={message} />
       {id === uid && <GhostButton title="Edit profile" onPress={() => router.push("/profile")} />}
       {id !== uid && !isExpoGo && (
-        <GhostButton
-          icon="headphones"
-          title="Call"
-          onPress={async () => {
-            const { data, error } = await supabase.rpc("get_or_create_dm", { p_user_ids: [id] });
-            if (error) return alert(friendlyError(error));
-            await reload();
-            router.replace(`/call/${data}`);
-          }}
-        />
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <GhostButton icon="phone" title="Voice call" onPress={() => startCall()} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <GhostButton icon="video" title="Video call" onPress={() => startCall(true)} />
+          </View>
+        </View>
       )}
       <View>
         {row("Username", `@${p.username}`)}

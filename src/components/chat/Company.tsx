@@ -12,7 +12,6 @@ import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { ReportModal, confirmBlock, deleteAccount } from "./Safety";
 import { ForwardArrow, Icon } from "../icons";
-import { CALL } from "@/lib/brand";
 import { appHref, appPath } from "@/lib/domains";
 import { useResolvedTheme } from "@/lib/theme";
 
@@ -851,9 +850,11 @@ export function MemberCard() {
                   <Icon name="messages" size={16} />
                   Message
                 </button>
-                <button className={`${btnGhost} flex flex-1 items-center justify-center gap-2`} onClick={async () => { const id = await openDm(); if (id) setHuddle(id); }}>
-                  <Icon name="headphones" size={16} />
-                  {CALL}
+                <button className={`${btnGhost} flex items-center justify-center`} title="Voice call" aria-label="Voice call" onClick={async () => { const id = await openDm(); if (id) setHuddle(id); }}>
+                  <Icon name="phone" size={16} />
+                </button>
+                <button className={`${btnGhost} flex items-center justify-center`} title="Video call" aria-label="Video call" onClick={async () => { const id = await openDm(); if (id) setHuddle(id, true); }}>
+                  <Icon name="video" size={16} />
                 </button>
               </>
             )

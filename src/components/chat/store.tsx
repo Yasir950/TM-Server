@@ -98,7 +98,9 @@ type ChatState = {
   ringing: Set<string>;
   toasts: Toast[];
   dismissToast: (id: string) => void;
-  setHuddle: (channelId: string | null) => void;
+  // video: join with the camera on (the video call button)
+  setHuddle: (channelId: string | null, video?: boolean) => void;
+  huddleVideo: boolean;
   inviteToHuddle: (userIds: string[]) => void;
   dismissRing: (decline?: boolean) => void;
   huddleName: (channelId: string) => string;
@@ -251,6 +253,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [searchRun, setSearchRun] = useState(0);
   const [huddleResume, setHuddleResume] = useState<HuddleResume | null>(() => pendingResume);
   const [huddle, setHuddleState] = useState<string | null>(() => pendingResume?.channelId ?? null);
+  const [huddleVideo, setHuddleVideo] = useState(false);
   useEffect(() => {
     pendingResume = null;
   }, []);
@@ -1380,7 +1383,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   );
 
   const setHuddle = useCallback(
-    (channelId: string | null) => {
+    (channelId: string | null, video = false) => {
       // Hanging up before anyone answered stops the ringing on their end
       // Calls are capped by the plan (Free: 1:1); joining a full call is refused here
       const cap = plan?.max_call_participants;
@@ -1394,6 +1397,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         supabase.rpc("push_cancel_ring", { p_channel: huddle, p_to: ringingNow }).then();
       }
       setHuddleState(channelId);
+      setHuddleVideo(video);
       setHuddleResume(null);
       if (channelId) setElsewhere(null);
       setHuddleNotice(null);
@@ -1534,6 +1538,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             exitToList,
             searchRun,
             huddle,
+            huddleVideo,
             huddleResume,
             huddleElsewhere: elsewhere?.channelId ?? null,
             takeHuddleHere,
@@ -1569,7 +1574,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, companyUnread, members, superAdmin, blocked, setBlocked, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, companyUnread, members, superAdmin, blocked, setBlocked, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleVideo, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

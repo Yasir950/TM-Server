@@ -1196,7 +1196,7 @@ function Item({ id, icon, label, status, onClose }: { id: string; icon: React.Re
           )}
           {huddlers > 0 && (
             <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-zinc-500" title={`${CALL} in progress · ${huddlers} ${huddlers === 1 ? "person" : "people"}`}>
-              <Icon name="headphones" size={13} />
+              <Icon name="phone" size={13} />
               {huddlers}
             </span>
           )}

@@ -816,7 +816,7 @@ function CallBanner({ channelId }: { channelId: string }) {
       </span>
       {!inHuddle && (
         <button onClick={() => setHuddle(channelId)} className="flex shrink-0 items-center gap-1.5 rounded-lg bg-tm-green px-3 py-1 text-xs font-semibold text-white transition hover:brightness-95">
-          <Icon name="headphones" size={14} />
+          <Icon name="phone" size={14} />
           Join
         </button>
       )}
@@ -824,7 +824,7 @@ function CallBanner({ channelId }: { channelId: string }) {
   );
 }
 
-// Split button: the main part starts, joins or leaves the call; the arrow opens a menu that also offers scheduling
+// Split button: the phone starts, joins or leaves the call, the camera does it with video on; the arrow opens a menu that also offers scheduling
 function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?: () => void }) {
   const { profiles, huddle, huddles, setHuddle } = useChat();
   const [menu, setMenu] = useState(false);
@@ -862,7 +862,8 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
         <button
           onClick={() => setHuddle(inHuddle ? null : channelId)}
           className={`flex items-center gap-1.5 px-2 py-1.5 transition @2xl:px-2.5 md:py-1 ${hover}`}
-          title={inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${huddlers.map((id) => displayName(profiles[id])).join(", ")}` : `Start a ${call}`}
+          title={inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${huddlers.map((id) => displayName(profiles[id])).join(", ")}` : "Start a voice call"}
+          aria-label={inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${call}` : "Start a voice call"}
         >
           {!inHuddle && huddlers.length > 0 && (
             <span className="flex -space-x-1.5">
@@ -873,9 +874,19 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
               ))}
             </span>
           )}
-          <Icon name="headphones" size={16} />
-          <span className="hidden @2xl:inline">{inHuddle ? `In ${call}` : huddlers.length ? `Join ${call}` : CALL}</span>
+          <Icon name="phone" size={16} />
+          {(inHuddle || huddlers.length > 0) && <span className="hidden @2xl:inline">{inHuddle ? `In ${call}` : `Join ${call}`}</span>}
         </button>
+        {!inHuddle && (
+          <button
+            onClick={() => setHuddle(channelId, true)}
+            className={`flex items-center border-l px-2 py-1.5 transition @2xl:px-2.5 md:py-1 ${huddlers.length ? "border-white/20" : "border-inherit"} ${hover}`}
+            title={huddlers.length ? "Join with video" : "Start a video call"}
+            aria-label={huddlers.length ? "Join with video" : "Start a video call"}
+          >
+            <Icon name="video" size={16} />
+          </button>
+        )}
         {onSchedule && (
           <button
             onClick={() => setMenu(!menu)}
@@ -890,9 +901,15 @@ function MeetButton({ channelId, onSchedule }: { channelId: string; onSchedule?:
       {menu && onSchedule && (
         <div className="tm-pop tm-float absolute top-10 right-0 z-40 w-56 max-w-[calc(100vw-1rem)] rounded-2xl bg-tm-card p-1.5 text-sm text-zinc-700">
           <button onClick={pick(() => setHuddle(inHuddle ? null : channelId))} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-tm-blue-light hover:text-tm-blue-dark">
-            <Icon name="headphones" size={16} />
-            {inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${call}` : `Start ${call} now`}
+            <Icon name="phone" size={16} />
+            {inHuddle ? `Leave ${call}` : huddlers.length ? `Join ${call}` : "Start a voice call"}
           </button>
+          {!inHuddle && (
+            <button onClick={pick(() => setHuddle(channelId, true))} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-tm-blue-light hover:text-tm-blue-dark">
+              <Icon name="video" size={16} />
+              {huddlers.length ? "Join with video" : "Start a video call"}
+            </button>
+          )}
           <button onClick={pick(onSchedule)} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-tm-blue-light hover:text-tm-blue-dark">
             <Icon name="calendar" size={16} />
             Schedule a meeting

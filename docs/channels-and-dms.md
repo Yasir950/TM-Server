@@ -144,7 +144,7 @@ Each sidebar `Item` shows:
 - an icon: a channel-kind icon, an avatar with presence for a 1:1 DM, or a member-count tile for a group DM;
 - the DM partner's in-call icon and status emoji;
 - for DMs, an **×** on hover that closes the conversation (see [Closing a DM](#closing-a-dm));
-- a headphones count while a call is running there;
+- a phone icon with a count while a call is running there;
 - a pencil when its message box holds unsent text (a [draft](messaging.md#drafts)) and nothing is unread there (not on the open conversation);
 - a blue dot when followed threads in it have new replies but the channel itself has nothing unread;
 - a badge: green with the mention count when there are mentions, otherwise grey with the unread count (hidden when muted).

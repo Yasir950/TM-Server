@@ -7,7 +7,8 @@ signalling, presence and rings, and no media server is involved. Calls work in t
 
 ## What users can do
 
-- **Start or join a call** from the channel/DM header (the headphones button or the green "Join" pill when one is running,
+- **Start or join a call** from the channel/DM header (the phone button for voice, the camera button to
+  join with video on, or the green "Join" pill when one is running,
   [ChannelView.tsx](../src/components/chat/ChannelView.tsx)), from a member card ([Company.tsx](../src/components/chat/Company.tsx)
   opens a DM and calls it) or from a meeting ([Meetings](meetings.md)).
 - **Ringing.** Starting a call that is not already running rings everyone else in the conversation: the DM members, or all
@@ -25,7 +26,7 @@ signalling, presence and rings, and no media server is involved. Calls work in t
   `localStorage["tm:huddle-pos"]`; until it is dragged it docks bottom-left, or just above the composer where it would cover
   the composer's controls, shortened on a short window), and leave. A speaking indicator shows who is talking. Starting a screen share
   automatically expands the call for others and focuses the screen.
-- **In-call indicator:** a green headphones icon next to anyone currently in any call in the workspace
+- **In-call indicator:** a green phone icon next to anyone currently in any call in the workspace
   ([InCall.tsx](../src/components/chat/InCall.tsx)); it never reveals which call.
 - **Call summary:** when the last person leaves, a message with a `call` block is posted: "Call ended · <length>" or
   "Missed call" if nobody else joined. If the last person closed the tab (or every client crashed), the server posts the
@@ -182,7 +183,7 @@ Without any TURN, calls between users behind strict NATs/firewalls will fail to 
 - [Huddle.tsx](../src/components/chat/Huddle.tsx): call UI, WebRTC mesh, call window, `HuddleElsewhere`, `InvitePeople`, `IncomingHuddle`, tones, `logCall`.
 - [20261223050000_p2_meetings_calls.sql](../supabase/migrations/20261223050000_p2_meetings_calls.sql): `call_participants`, `call_sessions`, `join_call`, `leave_call`, `close_stale_calls`, `can_use_topic`.
 - [store.tsx](../src/components/chat/store.tsx): `huddles` room, rings, `setHuddle` (plan cap, cancel, auto-ring), `inviteToHuddle`, `dismissRing`, tab handoff, `RESUME_KEY`.
-- [InCall.tsx](../src/components/chat/InCall.tsx): headphones indicator.
+- [InCall.tsx](../src/components/chat/InCall.tsx): in-call phone indicator.
 - [public/call.html](../public/call.html): blank page for the desktop call window.
 - [api/turn/route.ts](../src/app/api/turn/route.ts): TURN credentials.
 - [mobile/lib/calls.tsx](../mobile/lib/calls.tsx), [calls-impl.tsx](../mobile/lib/calls-impl.tsx): mobile call provider.

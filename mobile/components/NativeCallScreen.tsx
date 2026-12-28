@@ -14,9 +14,10 @@ import { Icon, type IconName } from "@/components/Icon";
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
 // The native call screen. Opening it joins the call, unless it came from a ring (?from=), which shows Answer/Decline first.
+// ?video=1 (the video call button) joins with the camera on.
 export default function CallScreen() {
   const C = useColors();
-  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
+  const { id, from, video } = useLocalSearchParams<{ id: string; from?: string; video?: string }>();
   const { profiles } = useChat();
   const call = useCall();
   const [inviting, setInviting] = useState<string[] | null>(null);
@@ -27,9 +28,10 @@ export default function CallScreen() {
   const showPicker = () => NativeModules.ScreenCapturePickerViewManager?.show(findNodeHandle(picker.current));
 
   useEffect(() => {
-    if (inCall) return;
+    // Already in this call: the video button turns the camera on
+    if (inCall) return void (video && !call.me.camera && call.toggle("camera"));
     if (from) call.setRing({ channelId: id, from, title: call.callName(id) });
-    else call.join(id);
+    else call.join(id, !!video);
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!inCall)

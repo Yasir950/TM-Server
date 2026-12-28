@@ -107,7 +107,7 @@ Expo Go…"). A development build (`eas build --profile development`, then `npx 
 | `profile.tsx` | `/profile` | Edit profile, photo, email |
 | `meetings.tsx` | `/meetings` | Meetings list |
 | `schedule.tsx` | `/schedule` | Schedule a meeting (modal); `?c=` preselects |
-| `call/[id].tsx` | `/call/:id` | Full-screen call; `?from=` shows Answer/Decline first |
+| `call/[id].tsx` | `/call/:id` | Full-screen call; `?from=` shows Answer/Decline first, `?video=1` joins with the camera on |
 | `canvas/[id].tsx` | `/canvas/:id` | Channel canvas with checklists |
 | `projects.tsx` | `/projects` | Project list |
 | `new-project.tsx` | `/new-project` | Create a project (modal) |

@@ -88,9 +88,14 @@ export default function ChannelScreen() {
           headerRight: () => (
             <View style={{ flexDirection: "row", gap: 18, alignItems: "center" }}>
               {canCall && (
-                <Pressable onPress={() => router.push(`/call/${id}`)} hitSlop={10} accessibilityRole="button" accessibilityLabel={inCall > 0 ? `Join the call, ${inCall} in it` : "Start a call"} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Icon name="headphones" size={20} color="#fff" />
+                <Pressable onPress={() => router.push(`/call/${id}`)} hitSlop={8} accessibilityRole="button" accessibilityLabel={inCall > 0 ? `Join the call, ${inCall} in it` : "Start a voice call"} style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Icon name="phone" size={20} color="#fff" />
                   {inCall > 0 && <Text style={{ color: "#fff", fontSize: 16 }}>{inCall}</Text>}
+                </Pressable>
+              )}
+              {canCall && (
+                <Pressable onPress={() => router.push(`/call/${id}?video=1`)} hitSlop={8} accessibilityRole="button" accessibilityLabel={inCall > 0 ? "Join the call with video" : "Start a video call"}>
+                  <Icon name="video" size={21} color="#fff" />
                 </Pressable>
               )}
               {known && !c.archived && c.kind !== "dm" && memberships[id] && (
@@ -109,7 +114,7 @@ export default function ChannelScreen() {
       />
       {canCall && inCall > 0 && !meetingLiveHere && (
         <Pressable onPress={() => router.push(`/call/${id}`)} style={{ backgroundColor: C.greenBg, padding: 8, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6 }}>
-          <Icon name="headphones" size={15} color={C.greenText} />
+          <Icon name="phone" size={15} color={C.greenText} />
           <Text style={{ color: C.greenText, fontWeight: "700" }}>
             {inCall} {inCall === 1 ? "person is" : "people are"} in a Meet here · Join
           </Text>

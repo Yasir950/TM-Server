@@ -388,7 +388,7 @@ export function AppWindow() {
                 ))}
               </span>
               <span className="hidden items-center gap-1.5 rounded-lg bg-tm-green px-2.5 py-1 text-xs font-semibold text-white sm:inline-flex">
-                <Icon name="headphones" size={14} />
+                <Icon name="phone" size={14} />
                 Meet
               </span>
             </div>

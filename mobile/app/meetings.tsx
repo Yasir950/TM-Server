@@ -114,7 +114,7 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
         <View style={{ flexDirection: "row", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
           {live && !isExpoGo && (
             <Pressable onPress={() => router.push(`/call/${m.channel_id}`)} style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.greenFill, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 6 }}>
-              <Icon name="headphones" size={14} color="#fff" />
+              <Icon name="phone" size={14} color="#fff" />
               <Text style={{ color: "#fff", fontWeight: "700" }}>Join</Text>
             </Pressable>
           )}

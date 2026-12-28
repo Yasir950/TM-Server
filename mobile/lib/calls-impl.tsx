@@ -65,7 +65,8 @@ export type CallState = {
   ring: Ring | null;
   setRing: (r: Ring | null) => void;
   notice: string | null;
-  join: (channelId: string | null) => void;
+  // video: join with the camera on
+  join: (channelId: string | null, video?: boolean) => void;
   dismissRing: (decline?: boolean) => void;
   invite: (userIds: string[]) => void;
   callName: (channelId: string) => string;
@@ -100,6 +101,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [rung, setRung] = useState<Record<string, number>>({});
+  // Whether the current call was joined with the video button; read by the engine as the call starts
+  const startVideo = useRef(false);
   const live = useRef({ huddle, huddles, ring, profiles, blocked });
   live.current = { huddle, huddles, ring, profiles, blocked };
 
@@ -230,7 +233,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   };
 
   const join = useCallback(
-    (channelId: string | null) => {
+    (channelId: string | null, video = false) => {
       // Calls are capped by the plan (Free: 1:1)
       const cap = plan?.max_call_participants;
       if (channelId && channelId !== huddle && cap && !(huddles[channelId] ?? []).includes(uid) && (huddles[channelId]?.length ?? 0) >= cap) {
@@ -246,6 +249,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       // The system call screen follows: picked up here, or the call it ran has ended
       if (channelId) answerSystemCall(channelId);
       if (huddle && huddle !== channelId) endSystemCall(huddle);
+      if (huddle !== channelId) startVideo.current = video;
       setHuddle(channelId);
       setRung({});
       setNotice(null);
@@ -321,7 +325,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // How many people are still being rung, and whether the last one to leave the ringing said no (each decline takes
   // someone off `rung` and sets the "X declined" notice)
-  const engine = useEngine(huddle, uid, () => setHuddle(null), Object.keys(rung).length, !!notice?.endsWith(" declined"));
+  const engine = useEngine(huddle, uid, () => setHuddle(null), Object.keys(rung).length, !!notice?.endsWith(" declined"), startVideo);
 
   const value = useMemo<CallState>(
     () => ({ huddle, huddles, ring, setRing, notice, join, dismissRing, invite, callName, ...engine }),
@@ -330,8 +334,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+const FRONT_CAMERA = { audio: false, video: { facingMode: "user", width: 640, height: 480, frameRate: 24 } };
+
 // The WebRTC side of the current call
-function useEngine(channelId: string | null, uid: string, end: () => void, ringing: number, declinedNotice: boolean) {
+function useEngine(channelId: string | null, uid: string, end: () => void, ringing: number, declinedNotice: boolean, startVideo: { current: boolean }) {
   const [present, setPresent] = useState<Record<string, State>>({});
   const [remotes, setRemotes] = useState<Record<string, (MediaStream | null)[]>>({});
   const [local, setLocal] = useState<(MediaStream | null)[]>([null, null, null]);
@@ -566,6 +572,25 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
       } catch {
         setError("Microphone unavailable. You can still listen.");
       }
+      if (closed) return;
+      // The video call button: the camera is on before the room is joined, so it is there from the first connection
+      if (startVideo.current) {
+        try {
+          const cam = await mediaDevices.getUserMedia(FRONT_CAMERA);
+          // Left the call, or turned the camera on by hand, while the permission prompt was up
+          if (closed || sending[CAMERA]) cam.getTracks().forEach((t) => t.stop());
+          else {
+            sending[CAMERA] = cam.getVideoTracks()[0];
+            setLocal((l) => [l[0], l[1], cam]);
+            state.current = { ...state.current, camera: true };
+            setMine(state.current);
+            setSpeakerState(true);
+            InCallManager.setForceSpeakerphoneOn(true);
+          }
+        } catch {
+          if (!closed) Alert.alert("Camera unavailable", "Allow camera access in Settings to turn on video.");
+        }
+      }
       await servers;
       if (closed) return;
       // The server refuses a call that is already full for the plan
@@ -692,7 +717,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
         return publish({ ...cur, camera: false });
       }
       try {
-        const cam = await mediaDevices.getUserMedia({ audio: false, video: { facingMode: "user", width: 640, height: 480, frameRate: 24 } });
+        const cam = await mediaDevices.getUserMedia(FRONT_CAMERA);
         swap(CAMERA, cam.getVideoTracks()[0]);
         setLocal((l) => [l[0], l[1], cam]);
         publish({ ...cur, camera: true });

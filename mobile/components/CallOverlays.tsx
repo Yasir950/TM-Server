@@ -45,7 +45,7 @@ export default function CallOverlays() {
       </Modal>
       {call.huddle && !onCallScreen && (
         <Pressable onPress={() => router.push(`/call/${call.huddle}`)} style={{ position: "absolute", left: 12, right: 12, bottom: 96, backgroundColor: C.greenFill, borderRadius: 12, padding: 12, flexDirection: "row", alignItems: "center", gap: 10, elevation: 6, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 8 }}>
-          <Icon name="headphones" size={16} color="#fff" />
+          <Icon name="phone" size={16} color="#fff" />
           <Text style={{ color: "#fff", fontWeight: "800", flex: 1 }} numberOfLines={1}>
             In {call.callName(call.huddle)} · {call.people.length} {call.people.length === 1 ? "person" : "people"}
           </Text>
