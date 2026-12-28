@@ -26,10 +26,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ fade: true, duration: 200 });
 
+// Clock and signal icons for a page without the navy header: dark on the light page, white on the dark one
+const PageStatusBar = () => <StatusBar style={useColors().dark ? "light" : "dark"} />;
+
 const Loading = () => {
   const C = useColors();
   return (
   <View style={{ flex: 1, justifyContent: "center" }}>
+    <PageStatusBar />
     <ActivityIndicator color={C.blue} />
   </View>
 );
@@ -41,6 +45,7 @@ const LoadFailed = ({ retry }: { retry: () => void }) => {
   const C = useColors();
   return (
   <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 }}>
+    <PageStatusBar />
     <Text style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}>Couldn't load your workspace</Text>
     <Text style={{ color: C.muted, textAlign: "center" }}>Check your connection. We'll keep trying.</Text>
     <Button title="Try again" onPress={retry} />
@@ -98,7 +103,7 @@ function App() {
   if (!session)
     return (
       <>
-        <StatusBar style={C.dark ? "light" : "dark"} />
+        <PageStatusBar />
         <SignIn />
       </>
     );
@@ -116,7 +121,9 @@ function App() {
       )}
       <Signals />
       <InWorkspace>
-      <Stack screenOptions={{ headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, contentStyle: { backgroundColor: C.bg, paddingBottom: keyboard > 0 ? 0 : insets.bottom }, headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
+      {/* statusBarStyle: on iOS each stack screen decides this itself, over the <StatusBar> above, and the default is
+          black icons in light mode: unreadable on the tabs' navy header */}
+      <Stack screenOptions={{ statusBarStyle: "light", headerStyle: { backgroundColor: C.rail }, headerTintColor: C.onRail, contentStyle: { backgroundColor: C.bg, paddingBottom: keyboard > 0 ? 0 : insets.bottom }, headerTitleStyle: { fontFamily: FONT.semibold }, headerBackTitle: "Back", headerBackTitleStyle: { fontFamily: FONT.regular } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false, ...ownInsets }} />
         <Stack.Screen name="c/[id]" options={ownInsets} />
         <Stack.Screen name="t/[id]" options={{ title: "Thread", ...ownInsets }} />
@@ -163,7 +170,7 @@ function App() {
 // the phone's call screen can launch its workspace.
 function InWorkspace({ children }: { children: React.ReactNode }) {
   const { needsPick, entering } = useChat();
-  return entering ? <Loading /> : needsPick ? <WorkspacePicker /> : <>{children}</>;
+  return entering ? <Loading /> : needsPick ? <><PageStatusBar /><WorkspacePicker /></> : <>{children}</>;
 }
 
 // Registers for push once signed in, and opens the conversation a tapped notification points at
