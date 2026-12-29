@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { supabase, fmtBytes, type PlanId, type Profile, type Role } from "@/lib/supabase";
+import { supabase, fmtBytes, friendlyError, type PlanId, type Profile, type Role } from "@/lib/supabase";
 import { Avatar, Mark, askConfirm, askText, RowSkeleton, Skeleton, Tabs, btn, btnGhost, input } from "../ui";
 import { plural } from "@/lib/format";
 import { useChat } from "./store";
@@ -46,7 +46,8 @@ type CompanyRow = {
 // public.contact_requests: the website's contact form and in-app upgrade requests
 type Request = {
   id: string;
-  kind: "sales" | "upgrade" | "general";
+  kind: "sales" | "upgrade" | "general" | "support";
+  priority: boolean;
   name: string;
   email: string;
   company: string;
@@ -228,7 +229,6 @@ const SECTION_TONE: Record<Section, (typeof TONES)[keyof typeof TONES]> = {
 const PLAN_STYLE: Record<PlanId, string> = {
   free: "bg-zinc-100 text-zinc-700 ring-zinc-200",
   pro: "bg-tm-blue-light text-tm-blue-dark ring-tm-blue/20",
-  enterprise: "bg-violet-50 text-violet-700 ring-violet-200",
 };
 
 // Initials in a coloured circle, for rows that have a name but no profile
@@ -283,8 +283,8 @@ function Overview({ notify, full }: { notify: (s: string) => void; full?: boolea
     ["Active users · 7 days", stats?.active_7d, `${num(stats?.channels)} channels`, "zap", TONES.amber],
   ] as const;
 
-  const plans = (["free", "pro", "enterprise"] as const).map((p) => [p, companies?.filter((c) => c.plan === p).length ?? 0] as const);
-  const planBar = { free: "bg-zinc-300", pro: "bg-tm-blue", enterprise: "bg-violet-500" } as const;
+  const plans = (["free", "pro"] as const).map((p) => [p, companies?.filter((c) => c.plan === p).length ?? 0] as const);
+  const planBar = { free: "bg-zinc-300", pro: "bg-tm-blue" } as const;
   const top = [...(companies ?? [])].sort((a, b) => b.messages_7d - a.messages_7d).slice(0, 5);
   const topPeak = Math.max(1, ...top.map((c) => c.messages_7d));
   const upgrades = companies?.filter((c) => c.upgrade_requested_at).length ?? 0;
@@ -490,9 +490,9 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
   };
 
   const setPlan = async (c: CompanyRow, plan: PlanId) => {
-    if (!(await askConfirm(`Move ${c.name} from ${c.plan} to ${plan}?`))) return;
+    if (!(await askConfirm(plan === "pro" ? `Give ${c.name} Pro without a subscription? It stays on Pro until you change it back.` : `Move ${c.name} to Free? Its limits apply at once; nothing is deleted.`))) return;
     const { error } = await supabase.rpc("set_company_plan", { p_company: c.id, p_plan: plan });
-    notify(error ? error.message : `${c.name} is now on ${plan}`);
+    notify(error ? friendlyError(error) : `${c.name} is now on ${plan === "pro" ? "Pro" : "Free"}`);
     if (error) return;
     await Promise.all([load(), reload()]);
   };
@@ -552,7 +552,6 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
                 >
                   <option value="free">Free</option>
                   <option value="pro">Pro</option>
-                  <option value="enterprise">Enterprise</option>
                 </select>
                 <button className={`${btn} group inline-flex items-center justify-center gap-2`} onClick={() => enter(c.id)}>Open <ForwardArrow /></button>
                 <button className={`${btnGhost} text-red-600`} onClick={() => remove(c)} title="Delete company">
@@ -592,7 +591,7 @@ function Companies({ notify, onOpenWorkspace }: { notify: (s: string) => void; o
   );
 }
 
-const KIND_LABEL = { sales: "Enterprise", upgrade: "Upgrade", general: "Question" } as const;
+const KIND_LABEL = { sales: "Sales", upgrade: "Upgrade", general: "Question", support: "Support" } as const;
 
 function Requests({ notify }: { notify: (s: string) => void }) {
   const [rows, setRows] = useState<Request[] | null>(null);
@@ -605,7 +604,7 @@ function Requests({ notify }: { notify: (s: string) => void }) {
         .select("*")
         .order("created_at", { ascending: false })
         .limit(200)
-        .then(({ data, error }) => (error ? notify(error.message) : setRows(data ?? []))),
+        .then(({ data, error }) => (error ? notify(error.message) : setRows([...(data ?? [])].sort((a, b) => Number(!!b.priority && !b.handled_at) - Number(!!a.priority && !a.handled_at))))),
     [notify],
   );
   useEffect(() => {
@@ -641,7 +640,7 @@ function Requests({ notify }: { notify: (s: string) => void }) {
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${r.kind === "general" ? "bg-zinc-100 text-zinc-600" : r.kind === "upgrade" ? "bg-tm-green-light text-tm-green" : "bg-tm-blue-light text-tm-blue-dark"}`}
               >
-                {KIND_LABEL[r.kind]}
+                {KIND_LABEL[r.kind]}{r.priority && " · Priority"}
               </span>
               <a href={`mailto:${r.email}`} className="text-sm text-tm-blue hover:underline">
                 {r.email}
@@ -826,7 +825,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
   const removeFrom = async (u: UserRow, c: UserRow["companies"][number]) => {
     const name = u.full_name || `@${u.username}`;
     if (!(await askConfirm(`Remove ${name} from ${c.name}?`))) return;
-    const { error } = await supabase.rpc("remove_member", { p_user: u.id, p_company: c.id });
+    const { error } = await supabase.rpc("remove_member", { p_user: u.id, p_company: c.id, p_now: true });
     notify(error ? error.message : `${name} removed from ${c.name}`);
     if (!error) await Promise.all([load(), reload()]);
   };

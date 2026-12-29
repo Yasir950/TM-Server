@@ -3,6 +3,7 @@
 import { Component, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, meetingLive, type Channel, type Message, type Reaction } from "@/lib/supabase";
 import { dayLabel, plainText, plural } from "@/lib/format";
+import { UpgradeNote } from "./Upgrade";
 import { useChat } from "./store";
 import { useMessages, toggleReaction } from "./useMessages";
 import MessageItem, { editLastMessage } from "./MessageItem";
@@ -16,6 +17,28 @@ import { CALL, call } from "@/lib/brand";
 import { InCallIcon } from "./InCall";
 import { SummarizeButton } from "./Summarize";
 import { TypingLine, useTyping } from "./typing";
+
+// Where the visible history starts: on Free that can be the plan's window rather than the real beginning
+function HistoryStart({ channelId, text }: { channelId: string; text: string }) {
+  const { plan } = useChat();
+  const days = plan?.history_days;
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    if (!days) return;
+    let live = true;
+    supabase.rpc("has_archived_messages", { p_channel: channelId }).then(({ data }) => live && setHidden(!!data));
+    return () => {
+      live = false;
+    };
+  }, [channelId, days]);
+  if (days && hidden)
+    return (
+      <div className="mt-2 max-w-xl">
+        <UpgradeNote cap="history" />
+      </div>
+    );
+  return <p className="mt-1 text-sm text-zinc-500">{text}</p>;
+}
 
 export default function ChannelView({ channelId }: { channelId: string }) {
   const { me, channels, memberships, profiles, channelTitle, markRead, dmMembers, focusId, updateMembership, showChannelDetails, superAdmin, reload, blocked, setBlocked } = useChat();
@@ -246,9 +269,7 @@ export default function ChannelView({ channelId }: { channelId: string }) {
                   {!isDM && <ChannelIcon kind={channel.kind} size={22} className="text-zinc-400" />}
                   {title}
                 </h2>
-                <p className="mt-1 text-sm text-zinc-500">
-                  {isDM ? "This is the very beginning of your direct message history." : `This is the very beginning of the #${title} channel.`}
-                </p>
+                <HistoryStart channelId={channelId} text={isDM ? "This is the very beginning of your direct message history." : `This is the very beginning of the #${title} channel.`} />
               </div>
             }
           />

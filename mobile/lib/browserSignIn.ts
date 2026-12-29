@@ -57,6 +57,8 @@ export function finishBrowserSignIn(url: string): Promise<SignInResult> {
     // A fresh sign-in starts at the workspace picker (when there are several)
     await forgetWorkspaceChoice();
     const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
+    // A Google or Microsoft sign-in in the browser counts for this app too (workspaces can require one)
+    if (!error) await supabase.rpc("claim_sign_in", { p_token: tokenHash });
     return error ? { error: `${error.message}. Try signing in again.` } : { ok: true };
   })();
   finishing = { url, result };

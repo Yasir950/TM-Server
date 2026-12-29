@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { supabase, displayName, inDnd, type Profile } from "@/lib/supabase";
+import { friendlyError, supabase, displayName, inDnd, type Profile } from "@/lib/supabase";
+import { canRecord, recordCall, sendRecording, type RecordingInput } from "./recorder";
 import { CALL, call } from "@/lib/brand";
 import { callLength } from "@/lib/format";
-import { Avatar, Modal, input, showAlert } from "../ui";
+import { askConfirm, Avatar, Modal, input, showAlert } from "../ui";
 import { Icon } from "../icons";
+import { capOf, promptUpgrade } from "./Upgrade";
 import { useChat, huddleHandoff, RESUME_KEY, type Ring } from "./store";
 
 // In the desktop app, like a Slack huddle, the call gets its own window: an ordinary one, so it can go
@@ -108,7 +110,7 @@ const MIC = 0;
 const SCREEN = 1;
 const CAMERA = 2;
 
-type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean };
+type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean; recording?: boolean };
 // cid names the sender's connection, so a fresh one (after a drop) is told apart from the old one; reset asks the
 // other side to drop its connection and call again. Older clients and the mobile app send neither.
 type Signal = { from: string; to: string; sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit; cid?: string; reset?: boolean };
@@ -360,6 +362,22 @@ function ScreenTile({
 }
 
 // m:ss (or h:mm:ss) since the call connected, ticking
+// Counts down the last minutes of a group call that has a time limit
+function EndsIn({ at }: { at: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(t);
+  }, []);
+  const mins = Math.ceil((Date.parse(at) - now) / 60_000);
+  if (mins > 5) return null;
+  return (
+    <p role="status" className="text-center text-xs font-medium text-amber-600">
+      {mins <= 0 ? "This group call is about to end" : `This group call ends in ${mins} ${mins === 1 ? "minute" : "minutes"}`}. Pro has no time limit.
+    </p>
+  );
+}
+
 function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -407,6 +425,7 @@ export default function Huddle({
     huddleResume,
     huddleVideo,
     ringing,
+    plan,
   } = useChat();
   const leave = useRef(onLeave);
   useEffect(() => {
@@ -455,6 +474,8 @@ export default function Huddle({
   const [pinned, setPinned] = useState<string | null>(null);
   const togglePin = (key: string) => setPinned((k) => (k === key ? null : key));
   const [inviting, setInviting] = useState(false);
+  // When the plan's time for group calls runs out (null in one-to-one calls and on Pro)
+  const [endsAt, setEndsAt] = useState<string | null>(null);
   const [unanswered, setUnanswered] = useState(false);
   // Where the minimized box was dragged to; null keeps it docked bottom-left
   const [pos, setPos] = useState<{ x: number; y: number } | null>(() => {
@@ -505,11 +526,20 @@ export default function Huddle({
     // The server keeps a list of who is in the call (join_call): it enforces the plan's call size and logs
     // the call if the last person closes the tab. The access token is kept for leaving as the page unloads.
     let token: string | undefined;
-    const heartbeat = () => {
+    const heartbeat = async () => {
       supabase.auth.getSession().then(({ data }) => (token = data.session?.access_token));
-      return supabase.rpc("join_call", { p_channel: channelId, p_key: self });
+      const r = await supabase.rpc("join_call", { p_channel: channelId, p_key: self });
+      if (closed || !r.data) return r;
+      // Free: group calls have a time limit, kept by the server so everyone leaves together
+      const { group_ends_at, over } = r.data as { group_ends_at: string | null; over: boolean };
+      setEndsAt(group_ends_at);
+      if (over) {
+        showAlert("Group calls on the Free plan last up to 30 minutes, so this one has ended. Pro has no time limit. One-to-one calls are never cut off.", "This call has ended");
+        leave.current();
+      }
+      return r;
     };
-    const admitted = heartbeat().then((r) => r);
+    const admitted = heartbeat();
     let beat: ReturnType<typeof setInterval> | undefined;
 
     // Signaling steps for one peer run strictly in order
@@ -629,7 +659,7 @@ export default function Huddle({
         if (typeof m?.since === "number") start = Math.min(start, m.since);
         attended.add(key.split(":")[0]);
         if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);
-        if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand };
+        if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand, recording: !!m?.recording };
       }
       for (const [key, t] of lost) {
         if (others[key]) {
@@ -725,7 +755,9 @@ export default function Huddle({
       const { error: refused } = await admitted;
       if (closed) return;
       if (refused?.message.startsWith("This call is full")) {
-        showAlert(refused.message, "This call is full");
+        // The 4th person on Free; a group call that is past its time says so instead
+        if (capOf(refused) === "call_size" && refused.message.includes("Free plan")) promptUpgrade("call_size");
+        else showAlert(refused.message, "This call is full");
         return leave.current();
       }
       beat = setInterval(() => heartbeat().then(), 20_000);
@@ -1056,6 +1088,7 @@ export default function Huddle({
 
   const share = async () => {
     if (tracks.current[SCREEN]) return stopShare();
+    if (noShare) return void showAlert("On the Free plan, screens can be shared in one-to-one calls. Pro adds screen sharing to group calls.", "Screen sharing");
     try {
       // Asked from the window that was clicked, since the browser requires a click there
       const s = await (popout ?? window).navigator.mediaDevices.getDisplayMedia(
@@ -1087,9 +1120,50 @@ export default function Huddle({
     { key: "me", user: me.id, state: mine, streams: local, self: true, reaction: reactions.me },
     ...Object.entries(present).map(([key, s]) => ({ key, user: key.split(":")[0], state: s, streams: remotes[key] ?? [], reaction: reactions[key] })),
   ];
+  // Recording: in this app, with everyone told. The recorder reads the streams as they are at each moment.
+  const recorder = useRef<{ stop: () => void } | null>(null);
+  const recorded = useRef<RecordingInput>({ audio: [], video: [] });
+  useEffect(() => {
+    const live = people.map((p) => p.streams);
+    recorded.current = {
+      audio: [...Object.values(remotes).map((s) => s[MIC]), tracks.current[MIC] ? new MediaStream([tracks.current[MIC]!]) : null].filter((s): s is MediaStream => !!s),
+      video: [...live.map((s) => s[SCREEN]), ...live.map((s) => s[CAMERA])].filter((s): s is MediaStream => !!s),
+    };
+  });
+  const record = async () => {
+    if (recorder.current) return recorder.current.stop();
+    const { data } = await supabase.rpc("call_permissions", { p_channel: channelId });
+    if (!(data as { record?: boolean } | null)?.record) return void showAlert("Call recording is part of Pro.", "Record call");
+    if (!(await askConfirm("Everyone in the call will see that it's being recorded. The recording is posted in this conversation when it stops, and counts toward your storage.", { title: "Record this call?", confirmLabel: "Start recording" }))) return;
+    if (!room.current || recorder.current) return;
+    recorder.current = recordCall(() => recorded.current, plan?.max_file_bytes ?? 1024 ** 3, (file, seconds) => {
+      recorder.current = null;
+      if (room.current) publish({ recording: false });
+      sendRecording(channelId, me.id, file, seconds).catch((e) => {
+        // The recording can't be made again: hand it to the person instead of losing it
+        const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
+        a.click();
+        showAlert(`${friendlyError(e as Error)} The recording was saved to your downloads instead.`, "Couldn't post the recording");
+      });
+    });
+    publish({ recording: true });
+  };
+  // Leaving the call ends the recording; it is still posted
+  useEffect(() => () => recorder.current?.stop(), []);
+  const recordingBy = people.filter((p) => p.state.recording).map((p) => (p.self ? "You" : displayName(profiles[p.user])));
+  const noShare = plan?.group_screen_share === false && new Set(people.map((p) => p.user)).size > 2;
+  // A third person joined: a screen shared one-to-one stops
+  const stopRef = useRef(stopShare);
+  useEffect(() => {
+    stopRef.current = stopShare;
+  });
+  useEffect(() => {
+    if (noShare && tracks.current[SCREEN]) stopRef.current();
+  }, [noShare]);
   // Every tile: each person, plus each shared screen as a tile of its own, so either can be pinned
   const tiles: Tile[] = people.flatMap((p) => {
-    const s = p.state.sharing ? p.streams[SCREEN] : null;
+    // Where the plan has no screen sharing in group calls, a screen isn't shown even if someone's app still sends it
+    const s = p.state.sharing && !noShare ? p.streams[SCREEN] : null;
     return s ? [{ key: p.key, person: p }, { key: screenKey(p.key), person: p, screen: s }] : [{ key: p.key, person: p }];
   });
   // Other people's screens come before your own
@@ -1142,6 +1216,11 @@ export default function Huddle({
           </div>
         )}
       </div>
+      {plan?.call_recording && !phone && canRecord() && !alone && (
+        <Btn dark={dark} on={!!mine.recording} onClick={record} title={mine.recording ? "Stop recording" : "Record"}>
+          <span className={`h-3.5 w-3.5 rounded-full ${mine.recording ? "animate-pulse bg-red-600" : "border-2 border-current"}`} />
+        </Btn>
+      )}
       <Btn dark={dark} onClick={() => setInviting(true)} title="Add people">
         <Icon name="userPlus" />
       </Btn>
@@ -1349,6 +1428,12 @@ export default function Huddle({
         )}
 
         {error && <p className="text-center text-xs text-amber-600">{error}</p>}
+        {endsAt && <EndsIn at={endsAt} />}
+        {recordingBy.length > 0 && (
+          <p role="status" className="flex items-center justify-center gap-1.5 text-xs font-medium text-red-600">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-red-600" /> {recordingBy.join(", ")} {recordingBy.length === 1 && recordingBy[0] !== "You" ? "is" : "are"} recording this {call}
+          </p>
+        )}
         {(linkDown || peerLost) && (
           <p role="status" className="text-center text-xs font-medium text-amber-600">
             {linkDown ? "Connection lost. Reconnecting…" : "Someone's connection dropped. Reconnecting…"}

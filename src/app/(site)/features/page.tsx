@@ -46,10 +46,10 @@ const groups: Group[] = [
     title: "Calls without the meeting links",
     intro: "Every channel and DM can start a Meet: voice, video and screen sharing, right next to the conversation.",
     items: [
-      ["video", "Voice and video calls", "Start a call in any conversation and see who's already in it before you join. 1:1 on Free, up to 10 people on Pro."],
+      ["video", "Voice and video calls", "Start a call in any conversation and see who's already in it before you join. 1:1 or up to 3 people on Free, up to 10 people on Pro."],
       ["monitorUp", "Screen sharing", "Share a window or your whole screen to walk the team through work."],
       ["hand", "Reactions and raised hands", "React without unmuting and raise a hand to take your turn."],
-      ["calendar", "Scheduled meetings", "Book a Meet for a set time. When it starts, everyone invited gets rung in and the channel is notified."],
+      ["calendar", "Scheduled meetings", "Book a Meet for a set time. When it starts, everyone invited gets rung in and the channel is notified. On Pro."],
       ["bell", "Calls that find you", "Incoming calls ring on phones and in the desktop app, even when it's closed to the tray."],
       ["phone", "Ring someone directly", "Call a teammate from a DM and it rings like a phone, with a missed-call notice if they can't pick up."],
     ],
@@ -64,7 +64,7 @@ const groups: Group[] = [
       ["mic", "Voice and video clips", "Record a quick clip instead of typing a long message, with a waveform and seekable playback."],
       ["plus", "Files and images", "Drag, drop or paste files with inline image previews. Files are stored privately behind signed links."],
       ["link", "Link previews", "Links unfurl into rich previews so people know what they're clicking."],
-      ["clock", "Reminders", "Ask to be reminded about a message or task, and it shows up in your own DM at the right time."],
+      ["clock", "Reminders", "Ask to be reminded about a message or task, and it shows up in your own DM at the right time. On Pro."],
       ["pencil", "Drafts that follow you", "Unsent messages are kept per conversation, so you can switch away and come back."],
     ],
   },
@@ -86,7 +86,7 @@ const groups: Group[] = [
     id: "tracking",
     eyebrow: "Employee tracking",
     title: "Know how the work day went",
-    intro: "For remote and hybrid teams on Pro and Enterprise: screenshots and active time from the people you choose, captured by the Windows and macOS desktop apps, and never in secret.",
+    intro: "For remote and hybrid teams on Pro: screenshots and active time from the people you choose, captured by the Windows and macOS desktop apps, and never in secret.",
     items: [
       ["monitor", "Screenshots while people work", "The desktop app captures every screen every 5, 10, 15, 20, 30 or 60 minutes, only while a tracked member is active."],
       ["clock", "Active and idle time", "Activity is checked every 15 seconds, so each screenshot shows how much of the interval was active and each day adds up to real hours."],
@@ -113,7 +113,7 @@ const groups: Group[] = [
   {
     id: "admin",
     eyebrow: "Admin and security",
-    title: "Enterprise controls, built in",
+    title: "Admin controls, built in",
     intro: "Everything an organization needs to run its workspace and keep information where it belongs.",
     items: [
       ["users", "Multiple workspaces", "Each company has its own members, channels, projects and plan. One account can belong to several and switch between them."],

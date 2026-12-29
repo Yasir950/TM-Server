@@ -1,6 +1,7 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactElement, type ReactNode } from "react";
 import { useColors, type Palette } from "@/lib/theme";
-import { Linking, StyleSheet, View } from "react-native";
+import { Image, Linking, StyleSheet, View } from "react-native";
+import { useCustomEmoji } from "@/lib/emoji";
 import { Text, MONO } from "@/components/Text";
 import { useChat } from "@/lib/store";
 
@@ -13,7 +14,8 @@ export default function Body({ text }: { text: string }) {
   const { profiles, channels } = useChat();
   const users = new Set(Object.values(profiles).map((p) => p.username.toLowerCase()));
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
-  const fmt = (s: string, k: string) => inline(s, k, users, chans, st);
+  const emoji = useCustomEmoji();
+  const fmt = (s: string, k: string) => withEmoji(inline(s, k, users, chans, st), emoji);
 
   const out: ReactNode[] = [];
   text.split(/```/).forEach((part, i) => {
@@ -59,14 +61,28 @@ export default function Body({ text }: { text: string }) {
   return <View>{out}</View>;
 }
 
+// What a line is made of: plain text and styled pieces
+type Node = string | ReactElement;
+// :name: in the plain parts of a line becomes the workspace's own emoji
+function withEmoji(nodes: Node[], emoji: Record<string, string>): Node[] {
+  return nodes.flatMap((n, i) =>
+    typeof n !== "string"
+      ? [n]
+      : n.split(/(:[a-z0-9_+-]{2,32}:)/).map((p, j) => {
+          const url = j % 2 ? emoji[p.slice(1, -1)] : undefined;
+          return url ? <Image key={`e${i}.${j}`} source={{ uri: url }} style={{ width: 20, height: 20 }} accessibilityLabel={p} /> : p;
+        }),
+  );
+}
+
 const LIST = /^( *)(?:[-•]|(\d+)\.) (.*)$/;
 // One token per alternative: code, [text](url), bare url, *bold*, _italic_, ~strike~, @mention, #channel
 // _italic_ may hold underscores ("/me renames snake_case"): it ends at an underscore not followed by a letter or digit
 // A bare url stops before "<", ">" or '"', as on the web ("<https://x.com>" links just the address)
 const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])|(?<=^|[\s(])\*([^*\n]+)\*|(?<=^|[\s(])_([^\s_](?:[^\n]*?[^\s_])??)_(?![a-z0-9_])|(?<=^|[\s(])~([^~\n]+)~|(?<=^|\s)@([a-z0-9_.-]+)|(?<=^|\s)#([a-z0-9_-]+)/gi;
 
-function inline(s: string, key: string, users: Set<string>, chans: Set<string>, st: ReturnType<typeof makeInline>): ReactNode[] {
-  const out: ReactNode[] = [];
+function inline(s: string, key: string, users: Set<string>, chans: Set<string>, st: ReturnType<typeof makeInline>): Node[] {
+  const out: Node[] = [];
   let last = 0;
   let n = 0;
   for (const m of s.matchAll(TOKEN)) {

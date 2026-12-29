@@ -1,0 +1,11 @@
+{
+  // Workchime's status page. Runs on Cloudflare, apart from Workchime itself (Vercel and Supabase), so it stays up when
+  // Workchime is down. Setup: README.md
+  "name": "workchime-status",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "workchime-status", "database_id": "1cb307fa-b08a-4fd3-adde-8947f2e33cde" }],
+  "vars": { "SITE_URL": "https://workchime.app", "APP_URL": "https://app.workchime.app" }
+}

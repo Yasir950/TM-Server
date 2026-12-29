@@ -5,8 +5,10 @@ import { EditorContent, type Editor } from "@tiptap/react";
 import { supabase, companyHeaders, displayName, fmtBytes, isAdmin, type Attachment, type Message, type Profile } from "@/lib/supabase";
 import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
 import { resolveMentions } from "@/lib/mentions";
+import { ScheduleModal } from "./Schedule";
 import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
+import { promptUpgrade } from "./Upgrade";
 import { useChat } from "./store";
 import { CHANNEL_ONLY, COMMANDS, runCommand } from "./commands";
 import { draftKey as draftKeyFor, readDraft, writeDraft } from "./drafts";
@@ -56,7 +58,19 @@ const REWRITES: [RewriteMode, string, string][] = [
 // @here is still understood when typed; the picker offers the one name for it
 const GROUP_MENTIONS = [{ username: "channel", hint: "Notify everyone in this channel" }];
 
-export default function Composer({ channelId, parentId, placeholder, onSent, onTyping, alsoSendLabel, onEditLast }: Props) {
+export default function Composer(props: Props) {
+  const { plan } = useChat();
+  // After a downgrade, people beyond the Free plan's members can read but not post
+  if (plan && !plan.can_post)
+    return (
+      <div className="m-5 mt-0 rounded-2xl bg-tm-surface p-4 text-center text-sm text-zinc-500">
+        This workspace has more members than the {plan.max_members} the {plan.name} plan allows, so you can read but not post. The owner can upgrade to Pro or remove members.
+      </div>
+    );
+  return <ComposerBox {...props} />;
+}
+
+function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoSendLabel, onEditLast }: Props) {
   const [alsoSend, setAlsoSend] = useState(false);
   const [emoji, setEmoji] = useState(false);
   const emojiBtn = useRef<HTMLButtonElement>(null);
@@ -78,6 +92,7 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
   const [aiMenu, setAiMenu] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [undo, setUndo] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState<string | null>(null);
   // Rewrite uses the ai_summaries plan flag (see /api/ai/rewrite); unknown until the plan has loaded
   const aiLocked = plan?.ai_summaries === false;
 
@@ -211,12 +226,15 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
       for (const f of sentFiles) {
         const path = `${channelId}/${crypto.randomUUID()}/${storageName(f.name)}`;
         const { error } = await supabase.storage.from("attachments").upload(path, f, { contentType: f.type });
-        // The storage policy refuses uploads once the company's quota is used up
-        if (error && /row-level security|policy/i.test(error.message))
-          throw new Error(`Your company has used all of its file storage${plan ? ` on the ${plan.name} plan` : ""}. An admin can free up space or upgrade.`);
-        // The plan's per-file limit is also enforced by the database (enforce_attachment_size). Storage doesn't pass
-        // that message on: it answers "database error, code: 22023"
-        if (error && /file_too_large|exceeded the maximum|code: 22023/i.test(error.message))
+        // The plan's file size and storage are enforced by the database (enforce_attachment_size, can_upload). Storage
+        // doesn't pass the message on, only "database error, code: 22023": a file within the size limit hit the quota
+        const refused = !!error && /code: 22023/i.test(error.message);
+        const small = !plan?.max_file_bytes || f.size <= plan.max_file_bytes;
+        if (error && (/storage_full|row-level security|policy/i.test(error.message) || (refused && small))) {
+          if (plan?.id === "free") promptUpgrade("storage");
+          throw new Error(`This workspace has used all of its file storage${plan?.storage_bytes ? ` (${fmtBytes(plan.storage_bytes)} on the ${plan.name} plan)` : ""}. ${plan?.id === "pro" ? "Storage grows with every paid member." : "Upgrade to Pro for 100 GB per member, or free up space."}`);
+        }
+        if (error && (refused || /file_too_large|exceeded the maximum/i.test(error.message)))
           throw new Error(`${f.name} is too large. Files on the ${plan?.name ?? "current"} plan can be up to ${plan?.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "the plan's limit"}.`);
         if (error) throw error;
         attachments.push({ name: f.name, path, size: f.size, type: f.type || "application/octet-stream", ...clipMeta.get(f) });
@@ -488,6 +506,18 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
               e.target.value = "";
             }}
           />
+          {!parentId && (
+            <BarBtn
+              icon="clock"
+              title={plan?.scheduled_messages === false ? "Schedule message (Pro plan)" : "Schedule message"}
+              disabled={sending || !!recording || !text.trim() || text.startsWith("/")}
+              onClick={() => {
+                if (plan?.scheduled_messages === false) return setError("Scheduled messages are part of Pro.");
+                if (files.length) return setError("Files can't be scheduled yet. Remove them, or send the message now.");
+                setScheduling(toMrkdwn(editor!.getJSON()));
+              }}
+            />
+          )}
           <button
             onClick={send}
             disabled={sending || recording === "voice" || (!text.trim() && !files.length)}
@@ -517,6 +547,19 @@ export default function Composer({ channelId, parentId, placeholder, onSent, onT
         </p>
       )}
       {notice && !error && <p className="tm-fade mt-1 max-h-60 overflow-y-auto text-xs whitespace-pre-line text-zinc-500">{notice} <span className="text-zinc-400">· only visible to you</span></p>}
+      {scheduling !== null && (
+        <ScheduleModal
+          channelId={channelId}
+          body={scheduling}
+          onClose={() => setScheduling(null)}
+          onDone={(at) => {
+            setScheduling(null);
+            setPlain("");
+            setError("");
+            setNotice(`Scheduled for ${at.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. Change it under Reminders.`);
+          }}
+        />
+      )}
       {recording === "video" && (
         <VideoRecorder
           onDone={(f) => addFiles([f])}

@@ -10,7 +10,9 @@ import { supabase, displayName, type Attachment, type Message, type Reaction, we
 import { useChat } from "@/lib/store";
 import { toggleSaved, useSavedIds } from "@/lib/saved";
 import { friendlyError } from "@/lib/errors";
+import { showsPlans } from "@/lib/runtime";
 import { timeOf } from "@/lib/format";
+import { useCustomEmoji } from "@/lib/emoji";
 import Body from "./Body";
 import BlockKit, { Unfurl } from "./BlockKit";
 import EmojiPicker from "./EmojiPicker";
@@ -32,10 +34,18 @@ export const callLength = (sec: number) => {
 function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
   const s = useStyles();
   const C = useColors();
-  const { uid, profiles, markUnread, blocked } = useChat();
+  const { uid, profiles, markUnread, blocked, plan } = useChat();
+  // On Free, your own messages can be changed for a short while only (the database refuses it later too)
+  const tooLate = () => {
+    const mins = plan?.edit_window_minutes;
+    if (!mins || Date.now() - Date.parse(msg.created_at) < mins * 60_000) return false;
+    Alert.alert("Too late to change this message", `In this workspace, messages can be edited or deleted for ${mins} minutes after sending${showsPlans ? ". Pro has no time limit" : ""}.`);
+    return true;
+  };
   // A blocked person's message, opened anyway
   const [revealed, setRevealed] = useState(false);
   const saved = useSavedIds()?.has(msg.id);
+  const customEmoji = useCustomEmoji();
   const [sheet, setSheet] = useState(false);
   const [emoji, setEmoji] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -50,6 +60,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
     fn();
   };
   const remove = () =>
+    !tooLate() &&
     Alert.alert("Delete message?", "This can't be undone.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => softDelete(msg.id) },
@@ -135,7 +146,20 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
             {msg.edited_at && <Text style={s.time}>(edited)</Text>}
             {!!msg.blocks && !!msg.bot_name && <BlockKit blocks={msg.blocks} />}
             {firstLink && <Unfurl url={firstLink} />}
-            {msg.attachments?.map((a) => <AttachmentView key={a.path} a={a} />)}
+            {msg.attachments?.map((a, i) =>
+              a.expired ? (
+                <Text key={i} style={s.time}>{a.name} was deleted by the workspace&apos;s file retention.</Text>
+              ) : (
+                <View key={a.path}>
+                  <AttachmentView a={a} />
+                  {a.versions?.map((v, j) => (
+                    <Text key={v.path} style={[s.time, { color: C.blue, paddingVertical: 4 }]} accessibilityRole="button" onPress={() => openFile(v.path)}>
+                      Version {a.versions!.length - j}: {v.name}
+                    </Text>
+                  ))}
+                </View>
+              ),
+            )}
           </>
         )}
         {!!reactions.length && !msg.deleted_at && (
@@ -148,9 +172,10 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
                 accessibilityLabel={`${e} ${users.length} ${users.length === 1 ? "reaction" : "reactions"}${users.includes(uid) ? ", including yours. Double tap to remove" : ". Double tap to add yours"}`}
                 style={[s.chip, users.includes(uid) && s.chipMine]}
               >
-                <Text>
-                  {e} {users.length}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  {/^:.+:$/.test(e) && customEmoji[e.slice(1, -1)] ? <Image source={{ uri: customEmoji[e.slice(1, -1)] }} style={{ width: 16, height: 16 }} /> : <Text>{e}</Text>}
+                  <Text>{users.length}</Text>
+                </View>
               </Pressable>
             ))}
           </View>
@@ -184,7 +209,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
           <Item text={msg.pinned_at ? "Unpin from conversation" : "Pin to conversation"} onPress={act(pin)} />
           {!inThread && <Item text="Mark unread" onPress={act(() => markUnread(msg))} />}
           {!mine && !msg.bot_name && <Item text="Report message" danger onPress={act(() => router.push(`/report?m=${msg.id}`))} />}
-          {mine && <Item text="Edit message" onPress={act(() => setEditing(true))} />}
+          {mine && <Item text="Edit message" onPress={act(() => !tooLate() && setEditing(true))} />}
           {mine && <Item text="Delete message" danger onPress={act(remove)} />}
         </View>
       </Modal>
@@ -250,6 +275,11 @@ function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
       </KeyboardArea>
     </Modal>
   );
+}
+
+async function openFile(path: string) {
+  const { data } = await supabase.storage.from("attachments").createSignedUrl(path, 3600);
+  if (data?.signedUrl) Linking.openURL(data.signedUrl);
 }
 
 // Images show inline; other files open in the browser. Both go through a short-lived signed URL (private bucket).

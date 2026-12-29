@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { supabase, displayName, activeStatus, inDnd, type Profile } from "@/lib/supabase";
 import { APP_NAME, RAIL } from "@/lib/brand";
+import { useCustomEmoji } from "@/lib/emoji";
 import { timeOrDay, type MentionUsers } from "@/lib/format";
 import { Icon } from "./icons";
 
@@ -477,8 +478,11 @@ const EmojiPicker = dynamic(() => import("emoji-picker-react"), { ssr: false });
 
 // `toggle`: the button that opens the picker. A press on it is left to its own click, which closes the picker;
 // counted as a click outside, the picker closed on mousedown and the click opened it again.
-export function EmojiPopover({ onPick, onClose, className = "", toggle }: { onPick: (emoji: string) => void; onClose: () => void; className?: string; toggle?: React.RefObject<HTMLElement | null> }) {
+// plain: without the workspace's own emoji
+export function EmojiPopover({ onPick, onClose, className = "", toggle, plain }: { plain?: boolean; onPick: (emoji: string) => void; onClose: () => void; className?: string; toggle?: React.RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
+  const custom = useCustomEmoji();
+  const customEmojis = useMemo(() => Object.entries(custom).map(([name, imgUrl]) => ({ id: name, names: [name], imgUrl })), [custom]);
   useEffect(() => {
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && !toggle?.current?.contains(e.target as Node) && onClose();
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -495,7 +499,7 @@ export function EmojiPopover({ onPick, onClose, className = "", toggle }: { onPi
       ref={ref}
       className={`tm-pop tm-float absolute z-40 overflow-hidden rounded-2xl ${className} max-sm:fixed max-sm:top-auto max-sm:right-auto max-sm:bottom-[max(0.5rem,env(safe-area-inset-bottom))] max-sm:left-1/2 max-sm:-translate-x-1/2`}
     >
-      <EmojiPicker onEmojiClick={(e) => onPick(e.emoji)} theme={(document.documentElement.dataset.theme === "dark" ? "dark" : "light") as never} lazyLoadEmojis previewConfig={{ showPreview: false }} width="min(320px, calc(100vw - 2rem))" height={380} />
+      <EmojiPicker customEmojis={plain ? undefined : customEmojis} onEmojiClick={(e) => onPick(e.isCustom ? `:${e.names[0]}:` : e.emoji)} theme={(document.documentElement.dataset.theme === "dark" ? "dark" : "light") as never} lazyLoadEmojis previewConfig={{ showPreview: false }} width="min(320px, calc(100vw - 2rem))" height={380} />
     </div>
   );
 }

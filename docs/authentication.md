@@ -126,3 +126,11 @@ Unchanged by the switch to codes: [domains.ts](../src/lib/domains.ts) reads the 
 - Signing in with an unknown address says there is no account, so it reveals whether an address is registered (the old duplicate sign-up check did too).
 - Apple is the only OAuth provider. There is no SSO or MFA for users.
 - Accounts that signed in with Apple before `20261230000000_apple_tokens.sql` have no saved token to revoke until they sign in with Apple again. Accounts removed by a super admin aren't revoked at Apple either.
+
+## Google, Microsoft and two-step sign-in
+
+- **Google and Microsoft** buttons appear when `NEXT_PUBLIC_GOOGLE_SIGN_IN` / `NEXT_PUBLIC_MICROSOFT_SIGN_IN` are set (see `.env.example`) and the providers are enabled in Supabase > Authentication > Providers (Microsoft is "Azure").
+- A Pro workspace can require one of them, or two-step sign-in (TOTP), in Admin. Until a session meets the rule, `company_role()` returns null for that workspace, so the database gives no access to it; other workspaces are unaffected. `workspace_gates()` tells the app what is missing and `SecurityGate` shows it.
+- The desktop and mobile apps sign in through the browser. `sso_handoff()` and `claim_sign_in()` carry over which provider was used.
+- Whoever sets a rule must meet it first, so an owner can't lock themselves out. The rules rest while a workspace has the Free limits.
+- Someone who loses their authenticator needs their factor removed in Supabase > Authentication > Users.

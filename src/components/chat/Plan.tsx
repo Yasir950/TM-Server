@@ -2,19 +2,33 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase, companyHeaders, fmtBytes, isAdmin, type Plan } from "@/lib/supabase";
-import { PRO_PRICE, PRO_PRICE_YEARLY, YEARLY_SAVING } from "@/lib/plans";
-import { btn, btnGhost, input } from "../ui";
+import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
+import { btn, btnGhost } from "../ui";
 import { Icon } from "../icons";
 import { useChat } from "./store";
+import { useStartTrial } from "./Upgrade";
 
 // The company's row of public.company_billing; only admins can read it. status is null before the first payment
-type Billing = { status: string | null; billing_interval: "month" | "year" | null; seats: number | null; current_period_end: string | null; cancel_at_period_end: boolean };
+type Billing = {
+  status: string | null;
+  billing_interval: "month" | "year" | null;
+  // Paid for in this period, and what the next invoice bills
+  seats: number | null;
+  next_seats: number | null;
+  next_interval: "month" | "year" | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+};
 const SUBSCRIBED = ["active", "trialing", "past_due"];
 
-type Usage = { members: number; storage_bytes: number; webhooks: number; workflows: number };
+type Usage = { members: number; guests: number; seats: number; channels: number; storage_bytes: number; storage_quota: number; webhooks: number; workflows: number };
 
 const features: [keyof Plan, string][] = [
   ["guests", "Guest accounts"],
+  ["roles", "Admin role and permissions"],
+  ["meeting_scheduling", "Meeting scheduling"],
+  ["reminders", "Reminders"],
+  ["group_screen_share", "Screen sharing in group calls"],
   // One flag covers both AI features (/api/ai/summarize and /api/ai/rewrite)
   ["ai_summaries", "AI summaries and writing help"],
   ["events_api", "Events API"],
@@ -74,31 +88,32 @@ function Meter({ label, used, limit, fmt = (n: number) => n.toLocaleString() }: 
   );
 }
 
-// A small "available on Pro" card used in place of locked admin tools
-export function Locked({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-dashed border-tm-line bg-tm-surface/60 p-5">
-      <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-500">
-        {title}
-        <span className="rounded-md bg-tm-blue px-1.5 py-0.5 text-[10px] font-semibold text-tm-on-blue">PRO</span>
-      </h2>
-      <p className="mt-1 text-sm text-zinc-500">{children}</p>
-    </section>
-  );
-}
-
 // Anything that adds or removes something the plan counts (workflows, webhooks, members) calls this so the
 // usage meters on the open Admin page update instead of showing the count from when the page opened
 export const usageChanged = () => window.dispatchEvent(new Event("tm-usage-changed"));
 
-// Admin > Plan: the company's plan, how much of it is used, paying for Pro by card and asking about Enterprise
+const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+
+/** Calls one of the billing routes as the signed-in person */
+export async function billingCall(path: "checkout" | "portal" | "interval", body: object = {}): Promise<{ url?: string; error?: string }> {
+  const { data: s } = await supabase.auth.getSession();
+  const res = await fetch(`/api/billing/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+  const out = (await res?.json().catch(() => null)) as { url?: string; error?: string } | null;
+  return res?.ok ? (out ?? {}) : { error: out?.error ?? "The payment page could not be opened" };
+}
+
+// Admin > Plan: where the workspace stands, how much of the plan is used, and (for the owner) paying for Pro
 export default function PlanCard({ notify }: { notify: (s: string, error?: boolean) => void }) {
-  const { company, plan, reload } = useChat();
+  const { me, company, plan, reload } = useChat();
   const [usage, setUsage] = useState<Usage | null>(null);
   const [billing, setBilling] = useState<Billing | null>(null);
   const [interval, setBillingInterval] = useState<"month" | "year">("month");
   // Came from "Start on Pro" (PlanIntent): the payment options start open, and the card is brought into view, once
-  const [asking, setAsking] = useState<"pro" | "enterprise" | null>(() => (plan?.id === "free" && typeof window !== "undefined" && localStorage.getItem("tm-plan-intent") === "pro" ? "pro" : null));
+  const [asking, setAsking] = useState(() => plan?.id === "free" && typeof window !== "undefined" && localStorage.getItem("tm-plan-intent") === "pro");
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
     if (localStorage.getItem("tm-plan-intent") !== "pro") return;
@@ -106,7 +121,17 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
     if (asking) card.current?.scrollIntoView({ block: "center" });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on mount
   }, []);
-  const [note, setNote] = useState("");
+  // "Upgrade to Pro" in an upgrade prompt while this page is already open
+  useEffect(() => {
+    const ask = () => {
+      localStorage.removeItem("tm-plan-intent");
+      setAsking(true);
+      card.current?.scrollIntoView({ block: "center" });
+    };
+    window.addEventListener("tm-plan-ask", ask);
+    return () => window.removeEventListener("tm-plan-ask", ask);
+  }, []);
+  const trial = useStartTrial();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -114,7 +139,7 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
       supabase.rpc("company_usage").then(({ data }) => setUsage(data as Usage));
       supabase
         .from("company_billing")
-        .select("status, billing_interval, seats, current_period_end, cancel_at_period_end")
+        .select("status, billing_interval, seats, next_seats, next_interval, current_period_end, cancel_at_period_end")
         .maybeSingle()
         .then(({ data }) => setBilling(data as Billing | null));
     };
@@ -129,46 +154,36 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
   }, []);
 
   const subscribed = !!billing?.status && SUBSCRIBED.includes(billing.status);
-  const planId = plan?.id;
+  const active = billing?.status === "active";
+  const state = plan?.state;
   // Paid while this window was in the background: pick up the new plan
   useEffect(() => {
-    if (subscribed && planId === "free") reload();
-  }, [subscribed, planId, reload]);
+    if (active && state && state !== "active") reload();
+  }, [active, state, reload]);
 
   if (!company || !plan) return null;
-  const seats = Math.max(1, usage?.members ?? 1);
-  const periodEnd = billing?.current_period_end && new Date(billing.current_period_end).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const owner = me.role === "owner";
+  const seats = Math.max(1, usage?.seats ?? 1);
+  const price = (n: number, per: "month" | "year") => `$${(n * (per === "year" ? PRO_PRICE_YEARLY : PRO_PRICE)).toLocaleString()}`;
+  const now = billing?.billing_interval ?? "month";
+  const other = now === "year" ? "month" : "year";
+  const name = (i: "month" | "year") => (i === "year" ? "yearly" : "monthly");
 
   // Opens a Stripe page (the desktop app sends it to the browser)
   const openStripe = async (path: "checkout" | "portal") => {
     setBusy(true);
-    const { data: s } = await supabase.auth.getSession();
-    const res = await fetch(`/api/billing/${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
-      body: JSON.stringify({ interval }),
-    }).catch(() => null);
-    const out = await res?.json().catch(() => ({}));
+    const out = await billingCall(path, { interval });
     setBusy(false);
-    if (!res?.ok || !out?.url) return notify(out?.error ?? "The payment page could not be opened", true);
+    if (!out.url) return notify(out.error ?? "The payment page could not be opened", true);
     window.location.assign(out.url);
   };
-
-  const request = async () => {
+  const switchTo = async (to: "month" | "year") => {
     setBusy(true);
-    const { data: s } = await supabase.auth.getSession();
-    const res = await fetch("/api/contact", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
-      body: JSON.stringify({ kind: "upgrade", plan: "enterprise", message: note }),
-    });
-    const out = await res.json().catch(() => ({}));
+    const out = await billingCall("interval", { interval: to });
     setBusy(false);
-    if (!res.ok) return notify(out.error ?? "The request could not be sent", true);
-    setAsking(null);
-    setNote("");
-    notify("Thanks! Our team will contact you about Enterprise.");
-    reload();
+    if (out.error) return notify(out.error, true);
+    notify(to === now ? `Billing stays ${name(to)}` : `Billing changes to ${name(to)} on ${billing?.current_period_end ? day(billing.current_period_end) : "the next renewal"}`);
+    usageChanged();
   };
 
   return (
@@ -177,58 +192,66 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
         <div className="min-w-[10rem] flex-1">
           <h2 className="text-sm font-semibold text-zinc-500">Plan</h2>
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-            <span className="text-2xl font-semibold">{plan.name}</span>
+            <span className="text-2xl font-semibold">{state === "trial" ? "Pro trial" : plan.name}</span>
             <span className="text-sm whitespace-nowrap text-zinc-500">
-              {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}
+              {plan.id === "free" ? "$0 forever" : state === "trial" ? "free, no card needed" : plan.complimentary ? "complimentary" : `$${PRO_PRICE} / user / month or $${PRO_PRICE_YEARLY} / year`}
             </span>
           </p>
-          {company.upgrade_requested_at && (
-            <p className="mt-1 text-xs text-tm-blue-dark">
-              Upgrade requested {new Date(company.upgrade_requested_at).toLocaleDateString(undefined, { dateStyle: "medium" })}. We&apos;ll be in touch by email.
+          {plan.trial_ends_at && <p className="mt-1 text-xs text-zinc-500">Ends {day(plan.trial_ends_at)}, then moves to the Free limits. Nothing is deleted.</p>}
+          {plan.grace_ends_at && (
+            <p className="mt-1 text-xs font-medium text-red-600">
+              The last payment failed. Everything keeps working until {day(plan.grace_ends_at)}; update the card in Manage billing before then to stay on Pro.
             </p>
           )}
-          {subscribed && billing && (
+          {state === "downgraded" && (
+            <p className="mt-1 text-xs text-zinc-600">
+              This workspace was on Pro and now has the Free limits. Nothing was deleted: older messages are hidden, and files over 5 GB and members beyond 10 are read-only until Pro is paid for again.
+            </p>
+          )}
+          {subscribed && billing && state === "active" && (
             <p className="mt-1 text-xs text-zinc-500">
-              {billing.seats} {billing.seats === 1 ? "seat" : "seats"}, billed {billing.billing_interval === "year" ? "yearly" : "monthly"}.{" "}
-              {billing.status === "past_due"
-                ? "The last payment failed. Update your card in Manage billing."
-                : periodEnd && (billing.cancel_at_period_end ? `Ends ${periodEnd}, then moves to Free.` : `Renews ${periodEnd}.`)}
+              {billing.seats} {billing.seats === 1 ? "seat" : "seats"}, billed {name(now)}.{" "}
+              {billing.current_period_end &&
+                (billing.cancel_at_period_end
+                  ? `Ends ${day(billing.current_period_end)}, then moves to the Free limits.`
+                  : `Renews ${day(billing.current_period_end)}${billing.next_interval ? ` as ${name(billing.next_interval)}` : ""} for ${billing.next_seats ?? billing.seats} ${(billing.next_seats ?? billing.seats) === 1 ? "seat" : "seats"} (${price(billing.next_seats ?? billing.seats ?? 1, billing.next_interval ?? now)}), plus the part of this period for anyone added since.`)}
             </p>
           )}
         </div>
-        {plan.id === "free" && !asking && (
-          <button className={btn} onClick={() => setAsking("pro")}>
-            Upgrade to Pro · ${PRO_PRICE}/user/month
+        {plan.can_start_trial && !asking && (
+          <button className={btnGhost} disabled={trial.busy} onClick={async () => (await trial.start()) && notify("Your 14-day Pro trial has started")}>
+            {trial.busy ? "Starting…" : "Try Pro free for 14 days"}
           </button>
         )}
-        {/* On Pro without a subscription (a gift, or from before card payments) a company can add one */}
-        {plan.id === "pro" && !subscribed && !asking && (
-          <button className={btn} onClick={() => setAsking("pro")}>
-            Set up payment
+        {owner && !subscribed && !asking && (
+          <button className={btn} onClick={() => setAsking(true)}>
+            {plan.complimentary ? "Set up payment" : `Upgrade to Pro · $${PRO_PRICE}/user/month`}
           </button>
         )}
-        {subscribed && (
+        {owner && subscribed && (
           <button className={btn} onClick={() => openStripe("portal")} disabled={busy}>
             Manage billing
           </button>
         )}
-        {plan.id === "pro" && !asking && (
-          <button className={btnGhost} onClick={() => setAsking("enterprise")}>
-            Talk to us about Enterprise
+        {owner && active && !billing?.cancel_at_period_end && (
+          <button className={btnGhost} onClick={() => switchTo(billing?.next_interval ? now : other)} disabled={busy}>
+            {billing?.next_interval ? `Stay ${name(now)}` : `Change to ${name(other)}`}
           </button>
         )}
         <a href="/pricing" target="_blank" rel="noreferrer" className={btnGhost}>
           Compare plans
         </a>
       </div>
+      {plan.can_start_trial && !asking && <p className="mt-3 text-sm text-zinc-600">The trial needs no card and can be used once. After 14 days the Free limits apply again unless you upgrade; nothing is deleted.</p>}
+      {!owner && plan.id === "free" && <p className="mt-3 text-sm text-zinc-600">Only the workspace owner can upgrade and manage billing.</p>}
 
-      {asking === "pro" && (
+      {asking && (
         <div className="tm-fade mt-4 rounded-xl bg-tm-surface p-4">
           <p className="text-sm text-zinc-600">
-            Pro for {company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, the employee tracker, AI summaries and writing help, guests, DLP, the audit log, custom retention and the Events API.
+            Pro for {company.name}: unlimited members, channels and message history, 100 GB of storage per member, bigger group calls with no time limit, roles, guests, scheduling, reminders, AI summaries and writing help, the audit log and custom retention.
           </p>
           <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Billing period">
-            {([["month", `Monthly · $${PRO_PRICE}/user`], ["year", `Yearly · $${PRO_PRICE_YEARLY}/user (save ${YEARLY_SAVING}%)`]] as const).map(([id, label]) => (
+            {([["month", `Monthly · $${PRO_PRICE}/user`], ["year", `Yearly · $${PRO_PRICE_YEARLY}/user (two months free)`]] as const).map(([id, label]) => (
               <label key={id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${interval === id ? "border-tm-blue bg-tm-card font-medium" : "border-tm-line text-zinc-600"}`}>
                 <input type="radio" name="billing-interval" checked={interval === id} onChange={() => setBillingInterval(id)} />
                 {label}
@@ -237,33 +260,19 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
           </div>
           {usage && (
             <p className="mt-3 text-sm text-zinc-600">
-              {seats} active {seats === 1 ? "member" : "members"}, guests included:{" "}
+              {seats} {seats === 1 ? "seat" : "seats"} (every active member, the owner included; 5 guests are free):{" "}
               <b className="font-medium">
-                ${(seats * (interval === "year" ? PRO_PRICE_YEARLY : PRO_PRICE)).toLocaleString()} a {interval}
+                {price(seats, interval)} a {interval}, charged today
               </b>
-              . When people join or leave, your next invoice is adjusted.
+              . People who join later are added to your next invoice for the part of the period they&apos;re in. People who leave stop being billed at the next renewal, without a refund.
+              {state === "trial" && " Paying now ends the trial and starts the first paid period."}
             </p>
           )}
           <div className="mt-3 flex gap-2">
             <button className={btn} onClick={() => openStripe("checkout")} disabled={busy || !usage}>
               {busy ? "Opening…" : "Continue to payment"}
             </button>
-            <button className={btnGhost} onClick={() => setAsking(null)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {asking === "enterprise" && (
-        <div className="tm-fade mt-4 rounded-xl bg-tm-surface p-4">
-          <p className="text-sm text-zinc-600">Tell us what you need and we&apos;ll reach out about custom limits and pricing.</p>
-          <textarea className={`${input} mt-3 min-h-20`} placeholder="Anything we should know? (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
-          <div className="mt-3 flex gap-2">
-            <button className={btn} onClick={request} disabled={busy}>
-              {busy ? "Sending…" : "Send request"}
-            </button>
-            <button className={btnGhost} onClick={() => setAsking(null)}>
+            <button className={btnGhost} onClick={() => setAsking(false)}>
               Cancel
             </button>
           </div>
@@ -272,6 +281,7 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <Meter label="Members" used={usage?.members ?? 0} limit={plan.max_members} />
+        <Meter label="Channels" used={usage?.channels ?? 0} limit={plan.max_channels} />
         <Meter label="File storage" used={usage?.storage_bytes ?? 0} limit={plan.storage_bytes} fmt={fmtBytes} />
         <Meter label="Webhooks" used={usage?.webhooks ?? 0} limit={plan.max_webhooks} />
         <Meter label="Workflows" used={usage?.workflows ?? 0} limit={plan.max_workflows} />
@@ -282,7 +292,7 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
           History: <b className="font-medium">{plan.history_days ? `${plan.history_days} days` : "unlimited"}</b>
         </span>
         <span className="text-zinc-600">
-          Calls: <b className="font-medium">{plan.max_call_participants === 2 ? "1:1" : plan.max_call_participants === null ? "unlimited" : `up to ${plan.max_call_participants} people`}</b>
+          Calls: <b className="font-medium">{`up to ${Math.min(plan.max_call_participants ?? Infinity, plan.call_capacity)} people${plan.max_group_call_minutes ? `, ${plan.max_group_call_minutes} minutes for groups` : ", no time limit"}`}</b>
         </span>
         <span className="text-zinc-600">
           Largest file: <b className="font-medium">{plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "unlimited"}</b>

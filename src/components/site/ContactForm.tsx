@@ -8,14 +8,14 @@ const field =
 const label = "mb-1.5 block text-sm font-medium text-zinc-800";
 
 const topics: [string, string][] = [
-  ["sales", "Enterprise plan"],
+  ["sales", "Plans and pricing"],
   ["general", "General question"],
 ];
 
-// /contact?topic=enterprise (pricing page, nav) opens on the Enterprise topic
+// /contact?topic=sales (footer) opens on that topic; "enterprise" is from older links
 export function ContactFormFromUrl() {
   const topic = useSearchParams().get("topic");
-  return <ContactForm initialKind={topic === "enterprise" ? "sales" : "general"} />;
+  return <ContactForm initialKind={topic === "sales" || topic === "enterprise" ? "sales" : "general"} />;
 }
 
 // Posts to /api/contact, which saves the request and emails it to the team
@@ -99,7 +99,7 @@ export default function ContactForm({ initialKind = "general", initialMessage = 
           onChange={set("message")}
           maxLength={5000}
           required={f.kind === "general"}
-          placeholder={f.kind === "sales" ? "Tell us about your team and what you need from an Enterprise plan" : ""}
+          placeholder={f.kind === "sales" ? "Tell us about your team and what you need" : ""}
         />
       </div>
       {/* Honeypot: hidden from people, filled by bots */}

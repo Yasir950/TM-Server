@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { APP_NAME } from "@/lib/brand";
+import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { mailConfigured, sendMail } from "@/lib/mailer";
 import { renderEmail } from "@/lib/email-layout";
 
@@ -91,6 +92,56 @@ function trackingDigest(d: TrackingDigest) {
   return { subject, text, html };
 }
 
+// To the workspace's owner, sent by billing_apply() and workspace_tick() in the database
+type Billing = { company: string; path: string; app_url: string; grace_ends_at?: string; trial_ends_at?: string; reason?: string };
+const longDay = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "");
+const KEPT = "Nothing was deleted. Messages older than 90 days are hidden, files are read-only above 5 GB, and members beyond the first 10 can read but not post. You can still export your data.";
+
+const BILLING: Record<string, (d: Billing) => { subject: string; eyebrow: string; title: string; intro: string; label: string }> = {
+  payment_failed: (d) => ({
+    subject: `Payment failed for ${d.company}`,
+    eyebrow: "Billing",
+    title: "Your payment didn't go through",
+    intro: `We couldn't charge the card for ${d.company}. Everything on Pro keeps working until ${longDay(d.grace_ends_at)}, and we'll try the card again before then. Update the card to stay on Pro.`,
+    label: "Update card",
+  }),
+  payment_recovered: (d) => ({
+    subject: `${d.company} is back on Pro`,
+    eyebrow: "Billing",
+    title: "Payment received, thank you",
+    intro: `The payment for ${d.company} went through and everything on Pro is available, including older messages and files.`,
+    label: "View billing",
+  }),
+  downgraded: (d) => ({
+    subject: `${d.company} now has the Free limits`,
+    eyebrow: "Billing",
+    title: `${d.company} moved off Pro`,
+    intro: `${d.reason === "canceled" ? "The Pro subscription has ended." : "We couldn't collect the payment for Pro."} ${KEPT} Everything comes back as soon as Pro is paid for again.`,
+    label: "Return to Pro",
+  }),
+  trial_ending: (d) => ({
+    subject: `Your Pro trial for ${d.company} ends ${longDay(d.trial_ends_at)}`,
+    eyebrow: "Pro trial",
+    title: "Your trial is about to end",
+    intro: `The Pro trial for ${d.company} ends on ${longDay(d.trial_ends_at)}. To keep Pro, upgrade before then: $${PRO_PRICE} per user a month, or $${PRO_PRICE_YEARLY} per user a year. Otherwise the Free limits apply again. Nothing is deleted, and you won't be charged.`,
+    label: "See plans",
+  }),
+  trial_ended: (d) => ({
+    subject: `The Pro trial for ${d.company} has ended`,
+    eyebrow: "Pro trial",
+    title: "Your trial has ended",
+    intro: `${d.company} now has the Free limits. ${KEPT} Everything comes back as soon as you upgrade to Pro.`,
+    label: "Upgrade to Pro",
+  }),
+};
+
+function billing(template: string, d: Billing) {
+  const c = BILLING[template](d);
+  const url = `${d.app_url}${d.path}`;
+  const footer = `You're getting this because you own ${d.company} in ${APP_NAME}.`;
+  return { subject: c.subject, text: [c.title, "", c.intro, "", `${c.label}: ${url}`, "", footer].join("\n"), html: renderEmail({ eyebrow: c.eyebrow, title: c.title, intro: c.intro, button: { label: c.label, url }, footer }) };
+}
+
 export async function POST(req: NextRequest) {
   const secret = process.env.PUSH_SECRET;
   if (!secret || req.headers.get("x-push-secret") !== secret) return Response.json({ error: "forbidden" }, { status: 403 });
@@ -98,9 +149,10 @@ export async function POST(req: NextRequest) {
 
   const { to, template, data } = (await req.json().catch(() => ({}))) as { to?: string; template?: string; data?: unknown };
   if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return Response.json({ error: "invalid_recipient" }, { status: 400 });
-  if ((template !== "task_assigned" && template !== "tracking_digest") || !data) return Response.json({ error: "unknown_template" }, { status: 400 });
+  const isBilling = !!template && Object.hasOwn(BILLING, template);
+  if ((template !== "task_assigned" && template !== "tracking_digest" && !isBilling) || !data) return Response.json({ error: "unknown_template" }, { status: 400 });
 
-  const mail = template === "tracking_digest" ? trackingDigest(data as TrackingDigest) : taskAssigned(data as TaskAssigned);
+  const mail = isBilling ? billing(template, data as Billing) : template === "tracking_digest" ? trackingDigest(data as TrackingDigest) : taskAssigned(data as TaskAssigned);
   if (!(await sendMail({ to, ...mail }))) return Response.json({ error: "send_failed" }, { status: 502 });
   return Response.json({ sent: 1 });
 }

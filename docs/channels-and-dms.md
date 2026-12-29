@@ -235,7 +235,7 @@ Mobile `lib/store.tsx` does the same, minus notifications. It also reloads when 
 
 ### Thread unreads
 
-A thread is *followed* by its author, everyone who replied in it, and everyone mentioned in it (`follows_thread`). `thread_unreads()` returns per followed thread:
+A thread is *followed* by its author, everyone who replied in it, and everyone mentioned in it (`follows_thread`). `thread_unreads()` returns per followed thread in the current workspace:
 
 - the replies newer than your `thread_reads.last_read_at`. Without a thread cursor, it falls back to your own last post in the thread;
 - how many of those replies mention you.

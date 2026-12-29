@@ -3,11 +3,11 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
 import { tiers, comparison, faqs, PRO_PRICE, PRO_PRICE_YEARLY, YEARLY_SAVING, type Billing } from "@/lib/plans";
 import { Icon } from "@/components/icons";
-import { Eyebrow, Check, CtaBand, NAVY, btnPrimary, btnOutline } from "@/components/site/Site";
+import { Eyebrow, Check, CtaBand, NAVY, btnPrimary } from "@/components/site/Site";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: `${APP_NAME} is free for small teams. Pro is $${PRO_PRICE} per user a month, or $${PRO_PRICE_YEARLY} a year, for unlimited history, group calls, the employee tracker, AI summaries and admin controls.`,
+  description: `${APP_NAME} is free for small teams. Pro is $${PRO_PRICE} per user a month, or $${PRO_PRICE_YEARLY} a year, for unlimited members and history, bigger group calls and admin controls. Try it free for 14 days.`,
 };
 
 // Monthly / yearly switch with no client JavaScript: two radios, and the price cards below read which one is
@@ -18,7 +18,7 @@ function BillingToggle() {
     ["yearly", "Yearly"],
   ];
   return (
-    <fieldset className="mx-auto mb-12 flex w-fit items-center gap-1 rounded-full border border-zinc-200 bg-tm-card p-1 shadow-sm lg:col-span-3">
+    <fieldset className="mx-auto mb-12 flex w-fit items-center gap-1 rounded-full border border-zinc-200 bg-tm-card p-1 shadow-sm lg:col-span-2">
       <legend className="sr-only">Billing period</legend>
       {options.map(([id, label]) => (
         <label
@@ -55,12 +55,12 @@ export default function Pricing() {
           <Eyebrow>Pricing</Eyebrow>
           <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-bold tracking-tight sm:text-6xl">Simple pricing for every company</h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-zinc-600">
-            Start free. Upgrade when your team needs more. Pro is just {`$${PRO_PRICE}`} per user a month, or {`$${PRO_PRICE_YEARLY}`} a year, so you only pay for the people on your team.
+            Start free. Upgrade when your team needs more. Pro is just {`$${PRO_PRICE}`} per user a month, or {`$${PRO_PRICE_YEARLY}`} a year, for each active member. Try it free for 14 days, with no card.
           </p>
         </div>
       </section>
 
-      <section className="group/billing mx-auto grid max-w-7xl gap-6 px-4 pb-20 sm:px-6 lg:grid-cols-3 lg:px-8">
+      <section className="group/billing mx-auto grid max-w-5xl gap-6 px-4 pb-20 sm:px-6 lg:grid-cols-2 lg:px-8">
         <BillingToggle />
         {tiers.map((t) => {
           const featured = t.id === "pro";
@@ -90,7 +90,7 @@ export default function Pricing() {
               )}
               <Link
                 href={t.href}
-                className={`mt-8 ${featured ? "inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-tm-cyan to-tm-blue px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110" : t.id === "enterprise" ? btnOutline : btnPrimary}`}
+                className={`mt-8 ${featured ? "inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-tm-cyan to-tm-blue px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110" : btnPrimary}`}
               >
                 {t.cta}
               </Link>
@@ -124,7 +124,7 @@ export default function Pricing() {
               {comparison.map(([group, rows]) => (
                 <tbody key={group}>
                   <tr>
-                    <th colSpan={4} className="bg-tm-surface/70 px-4 py-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
+                    <th colSpan={3} className="bg-tm-surface/70 px-4 py-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase">
                       {group}
                     </th>
                   </tr>

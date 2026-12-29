@@ -25,7 +25,7 @@ Database schema, security rules and server-side jobs live in [`supabase/migratio
 | --- | --- |
 | [Authentication](authentication.md) | Sign up and sign in with an emailed code, desktop and mobile sign-in through the browser, account deletion |
 | [Companies and members](companies-and-members.md) | Workspaces, invites, roles, removing users, SCIM |
-| [Plans and billing](plans-and-billing.md) | Free / Pro / Enterprise limits and the upgrade flow |
+| [Plans and billing](plans-and-billing.md) | Free and Pro limits, the trial, Stripe billing and upgrade prompts |
 
 ### Communication
 

@@ -50,7 +50,7 @@ A message shows its time; hovering it (or the hover time of a grouped message) s
 ### Threads
 - Replying to a message opens the thread panel (web: right-hand side panel; mobile: `t/` screen). The parent shows "N replies" with the unread count.
 - `reply_count` and `last_reply_at` on the parent are kept up to date by the `bump_reply_count` trigger on insert, and recounted from the live replies by `reply_deleted` when a reply is deleted or restored ([p2_messaging](../supabase/migrations/20261223020000_p2_messaging.sql)).
-- **Following:** you follow a thread if you wrote the parent, replied to it, or are mentioned in it (`follows_thread`). The **Threads** view lists up to 50 followed threads that have replies (`my_threads`).
+- **Following:** you follow a thread if you wrote the parent, replied to it, or are mentioned in it (`follows_thread`). The **Threads** view lists up to 50 followed threads in the current workspace that have replies (`my_threads`). The list and its unread badge never include other workspaces ([threads_per_workspace](../supabase/migrations/20261231040000_threads_per_workspace.sql)).
 - **Thread unreads:** `thread_unreads()` counts replies from others (or bots) that are newer than your `thread_reads.last_read_at`. Without a read cursor, it counts replies newer than your own last post in the thread. The thread panel marks the thread read whenever it is visible. `thread_reads` is in the Realtime publication, so the badge also clears in the user's other tabs and devices. The panel also has a [Summarize](ai-features.md) button.
 - The thread composer is hidden if the parent message is deleted or you are not a member.
 
@@ -58,13 +58,12 @@ A message shows its time; hovering it (or the hover time of a grouped message) s
 
 | Plan | Max file size | Company storage |
 |---|---|---|
-| Free | 10 MB | 1 GB |
-| Pro | 250 MB | 25 GB |
-| Enterprise | 250 MB | unlimited |
+| Free | 10 MB | 5 GB |
+| Pro | 1 GB | 100 GB per paid seat |
 
 (Values from the seed in [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql). See [Plans and billing](plans-and-billing.md).)
 - The web composer refuses a file over `plan.max_file_bytes` as soon as it is added (and again at Send), naming the file and the limit; a dropped folder or an empty file is refused too. Pending files show as chips (a preview for images and clips, the full name on hover) with their own ×. In a message, a file card shows the extension (or a clip icon when the name has none), the size and a download icon, and never gets wider than the message.
-- The client checks `plan.max_file_bytes` before uploading, and the `attachments_size_limit` trigger on `storage.objects` enforces it in the database ([p2_files_notifications](../supabase/migrations/20261223030000_p2_files_notifications.sql)). The bucket itself allows 250 MB for everyone.
+- The client checks `plan.max_file_bytes` before uploading, and the `attachments_size_limit` trigger on `storage.objects` enforces it in the database ([p2_files_notifications](../supabase/migrations/20261223030000_p2_files_notifications.sql)). The bucket itself allows 1 GB for everyone.
 - Uploads go to the private `attachments` bucket at `<channel_id>/<uuid>/<filename>`. Uploads are refused once the company's storage is used up (`can_upload`), and the client turns that RLS error into a readable message.
 - Each attachment is stored in `messages.attachments` as `{name, path, size, type}`, plus clip metadata (`duration`, `peaks`) for recordings. The files are displayed through signed URLs valid for 1 hour, cached per path until 5 minutes before they expire; media that fails to load is signed again, and Download (file cards and the image viewer) always signs a fresh link that saves the file.
 - Mobile can pick images and videos from the library, take a photo or video (max 300 s), or pick documents.
@@ -83,7 +82,7 @@ Unsent text is saved per person, conversation and thread under the key `tm:draft
 On the web, a conversation whose own message box (not a thread's) has a draft shows a pencil in the sidebar, and in the DMs tab its preview reads "**Draft:** <text>", as in Slack. Other tabs' typing updates this through the `storage` event.
 
 ### Saved items
-The bookmark action toggles a row in `saved_items`. The **Saved** view (web) and `saved` screen (mobile) list saved messages. Saved ids are loaded once into a module-level store that all message rows share. On the web, a saved message that was deleted (and has no replies), or that can no longer be read, shows as "This message was deleted." / "This message is no longer available." with a **Remove** button, since there is no message row left to unsave it from.
+The bookmark action toggles a row in `saved_items`. The **Saved** view (web) and `saved` screen (mobile) list the messages saved in the current workspace. Saved ids are loaded once into a module-level store that all message rows share. On the web, a saved message that was deleted (and has no replies), or that can no longer be read, shows as "This message was deleted." / "This message is no longer available." with a **Remove** button, since there is no message row left to unsave it from.
 
 ### Reminders
 - Created with `/remind` ([Slash commands](slash-commands.md)), or on the web from the form at the top of the **Reminders** view (text, and "In 20 minutes", "In 1 hour", "In 3 hours", "Tomorrow at 9:00", "Next week" (Monday 9:00) or a picked date and time).
@@ -133,7 +132,7 @@ The web results page has toggle chips for `has:link`, `has:file`, `has:pin` and 
 | `saved_items` | PK `(user_id, message_id)`, policy `own saved` | phase1_complete |
 | `reminders` | `text` (1-1000 chars), `remind_at`, `done_at`, policy `own reminders` | [phase2_collaboration](../supabase/migrations/20261102020000_phase2_collaboration.sql) |
 | `thread_reads` | PK `(user_id, message_id)`, `last_read_at` | [thread_unreads](../supabase/migrations/20261102030000_thread_unreads.sql) |
-| Storage `attachments` | Private bucket, 250 MB per file | phase1_core_messaging, [plans](../supabase/migrations/20261104010000_plans.sql) |
+| Storage `attachments` | Private bucket, 1 GB per file | phase1_core_messaging, [plans](../supabase/migrations/20261104010000_plans.sql) |
 
 Policies on `messages`: `messages readable` (`can_read`), `members post` (own `user_id`, no `bot_name`, member, channel not archived), `edit own` (update own rows), and the restrictive `plan history`. Reactions: readable to readers, insert own, delete own. Storage: `members upload` (member and `can_upload`), `readers download` (`can_read`).
 

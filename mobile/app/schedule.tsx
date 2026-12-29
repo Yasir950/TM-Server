@@ -5,6 +5,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { supabase, displayName } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
+import { showsPlans } from "@/lib/runtime";
 import WhenPicker from "@/components/WhenPicker";
 import { Avatar, Button, Label, Segmented, useColors, useField } from "@/components/ui";
 
@@ -29,7 +30,7 @@ export default function Schedule() {
   const C = useColors();
   const field = useField();
   const { c } = useLocalSearchParams<{ c?: string }>();
-  const { uid, profiles, channels, memberships, dmMembers, channelTitle, reload, reloadMeetings } = useChat();
+  const { uid, profiles, channels, memberships, dmMembers, channelTitle, reload, reloadMeetings, plan } = useChat();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [at, setAt] = useState(nextSlot);
@@ -104,6 +105,12 @@ export default function Schedule() {
     }
   }
 
+  if (plan && !plan.meeting_scheduling)
+    return (
+      <View style={{ flex: 1, backgroundColor: C.bg, padding: 16 }}>
+        <Text style={{ color: C.muted }}>{showsPlans ? "Scheduling meetings is part of Pro." : "Scheduling meetings isn't available in this workspace."} You can still start a call at any time.</Text>
+      </View>
+    );
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
       <TextInput style={field} autoFocus maxLength={200} placeholder="Meeting title" value={title} onChangeText={setTitle} />

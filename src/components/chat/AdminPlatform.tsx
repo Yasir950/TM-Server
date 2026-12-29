@@ -5,7 +5,8 @@ import { supabase, displayName, type Workflow } from "@/lib/supabase";
 import { timeOf, dayLabel } from "@/lib/format";
 import { btn, btnGhost, input, inputBase } from "../ui";
 import { useChat } from "./store";
-import { Locked, usageChanged } from "./Plan";
+import { usageChanged } from "./Plan";
+import { Locked } from "./Locked";
 
 type DlpRule = { id: string; name: string; pattern: string; action: "block" | "redact"; enabled: boolean };
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
@@ -245,7 +246,7 @@ function AuditLog() {
       <div className="mb-2 flex gap-2">
         <select className={select} value={filter} onChange={(e) => (setBefore(null), setFilter(e.target.value))}>
           <option value="">All actions</option>
-          {["channel", "member", "role", "message", "settings", "workflows", "dlp_rules", "event_subscriptions", "channel_webhooks"].map((a) => (
+          {["channel", "member", "role", "message", "settings", "data", "workflows", "dlp_rules", "event_subscriptions", "channel_webhooks"].map((a) => (
             <option key={a} value={a}>
               {a}
             </option>

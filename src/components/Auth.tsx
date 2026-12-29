@@ -8,6 +8,7 @@ import { ForwardArrow } from "./icons";
 import { CaptchaError, useCaptcha } from "@/lib/turnstile";
 import { APP_NAME } from "@/lib/brand";
 import { appHref, domainHref } from "@/lib/domains";
+import { SSO, SSO_NAME, signInWith, type SsoProvider } from "@/lib/sso";
 
 type Mode = "signin" | "signup";
 
@@ -44,16 +45,18 @@ export function takeAppleReturn() {
 const RESEND_SECONDS = 60;
 
 // An old confirmation or reset link (sent before sign-in moved to codes) or an Apple sign-in that failed comes back with
-// the reason in the URL hash
+// the reason in the URL hash. When Supabase can't tell which sign-in it was (left open too long), it's in the query instead.
 function linkError() {
   if (typeof window === "undefined") return null;
-  const hash = new URLSearchParams(window.location.hash.slice(1));
+  const fromHash = new URLSearchParams(window.location.hash.slice(1));
+  const hash = fromHash.has("error_description") ? fromHash : new URLSearchParams(window.location.search);
   // Cancelled on Apple's page: they know, so no error
   if (hash.get("error") === "user_cancelled_authorize") return null;
   if (hash.get("error") === "access_denied" && !hash.get("error_code")?.startsWith("otp")) return null;
   const text = hash.get("error_description");
   if (!text) return null;
-  if (/external code/i.test(text)) return { error: true, text: "Apple sign-in didn't work. Try again, or use your email." };
+  if (hash.get("error_code") === "bad_oauth_state") return { error: true, text: "That sign-in took too long and expired. Try again, or use your email." };
+  if (/external code/i.test(text)) return { error: true, text: "That sign-in didn't work. Try again, or use your email." };
   return { error: true, text: `${text.replace(/\+/g, " ")}. Sign in with a code instead.` };
 }
 
@@ -81,7 +84,8 @@ export function DesktopSignIn() {
       setWaiting(true);
       forgetWorkspaceChoice();
       const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: "magiclink" });
-      if (!error) return;
+      // A Google or Microsoft sign-in in the browser counts for this app too (workspaces can require one)
+      if (!error) return void supabase.rpc("claim_sign_in", { p_token: tokenHash }).then(() => window.dispatchEvent(new Event("focus")));
       setError(`${error.message}. Try signing in again.`);
       setWaiting(false);
     };
@@ -188,18 +192,20 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
 
   // Leaves for Apple's page and comes back to this one with a session. Unlike the emailed code, it creates the account
   // when there isn't one, in either mode: only Apple knows the address until then.
-  async function continueWithApple() {
+  async function continueWith(provider: "apple" | SsoProvider) {
+    const name = provider === "apple" ? "Apple" : SSO_NAME[provider];
     setMsg(null);
     setBusy(true);
     forgetWorkspaceChoice();
     try {
       sessionStorage.setItem(APPLE_KEY, "1");
     } catch {}
-    const { error } = await supabase.auth.signInWithOAuth({ provider: "apple", options: { redirectTo: redirectTo ?? appHref("/") } });
+    const back = redirectTo ?? appHref("/");
+    const { error } = provider === "apple" ? await supabase.auth.signInWithOAuth({ provider, options: { redirectTo: back } }) : await signInWith(provider, back);
     if (!error) return;
     takeAppleReturn();
     setBusy(false);
-    setMsg({ error: true, text: "Couldn't open Apple sign-in. Try again, or use your email." });
+    setMsg({ error: true, text: `Couldn't open ${name} sign-in. Try again, or use your email.` });
   }
   // The browser's Back button can restore this page as it was left, still busy
   useEffect(() => {
@@ -327,20 +333,31 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
               </button>
             )}
           </form>
-          {APPLE_SIGN_IN && (
+          {(APPLE_SIGN_IN || SSO.length > 0) && (
             <div className="mt-5 w-full max-w-sm">
               <div className="flex items-center gap-3 text-xs text-zinc-500">
                 <span className="h-px flex-1 bg-tm-line" aria-hidden /> or <span className="h-px flex-1 bg-tm-line" aria-hidden />
               </div>
+              {SSO.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-tm-line bg-tm-card px-4 py-2.5 text-sm font-semibold transition hover:bg-tm-surface active:scale-[0.98] disabled:opacity-50 [&+button]:mt-3"
+                  disabled={busy}
+                  onClick={() => continueWith(p)}
+                >
+                  {p === "google" ? <GoogleMark /> : <MicrosoftMark />} Continue with {SSO_NAME[p]}
+                </button>
+              ))}
               {/* Apple allows its button in black or white only, so not the app's blue */}
-              <button
+              {APPLE_SIGN_IN && <button
                 type="button"
                 className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-black bg-black px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-85 active:scale-[0.98] disabled:opacity-50"
                 disabled={busy}
-                onClick={continueWithApple}
+                onClick={() => continueWith("apple")}
               >
                 <AppleMark /> Continue with Apple
-              </button>
+              </button>}
             </div>
           )}
         </>
@@ -432,6 +449,22 @@ function CodeBoxes({ value, onChange, onComplete, disabled, invalid }: { value: 
   );
 }
 
+const GoogleMark = () => (
+  <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden>
+    <path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2C12.5 13.7 17.7 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M47 24.6c0-1.6-.2-3.1-.4-4.6H24v9h12.9c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.4 38 47 32 47 24.6z" />
+    <path fill="#FBBC05" d="M10.5 28.6a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600z" />
+    <path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.500-4.200-13.400-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z" />
+  </svg>
+);
+const MicrosoftMark = () => (
+  <svg width="16" height="16" viewBox="0 0 21 21" aria-hidden>
+    <path fill="#f25022" d="M0 0h10v10H0z" />
+    <path fill="#7fba00" d="M11 0h10v10H11z" />
+    <path fill="#00a4ef" d="M0 11h10v10H0z" />
+    <path fill="#ffb900" d="M11 11h10v10H11z" />
+  </svg>
+);
 const AppleMark = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
     <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />

@@ -12,7 +12,7 @@ import { plural } from "@/lib/format";
 import { Icon } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
-import { Locked } from "./Plan";
+import { Locked } from "./Locked";
 
 type MyTracking = { company_id: string | null; tracked: boolean; interval_min: number; retention_days: number };
 type Settings = { company_id: string; enabled: boolean; interval_min: number; retention_days: number; daily_email: boolean };

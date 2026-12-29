@@ -4,14 +4,14 @@ The activity tracker lets a company's owners and admins choose members whose scr
 desktop app every few minutes while they are active, together with active and idle time. Owners and admins review the
 screenshots in the **Activity tracker** view of the app. Tracked members see their own screenshots and are always told
 they are tracked. Capture happens only in the Electron desktop app. Settings, viewing and the daily summary email work
-in the web app, which the desktop app loads. The feature is gated to the Pro and Enterprise plans.
+in the web app, which the desktop app loads. The feature is gated to the Pro plan.
 
 ## What users can do
 
 ### Owners and admins
 
 **Admin > Activity tracking** (`TrackingSettingsCard`) is shown as a "Locked" upsell card when the plan lacks
-`employee_tracking`. On Pro or Enterprise it offers:
+`employee_tracking`. On Pro it offers:
 
 | Setting | Options | Default |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ All objects are in [20261217000000_employee_tracking.sql](../supabase/migrations
 
 | Object | Notes |
 | --- | --- |
-| `plans.employee_tracking` | boolean, default false; set true for `pro` and `enterprise`. Read via `has_feature(cid, 'employee_tracking')`. |
+| `plans.employee_tracking` | boolean, default false; set true for `pro`. Read via `has_feature(cid, 'employee_tracking')`. |
 | `tracking_settings` | PK `company_id`. `enabled` (false), `interval_min` (10, check 5-60), `retention_days` (30, check 1-365), `daily_email` (true), `updated_by`, `updated_at`. |
 | `tracked_members` | PK `(company_id, user_id)`, `added_by`, `added_at`. |
 | `screenshots` | `id`, `company_id`, `user_id`, `taken_at` (default now), `paths text[]` (1-6, one JPEG per display), `active_seconds`, `idle_seconds` (each 0-7200, time since the previous capture). Indexes on `(company_id, user_id, taken_at desc)` and `(taken_at)`. |
@@ -220,7 +220,7 @@ section "Activity tracking"):
 - Deleted automatically after the retention period. The privacy policy says 7 to 365 days, 30 by default; admins can
   delete sooner.
 
-The pricing data in [plans.ts](../src/lib/plans.ts) lists the tracker on Pro and Enterprise ("Screenshots every 5 to 60
+The pricing data in [plans.ts](../src/lib/plans.ts) lists the tracker on Pro ("Screenshots every 5 to 60
 minutes", "Screenshot retention: Up to 1 year"). See [Plans and billing](plans-and-billing.md).
 
 ## Code map

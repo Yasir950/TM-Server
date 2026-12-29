@@ -92,6 +92,7 @@ export default function CallScreen() {
           <Icon name="user-plus" size={22} color="#fff" />
         </Pressable>
       </View>
+      {call.people.some((p) => p.state.recording) && <Text style={s.notice}>This call is being recorded</Text>}
       {(call.linkDown || call.peerLost) && <Text style={s.notice}>{call.linkDown ? "Connection lost. Reconnecting…" : "Someone's connection dropped. Reconnecting…"}</Text>}
       {!!call.notice && <Text style={s.notice}>{call.notice}</Text>}
       {!!call.error && <Text style={s.notice}>{call.error}</Text>}

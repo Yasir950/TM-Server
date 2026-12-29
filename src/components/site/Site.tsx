@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL } from "@/lib/brand";
+import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL, STATUS_URL } from "@/lib/brand";
 import { ForwardArrow, Icon, type IconName } from "@/components/icons";
 import { appHref } from "@/lib/domains";
 import { MobileMenu } from "./MobileMenu";
@@ -34,7 +34,6 @@ const nav: [string, string][] = [
   ["Features", "/features"],
   ["Pricing", "/pricing"],
   ["Reviews", "/reviews"],
-  ["Enterprise", "/contact?topic=enterprise"],
   ["Download", "/download"],
 ];
 
@@ -118,7 +117,7 @@ const footer: [string, [string, string][]][] = [
       ["Web, desktop & mobile", "/features#platforms"],
       ["Admin & security", "/features#admin"],
       ["Pricing", "/pricing"],
-      ["Contact sales", "/contact?topic=enterprise"],
+      ["Contact sales", "/contact?topic=sales"],
     ],
   ],
   [
@@ -221,6 +220,7 @@ export function Footer() {
             <Link href="/terms" className="transition hover:text-tm-blue">Terms</Link>
             <Link href="/delete-account" className="transition hover:text-tm-blue">Delete account</Link>
             <Link href="/contact" className="transition hover:text-tm-blue">Contact</Link>
+            {STATUS_URL && <a href={STATUS_URL} className="transition hover:text-tm-blue">Status</a>}
           </nav>
         </div>
       </div>

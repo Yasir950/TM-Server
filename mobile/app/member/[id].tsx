@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Linking, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { supabase, activeStatus, displayName, inDnd, isAdmin, type Role } from "@/lib/supabase";
+import { supabase, activeStatus, displayName, inDnd, isAdmin, can, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { formatPhone } from "@/lib/phone";
 import { friendlyError } from "@/lib/errors";
@@ -16,7 +16,7 @@ import { confirmBlock } from "@/lib/safety";
 function AdminTools({ userId }: { userId: string }) {
   const C = useColors();
   const field = useField();
-  const { me, profiles, members, reload } = useChat();
+  const { me, company, profiles, members, reload, plan } = useChat();
   const m = members[userId];
   const name = displayName(profiles[userId]);
   const [designation, setDesignation] = useState(m.designation);
@@ -27,6 +27,32 @@ function AdminTools({ userId }: { userId: string }) {
     setError(friendlyError(error));
     if (!error) await reload();
     return !error;
+  };
+  // Someone whose seat is paid for keeps access until that period ends, unless it is ended now (as on the web)
+  const until = m.leaves_at || m.status !== "active" ? null : (plan?.paid_until ?? null);
+  const end = (how: "removed" | "deactivated") => {
+    const verb = how === "removed" ? "Remove" : "Deactivate";
+    const go = async (now: boolean) => {
+      const { data, error } =
+        how === "removed"
+          ? await supabase.rpc("remove_member", { p_user: userId, p_now: now })
+          : await supabase.rpc("set_member_status", { p_user: userId, p_active: false, p_now: now });
+      setError(friendlyError(error));
+      if (error) return;
+      await reload();
+      if (how === "removed" && !data) router.back();
+    };
+    const date = until && new Date(until).toLocaleDateString();
+    Alert.alert(
+      `${verb} ${name}?`,
+      (how === "removed" ? "They lose access to its channels and projects. Their messages stay." : "They lose access until an admin reactivates them. Their messages stay.") +
+        (date ? ` Their access can also stay on until ${date}.` : ""),
+      [
+        { text: "Cancel", style: "cancel" },
+        ...(date ? [{ text: `${verb} on ${date}`, onPress: () => go(false) }] : []),
+        { text: `${verb} now`, style: "destructive" as const, onPress: () => go(true) },
+      ],
+    );
   };
   const confirm = (title: string, msg: string, go: () => void) =>
     Alert.alert(title, msg, [
@@ -48,22 +74,18 @@ function AdminTools({ userId }: { userId: string }) {
       />
       <Choice
         value={m.role}
-        options={(["admin", "member", "guest"] as Role[]).map((r) => ({ value: r, label: `Role: ${r[0].toUpperCase()}${r.slice(1)}` }))}
+        options={(["admin", "member", "guest"] as Role[]).filter((r) => r === m.role || r === "member" || (r === "admin" ? plan?.roles : plan?.guests)).map((r) => ({ value: r, label: `Role: ${r[0].toUpperCase()}${r.slice(1)}` }))}
         onChange={(r) => rpc("set_member_role", { p_user: userId, p_role: r })}
       />
-      <GhostButton title={m.status === "active" ? "Deactivate" : "Reactivate"} onPress={() => rpc("set_member_status", { p_user: userId, p_active: m.status !== "active" })} />
+      {m.status === "active" && !m.leaves_at ? (
+        plan?.provisioning && can(me, company, "remove_members") && <GhostButton title="Deactivate" onPress={() => end("deactivated")} />
+      ) : can(me, company, "remove_members") && (
+        <GhostButton title={m.leaves_at ? "Keep in the company" : "Reactivate"} onPress={() => rpc("set_member_status", { p_user: userId, p_active: true })} />
+      )}
       {me.role === "owner" && m.status === "active" && (
         <GhostButton title="Transfer ownership" onPress={() => confirm(`Make ${name} the owner?`, "You will become an admin.", () => rpc("transfer_ownership", { p_user: userId }))} />
       )}
-      <GhostButton
-        title="Remove from company"
-        danger
-        onPress={() =>
-          confirm(`Remove ${name}?`, "They lose access to its channels and projects. Their messages stay.", async () => {
-            if (await rpc("remove_member", { p_user: userId })) router.back();
-          })
-        }
-      />
+      {can(me, company, "remove_members") && <GhostButton title="Remove from company" danger onPress={() => end("removed")} />}
       {!!error && <Text style={{ color: C.red }}>{error}</Text>}
     </View>
   );
@@ -138,6 +160,7 @@ export default function MemberScreen() {
       <View>
         {row("Username", `@${p.username}`)}
         {row("Role", m?.role && m.role[0].toUpperCase() + m.role.slice(1))}
+        {row("Access until", m?.leaves_at && new Date(m.leaves_at).toLocaleDateString())}
         {row("Department", m?.department)}
         {row("Email", m?.email, m?.email ? () => Linking.openURL(`mailto:${m.email}`) : undefined)}
         {row("Phone", m?.phone && formatPhone(m.phone), m?.phone ? () => Linking.openURL(`tel:${m.phone}`) : undefined)}

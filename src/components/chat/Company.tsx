@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase, companyHeaders, displayName, activeStatus, inDnd, isAdmin, uploadImage, friendlyError, type Company, type Profile, type Role } from "@/lib/supabase";
+import { supabase, companyHeaders, displayName, activeStatus, inDnd, isAdmin, can, OWNER_ONLY, uploadImage, friendlyError, type Company, type Profile, type Role } from "@/lib/supabase";
 import { signOut } from "@/lib/push";
 import { Avatar, askConfirm, askText, Logo, Modal, SidePanel, StatusBadge, Tabs, avatarColor, btn, btnDanger, btnGhost, input, showAlert, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { formatPhone, phoneError, withCode } from "@/lib/phone";
 import { PhoneField } from "./PhoneField";
 import { InCallIcon } from "./InCall";
+import { UpgradeNote, capOf, promptUpgrade } from "./Upgrade";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
+import { TwoStepSetting } from "./Security";
 import { ReportModal, confirmBlock, deleteAccount } from "./Safety";
 import { ForwardArrow, Icon } from "../icons";
 import { appHref, appPath } from "@/lib/domains";
@@ -66,10 +68,11 @@ const clearInvite = () => {
   } catch {}
 };
 
-export function CompanyLogo({ company, size = 32 }: { company?: Pick<Company, "name" | "logo_url"> | null; size?: number }) {
+// A workspace's own logo is part of Pro; on Free it shows its initial (plan is missing where it isn't known)
+export function CompanyLogo({ company, size = 32 }: { company?: (Pick<Company, "name" | "logo_url"> & { plan?: string }) | null; size?: number }) {
   return (
     <div className="shrink-0 overflow-hidden rounded-[30%] bg-tm-blue text-tm-on-blue" style={{ width: size, height: size }}>
-      {company?.logo_url ? (
+      {company?.logo_url && company.plan !== "free" ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={company.logo_url} alt="" className="h-full w-full object-cover" />
       ) : (
@@ -338,9 +341,9 @@ export function WorkspacePicker() {
                   <div className="flex items-center gap-2 text-sm text-zinc-500">
                     {c.id in counts && <span>{plural(counts[c.id], "member")}</span>}
                     {badge?.mentions ? (
-                      <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{plural(badge.mentions, "mention")}</span>
+                      <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{badge.mentions} new</span>
                     ) : badge?.unread ? (
-                      <span className="font-medium text-tm-blue">New messages</span>
+                      <span className="font-medium text-tm-blue">New activity</span>
                     ) : null}
                   </div>
                 </div>
@@ -649,7 +652,9 @@ export async function emailInvites(tokens: string[]): Promise<{ sent: string[]; 
 }
 
 function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: () => void }) {
-  const { me } = useChat();
+  const { me, plan } = useChat();
+  // Invitations can always be sent; on Free they can't be accepted once the workspace is full
+  const full = !!plan?.max_members && plan.members >= plan.max_members;
   const [emails, setEmails] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [links, setLinks] = useState<{ email: string; token: string; existing?: boolean }[]>([]);
@@ -692,6 +697,9 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
   return (
     <Modal title="Invite people" onClose={onClose}>
       <div className="space-y-3">
+        {full && (
+          <UpgradeNote cap="members" extra="You can still send invitations; people can join once there is room." onDone={onClose} />
+        )}
         <Field label="Email addresses (comma or new line separated, or import a CSV)">
           <textarea className={`${input} h-24`} value={emails} onChange={(e) => (setError(""), setEmails(e.target.value))} placeholder="ana@acme.com, li@acme.com" />
         </Field>
@@ -712,9 +720,9 @@ function InviteModal({ onClose, onInvited }: { onClose: () => void; onInvited?: 
             }}
           />
           <select className={`${inputBase} ml-auto w-auto`} value={role} onChange={(e) => setRole(e.target.value as Role)} aria-label="Role">
-            {isAdmin(me) && <option value="admin">Admin</option>}
+            {isAdmin(me) && plan?.roles && <option value="admin">Admin</option>}
             <option value="member">Member</option>
-            <option value="guest">Guest</option>
+            {plan?.guests && <option value="guest">Guest</option>}
           </select>
           <button className={`${btn} shrink-0 whitespace-nowrap`} onClick={send} disabled={busy}>{busy ? "Sending…" : "Send invites"}</button>
         </div>
@@ -760,10 +768,46 @@ const InfoList = ({ title, rows }: { title: string; rows: [string, React.ReactNo
   </section>
 );
 
+// Removing or deactivating someone. On a paid plan their seat is paid until the period ends and isn't refunded, so they
+// keep access until then unless it is ended now.
+function EndAccess({ person, how, until, onClose, onDone }: { person: Profile; how: "removed" | "deactivated"; until: string | null; onClose: () => void; onDone: (gone: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const remove = how === "removed";
+  const end = async (now: boolean) => {
+    setBusy(true);
+    const { data, error } = remove
+      ? await supabase.rpc("remove_member", { p_user: person.id, p_now: now })
+      : await supabase.rpc("set_member_status", { p_user: person.id, p_active: false, p_now: now });
+    setBusy(false);
+    if (error) return setError(friendlyError(error));
+    onClose();
+    onDone(!data);
+  };
+  const verb = remove ? "Remove" : "Deactivate";
+  return (
+    <Modal title={`${verb} ${displayName(person)}?`} onClose={onClose}>
+      <div className="space-y-4">
+        <p className="text-sm text-zinc-600">
+          {remove ? "They lose access to the company's channels and projects. Their messages stay." : "They lose access to the company until an admin reactivates them. Their messages stay."}
+          {until && ` Their seat is paid until ${fmtDate(until)} and isn't billed after that. There is no refund if you end their access earlier, but someone new can take the seat at no extra charge.`}
+        </p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button className={btnGhost} onClick={onClose} disabled={busy}>Cancel</button>
+          {until && <button className={btn} onClick={() => end(false)} disabled={busy}>{verb} on {fmtDate(until)}</button>}
+          <button className={btnDanger} onClick={() => end(true)} disabled={busy}>{verb} now</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 // Profile pane docked on the right, opened by clicking anyone's name or card
 export function MemberCard() {
-  const { me, members, profiles, online, away, memberCard, showMember, setActive, setHuddle, reload, blocked, setBlocked } = useChat();
+  const { me, company, members, profiles, online, away, memberCard, showMember, setActive, setHuddle, reload, blocked, setBlocked, plan } = useChat();
   const [reporting, setReporting] = useState(false);
+  const [ending, setEnding] = useState<"removed" | "deactivated" | null>(null);
   const m = memberCard ? members[memberCard] : undefined;
   const p = memberCard ? profiles[memberCard] : undefined;
   const [designation, setDesignation] = useState(m?.designation ?? "");
@@ -800,7 +844,7 @@ export function MemberCard() {
     ["Joined", fmtDate(m.joined_at)],
     ...(admin
       ? ([
-          ["Status", m.status === "active" ? "Active" : "Deactivated"],
+          ["Status", m.leaves_at ? `${m.leaves_how === "removed" ? "Removed" : "Deactivated"}, access until ${fmtDate(m.leaves_at)}` : m.status === "active" ? "Active" : "Deactivated"],
           ["Last sign-in", fmtDate(m.last_sign_in_at)],
           ["Invited by", m.invited_by ? displayName(profiles[m.invited_by]) : "–"],
         ] as [string, React.ReactNode][])
@@ -881,20 +925,24 @@ export function MemberCard() {
                 Save details
               </button>
               <select className={`${inputBase} w-auto`} value={m.role} onChange={(e) => rpc("set_member_role", { p_user: m.user_id, p_role: e.target.value })}>
-                <option value="admin">Admin</option>
+                {/* Admins and guests are Pro roles; someone who already has one keeps showing it */}
+                {(plan?.roles || m.role === "admin") && <option value="admin">Admin</option>}
                 <option value="member">Member</option>
-                <option value="guest">Guest</option>
+                {(plan?.guests || m.role === "guest") && <option value="guest">Guest</option>}
               </select>
-              <button
-                className={btnGhost}
-                onClick={async () => {
-                  // Asked like Remove: deactivating signs the person out of the company straight away
-                  if (m.status === "active" && !(await askConfirm(`Deactivate ${displayName(p)}? They lose access to the company until an admin reactivates them. Their messages stay.`, { confirmLabel: "Deactivate", danger: true }))) return;
-                  rpc("set_member_status", { p_user: m.user_id, p_active: m.status !== "active" });
-                }}
-              >
-                {m.status === "active" ? "Deactivate" : "Reactivate"}
-              </button>
+              {m.status === "active" && !m.leaves_at ? (
+                plan?.provisioning && can(me, company, "remove_members") && (
+                  <button className={btnGhost} onClick={() => setEnding("deactivated")}>
+                    Deactivate
+                  </button>
+                )
+              ) : (
+                can(me, company, "remove_members") && (
+                  <button className={btnGhost} onClick={() => rpc("set_member_status", { p_user: m.user_id, p_active: true })}>
+                    {m.leaves_at ? "Keep in the company" : "Reactivate"}
+                  </button>
+                )
+              )}
               {me.role === "owner" && m.status === "active" && (
                 <button
                   className={btnGhost}
@@ -906,19 +954,11 @@ export function MemberCard() {
                   Transfer ownership
                 </button>
               )}
-              <button
-                className={`${btnGhost} text-red-600`}
-                onClick={async () => {
-                  if (!(await askConfirm(`Remove ${displayName(p)} from the company? They lose access to its channels and projects. Their messages stay.`, { confirmLabel: "Remove", danger: true }))) return;
-                  const { error } = await supabase.rpc("remove_member", { p_user: m.user_id });
-                  setError(friendlyError(error));
-                  if (error) return;
-                  close();
-                  await reload();
-                }}
-              >
-                Remove from company
-              </button>
+              {can(me, company, "remove_members") && (
+                <button className={`${btnGhost} text-red-600`} onClick={() => setEnding("removed")}>
+                  Remove from company
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -937,6 +977,19 @@ export function MemberCard() {
         {error && <p className="text-sm text-red-600">{error}</p>}
       </div>
       {reporting && <ReportModal person={p} onClose={() => setReporting(false)} />}
+      {ending && (
+        <EndAccess
+          person={p}
+          how={ending}
+          // Already leaving: what's left to choose is ending it now
+          until={m.leaves_at || m.status !== "active" ? null : (plan?.paid_until ?? null)}
+          onClose={() => setEnding(null)}
+          onDone={async (gone) => {
+            if (gone && ending === "removed") close();
+            await reload();
+          }}
+        />
+      )}
       {editing && <ProfileModal onClose={() => setEditing(false)} />}
     </SidePanel>
   );
@@ -1043,6 +1096,7 @@ export function ProfileModal({ onClose }: { onClose: () => void }) {
           <button className={btnGhost} onClick={onClose}>Close</button>
           <button className={btn} onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</button>
         </div>
+        <TwoStepSetting />
         <div className="border-t border-tm-line pt-3">
           <button className="text-sm font-medium text-red-600 hover:underline" onClick={deleteAccount}>Delete account</button>
         </div>
@@ -1061,8 +1115,9 @@ type ProfileField = (typeof PROFILE_FIELDS)[number];
 const profileValue = (form: Company, k: ProfileField) => (k === "handle" ? form.handle.trim().toLowerCase() : form[k]);
 
 export function CompanyView() {
-  const { me, company, members, profiles, reload, showMember } = useChat();
+  const { me, company, members, profiles, reload, showMember, plan } = useChat();
   const admin = isAdmin(me);
+  const settings = can(me, company, "change_settings");
   const owner = me.role === "owner";
   const [form, setForm] = useState<Company>(company!);
   // The company as it was when the form last took it in. A save sends only the fields changed since then, and only
@@ -1114,7 +1169,9 @@ export function CompanyView() {
   useRefetchOnFocus(loadLists);
 
   if (!company) return null;
-  const done = async (error: { message: string; code?: string } | null, ok: string) => {
+  const done = async (error: { message: string; code?: string; hint?: string | null } | null, ok: string) => {
+    const cap = capOf(error);
+    if (cap) promptUpgrade(cap);
     setNotice(error ? { text: friendlyError(error), error: true } : { text: ok });
     if (!error) {
       await reload();
@@ -1175,18 +1232,20 @@ export function CompanyView() {
           </dl>
         </Card>
 
-        {admin && (
+        {admin && !settings && <p className="text-sm text-zinc-500">{OWNER_ONLY}</p>}
+        {settings && (
           <Card title="Edit company profile">
             <div className="flex items-center gap-3">
               <CompanyLogo company={company} size={48} />
-              <ImagePicker
+              {plan && !plan.branding && <span className="text-sm text-zinc-500">Your own logo is part of Pro.</span>}
+              {plan?.branding && <ImagePicker
                 label="Upload logo"
                 onFile={async (f) => {
                   const url = await uploadImage(`company/${company.id}`, f);
                   const { error } = await supabase.from("companies").update({ logo_url: url }).eq("id", company.id);
                   await done(error, "Logo updated");
                 }}
-              />
+              />}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name"><input className={input} value={form.name} onChange={set("name")} /></Field>
@@ -1251,7 +1310,7 @@ export function CompanyView() {
               <Field label="Role">
                 <select className={input} value={link.role} onChange={(e) => setLink({ ...link, role: e.target.value })}>
                   <option value="member">Member</option>
-                  <option value="guest">Guest</option>
+                  {plan?.guests && <option value="guest">Guest</option>}
                 </select>
               </Field>
               <Field label="Expires after">
@@ -1298,11 +1357,11 @@ export function CompanyView() {
         {admin && (
           <Card title="Join settings">
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={company.allow_join_requests} onChange={async (e) => done((await supabase.from("companies").update({ allow_join_requests: e.target.checked }).eq("id", company.id)).error, "Saved")} />
+              <input type="checkbox" disabled={!settings} checked={company.allow_join_requests} onChange={async (e) => done((await supabase.from("companies").update({ allow_join_requests: e.target.checked }).eq("id", company.id)).error, "Saved")} />
               People can find this company by its handle and request to join
             </label>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={company.members_can_invite} onChange={async (e) => done((await supabase.from("companies").update({ members_can_invite: e.target.checked }).eq("id", company.id)).error, "Saved")} />
+              <input type="checkbox" disabled={!settings} checked={company.members_can_invite} onChange={async (e) => done((await supabase.from("companies").update({ members_can_invite: e.target.checked }).eq("id", company.id)).error, "Saved")} />
               Members can invite people
             </label>
             <div className="space-y-2">

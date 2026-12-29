@@ -11,7 +11,7 @@ The marketing site (home, features, pricing, download, reviews, contact and lega
 | `/pricing` | Pricing ([pricing/page.tsx](../src/app/(site)/pricing/page.tsx)) | Plan cards from `src/lib/plans.ts`; monthly/yearly toggle done with two radio inputs and CSS (`group-has-[...]`), no client JS. See [Plans and billing](plans-and-billing.md). |
 | `/download` | Download ([download/page.tsx](../src/app/(site)/download/page.tsx)) | Desktop installers and store badges; see [Desktop app](desktop-app.md), [Mobile app](mobile-app.md) |
 | `/reviews` | Reviews ([reviews/page.tsx](../src/app/(site)/reviews/page.tsx)) | All published reviews, then the review form (`#write-review`) |
-| `/contact` | Contact ([contact/page.tsx](../src/app/(site)/contact/page.tsx)) | Contact form; `?topic=enterprise` preselects the sales topic |
+| `/contact` | Contact ([contact/page.tsx](../src/app/(site)/contact/page.tsx)) | Contact form; `?topic=sales` preselects the sales topic |
 | `/privacy`, `/terms` | Legal pages | Terms note they describe manual plan changes and no card billing, and should be reviewed. Both describe passwordless sign-in (emailed codes); the privacy policy lists Cloudflare Turnstile and Google Gemini (AI summaries and writing help) as processors |
 | `/delete-account` | Account deletion | What is deleted and kept; prefilled contact form. Used as the Google Play account-deletion URL |
 | any unknown path | [not-found.tsx](../src/app/not-found.tsx) | 404 with site header/footer |
@@ -37,7 +37,7 @@ Both forms include a hidden `website` honeypot field; if it is filled the API re
 
 ### Keeping the site in step with the product
 
-The site describes the product in plain copy, so a feature change usually needs a copy change too. Plan numbers come from [plans.ts](../src/lib/plans.ts) (kept equal to `public.plans`). Feature claims follow the feature docs: [Employee tracking](employee-tracking.md) (Pro/Enterprise, desktop capture only), [Authentication](authentication.md) (email codes, Turnstile, browser sign-in for apps), [Companies and members](companies-and-members.md) (several workspaces per account, one open at a time), [AI features](ai-features.md) (summaries everywhere, rewrite on web), [Mobile app](mobile-app.md) (parity table). Wording about mobile store availability depends on `NEXT_PUBLIC_PLAY_STORE_URL` / `NEXT_PUBLIC_APP_STORE_URL`.
+The site describes the product in plain copy, so a feature change usually needs a copy change too. Plan numbers come from [plans.ts](../src/lib/plans.ts) (kept equal to `public.plans`). Feature claims follow the feature docs: [Employee tracking](employee-tracking.md) (Pro, desktop capture only), [Authentication](authentication.md) (email codes, Turnstile, browser sign-in for apps), [Companies and members](companies-and-members.md) (several workspaces per account, one open at a time), [AI features](ai-features.md) (summaries everywhere, rewrite on web), [Mobile app](mobile-app.md) (parity table). Wording about mobile store availability depends on `NEXT_PUBLIC_PLAY_STORE_URL` / `NEXT_PUBLIC_APP_STORE_URL`.
 
 ## How it works
 
@@ -68,7 +68,7 @@ No auth. Only drops the review cache; called by Super admin > Reviews after hide
 | Case | Body | Behaviour |
 | --- | --- | --- |
 | Public form | `{kind: "general"\|"sales", name, email, company?, team_size?, message, website?}` | Insert into `contact_requests` (anon), then email. 400 on bad name/email or empty general message; 429 after 5 requests per email per hour; 503 only if both save and email fail. Returns `{ok, emailed}`. |
-| Upgrade request | `{kind: "upgrade", plan: "pro"\|"enterprise", message}` with `Authorization: Bearer <JWT>` | Calls `request_upgrade` RPC (admins only), emails the team with company details. |
+| Upgrade request | `{kind: "upgrade", plan: "pro", message}` with `Authorization: Bearer <JWT>` | Calls `request_upgrade` RPC (admins only), emails the team with company details. |
 
 Example:
 

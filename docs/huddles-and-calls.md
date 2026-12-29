@@ -46,9 +46,8 @@ same message when the call has no room (the call closes with an alert), and Real
 
 | Plan | max_call_participants |
 | --- | --- |
-| Free | 2 (1:1 calls) |
-| Pro | 10 |
-| Enterprise | 10 |
+| Free | 3 (30 minutes for group calls; 1:1 has no limit) |
+| Pro | 100 (`call_capacity()` allows 10 until there is a media server) |
 
 Values from [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql); see [Plans and billing](plans-and-billing.md).
 

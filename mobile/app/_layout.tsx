@@ -13,6 +13,7 @@ import { enablePush, routeFor } from "@/lib/push";
 import { CallProvider } from "@/lib/calls";
 import CallOverlays from "@/components/CallOverlays";
 import SignIn from "@/components/SignIn";
+import SecurityGate from "@/components/SecurityGate";
 import { WorkspacePicker } from "@/components/WorkspacePicker";
 import { Button, useColors } from "@/components/ui";
 import { useFonts } from "@expo-google-fonts/inter";
@@ -109,7 +110,8 @@ function App() {
     );
   return (
     <NavThemeProvider value={navTheme}>
-    <ChatProvider key={session.user.id} uid={session.user.id} fallback={({ failed, retry }) => (failed ? <LoadFailed retry={retry} /> : <Loading />)}>
+    <SecurityGate key={session.user.id} loading={<Loading />}>
+    <ChatProvider uid={session.user.id} fallback={({ failed, retry }) => (failed ? <LoadFailed retry={retry} /> : <Loading />)}>
       <CallProvider>
       <StatusBar style="light" />
       {isExpoGo && (
@@ -130,6 +132,7 @@ function App() {
         <Stack.Screen name="details/[id]" options={{ title: "Details" }} />
         <Stack.Screen name="member/[id]" options={{ title: "Profile" }} />
         <Stack.Screen name="report" options={{ title: "Report" }} />
+        <Stack.Screen name="support" options={{ title: "Contact support" }} />
         <Stack.Screen name="browse" options={{ title: "Browse channels" }} />
         <Stack.Screen name="new-channel" options={{ title: "Create a channel", presentation: "modal" }} />
         <Stack.Screen name="new-dm" options={{ title: "New message", presentation: "modal" }} />
@@ -160,6 +163,7 @@ function App() {
       </InWorkspace>
       </CallProvider>
     </ChatProvider>
+    </SecurityGate>
     </NavThemeProvider>
   );
 }

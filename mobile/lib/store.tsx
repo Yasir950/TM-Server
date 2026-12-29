@@ -4,6 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import { emitResync, onResync } from "./resync";
 import { friendlyError } from "./errors";
+import { setCustomEmoji } from "./emoji";
 import { supabase, setActiveCompany, displayName, mentionsMe, type AppNotification, type Meeting, type Project, type Channel, type Company, type Member, type Membership, type Message, type Plan, type Profile } from "./supabase";
 
 type Counts = Record<string, { unread: number; mentions: number }>;
@@ -79,7 +80,8 @@ export const useChat = () => useContext(Ctx)!;
 export function ChatProvider({ uid, children, fallback }: { uid: string; children: React.ReactNode; fallback: React.ReactNode | ((s: { failed: boolean; retry: () => void }) => React.ReactNode) }) {
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [company, setCompany] = useState<Company | null>(null);
-  const [plans, setPlans] = useState<Record<string, Plan>>({});
+  // Kept with the company it belongs to, so a switch never shows the last workspace's limits
+  const [planRow, setPlanRow] = useState<{ company: string; plan: Plan } | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyUnread, setCompanyUnread] = useState<Record<string, { unread: number; mentions: number }>>({});
   const [members, setMembers] = useState<Record<string, Member>>({});
@@ -91,7 +93,9 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const [memberships, setMemberships] = useState<Record<string, Membership>>({});
   const [dmMembers, setDmMembers] = useState<Record<string, string[]>>({});
   const [unread, setUnread] = useState<Counts>({});
-  const [threadUnread, setThreadUnread] = useState<ThreadCounts>({});
+  const [allThreadUnread, setThreadUnread] = useState<ThreadCounts>({});
+  // Only this workspace's threads, like the conversations: thread_unreads() may answer for all of the person's workspaces
+  const threadUnread = useMemo(() => Object.fromEntries(Object.entries(allThreadUnread).filter(([, t]) => memberships[t.channelId])), [allThreadUnread, memberships]);
   const [previews, setPreviews] = useState<Record<string, Preview>>({});
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [away, setAway] = useState<Set<string>>(new Set());
@@ -122,6 +126,11 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       Object.fromEntries((data ?? []).map((r: { company_id: string; unread_channels: number; mentions: number }) => [r.company_id, { unread: Number(r.unread_channels), mentions: Number(r.mentions) }])),
     );
   }, []);
+  // Batched, for events that may belong to another workspace
+  const refreshCompanyUnread = useCallback(() => {
+    clearTimeout(companyUnreadTimer.current);
+    companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
+  }, [loadCompanyUnread]);
   const companyUnreadTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // The workspace this device shows: the one launched last here (AsyncStorage; signing in or out forgets it, see
@@ -173,18 +182,19 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       ]);
       if ([rOwn, rCos, rSa].some((r) => r.error)) throw new Error("load failed");
       const co = await pickCompany(rCos.data ?? [], rOwn.data?.current_company_id ?? null, !!rSa.data);
-      const [rProfs, rMems, rCounts, rPrev, rDir, rPlans, rBlocks] = await Promise.all([
+      const [rProfs, rMems, rCounts, rPrev, rDir, rPlan, rBlocks, rEmoji] = await Promise.all([
         supabase.from("profiles").select("*"),
         supabase.from("channel_members").select("*").eq("user_id", uid),
         supabase.rpc("unread_counts"),
         supabase.rpc("channel_previews"),
         supabase.rpc("company_directory"),
-        supabase.from("plans").select("*"),
+        supabase.rpc("workspace_plan"),
         supabase.from("user_blocks").select("blocked_id"),
+        supabase.from("custom_emoji").select("name, url").eq("company_id", co ?? "00000000-0000-0000-0000-000000000000").order("name"),
         loadThreadUnread(),
         loadCompanyUnread(),
       ]);
-      if ([rProfs, rMems, rCounts, rPrev, rDir, rPlans].some((r) => r.error) || !rProfs.data?.some((p) => p.id === uid)) throw new Error("load failed");
+      if ([rProfs, rMems, rCounts, rPrev, rDir, rPlan].some((r) => r.error) || !rProfs.data?.some((p) => p.id === uid)) throw new Error("load failed");
       const { data: profs } = rProfs;
       const allMems = rMems.data;
       const sa = rSa.data;
@@ -201,11 +211,12 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       const dirMap: Record<string, Member> = Object.fromEntries(((rDir.data ?? []) as Member[]).map((m) => [m.user_id, m]));
       const cos = rCos.data;
       setSuperAdmin(!!sa);
+      if (rEmoji.data) setCustomEmoji(Object.fromEntries(rEmoji.data.map((e) => [e.name as string, e.url as string])));
       // A failed fetch keeps the blocks we have
       if (rBlocks.data) setBlockedIds(new Set(rBlocks.data.map((b) => b.blocked_id as string)));
       setCompanies(cos ?? []);
       setCompany((cos ?? []).find((c) => c.id === co) ?? null);
-      setPlans(Object.fromEntries(((rPlans.data ?? []) as Plan[]).map((p) => [p.id, p])));
+      if (rPlan.data && co) setPlanRow({ company: co, plan: rPlan.data as Plan });
       setMembers(dirMap);
       setProfiles(
         Object.fromEntries(
@@ -361,8 +372,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
         // Somewhere else, maybe another workspace: refresh the switcher's badges (batched)
         if (!mems.current[msg.channel_id]) {
           if (msg.user_id !== uid || msg.bot_name) {
-            clearTimeout(companyUnreadTimer.current);
-            companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
+            refreshCompanyUnread();
           }
           return;
         }
@@ -384,6 +394,8 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .on("postgres_changes", { event: "*", schema: "public", table: "thread_reads", filter: `user_id=eq.${uid}` }, ({ new: r }) => {
         const id = (r as { message_id?: string }).message_id;
         if (id) setThreadUnread((t) => (t[id] ? Object.fromEntries(Object.entries(t).filter(([k]) => k !== id)) : t));
+        // It may be another workspace's thread
+        refreshCompanyUnread();
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "channels" }, ({ new: c }) =>
         setChannels((cs) => (cs[(c as Channel).id] ? { ...cs, [(c as Channel).id]: c as Channel } : cs)),
@@ -424,7 +436,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       sub.remove();
       supabase.removeChannel(db);
     };
-  }, [uid, reload, loadThreadUnread, loadCompanyUnread]);
+  }, [uid, reload, loadThreadUnread, refreshCompanyUnread]);
 
   // The first load failed: try again with growing pauses (the retry screen has a button too)
   const attempts = useRef(0);
@@ -467,18 +479,20 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
     const offResync = onResync(loadNotifications);
     const ch = supabase
       .channel("notifications")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) =>
-        setAllNotifications((ns) => (ns.some((x) => x.id === (row as AppNotification).id) ? ns : [row as AppNotification, ...ns])),
-      )
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) =>
-        setAllNotifications((ns) => ns.map((x) => (x.id === (row as AppNotification).id ? (row as AppNotification) : x))),
-      )
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) => {
+        setAllNotifications((ns) => (ns.some((x) => x.id === (row as AppNotification).id) ? ns : [row as AppNotification, ...ns]));
+        refreshCompanyUnread();
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) => {
+        setAllNotifications((ns) => ns.map((x) => (x.id === (row as AppNotification).id ? (row as AppNotification) : x)));
+        refreshCompanyUnread();
+      })
       .subscribe();
     return () => {
       offResync();
       supabase.removeChannel(ch);
     };
-  }, [uid]);
+  }, [uid, refreshCompanyUnread]);
   const companyId = company?.id;
   const notifications = useMemo(() => allNotifications.filter((n) => !n.company_id || n.company_id === companyId), [allNotifications, companyId]);
   const markNotificationsRead = useCallback(
@@ -558,7 +572,17 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
     open.current = id;
   }, []);
 
-  const plan = company ? (plans[company.plan] ?? null) : null;
+  const plan = company && planRow?.company === company.id ? planRow.plan : null;
+  // A trial or a payment's grace period runs out while the app is open: pick up the new limits then
+  const planEnds = plan?.trial_ends_at ?? plan?.grace_ends_at;
+  useEffect(() => {
+    if (!planEnds) return;
+    // Longer timers overflow (~24.8 days) and Android warns about them; an hour at most, and the app reloads on return anyway
+    const wait = Date.parse(planEnds) - Date.now() + 2000;
+    if (wait > 3600_000) return;
+    const t = setTimeout(() => void reload(), Math.max(wait, 2000));
+    return () => clearTimeout(t);
+  }, [planEnds, reload]);
   const value = useMemo<ChatState | null>(
     () =>
       profiles[uid]

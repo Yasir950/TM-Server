@@ -1,8 +1,29 @@
+import { showsPlans } from "./runtime";
+
 // Database errors in words people understand (port of friendlyError in src/lib/supabase.ts). Messages the database
 // raises on purpose (`raise exception`, code P0001) are already written for people and pass through; constraint,
 // permission and network errors don't.
-export function friendlyError(error: { message?: string; code?: string; details?: string } | null | undefined): string {
+// The iPhone app can't offer or mention buying a plan (lib/runtime.ts), so there a plan limit is stated plainly
+const LIMITS: Record<string, string> = {
+  members: "This workspace has as many members as it can have.",
+  channels: "This workspace has as many channels as it can have. Archive one to make room.",
+  workspaces: "This account already owns a workspace.",
+  post: "This workspace has more members than its limit, so you can read but not post.",
+  edit: "It's too late to edit or delete this message.",
+  call_size: "This call is full.",
+  call_time: "This group call has reached its time limit.",
+  file_size: "This file is too large for this workspace.",
+  storage: "This workspace has used all of its file storage.",
+};
+// Said after a Free cap that someone just reached (never on iPhone, see above)
+const FREE_CAPS = ["members", "channels", "call_size"];
+export const PRO_LIFTS_IT = "Pro lifts this limit for $5 per user a month; the workspace owner can upgrade in the web app.";
+export const planLimit = (error: { hint?: string | null } | null | undefined) => (error?.hint?.startsWith("upgrade:") ? error.hint.slice(8) : null);
+
+export function friendlyError(error: { message?: string; code?: string; details?: string; hint?: string | null } | null | undefined): string {
   if (!error) return "";
+  const limit = planLimit(error);
+  if (limit && !showsPlans) return LIMITS[limit] ?? "This isn't available in this workspace.";
   const msg = error.message ?? "";
   const text = `${msg} ${error.details ?? ""}`;
   if (/failed to fetch|network|load failed/i.test(msg)) return "Couldn't reach the server. Check your connection and try again.";
@@ -29,7 +50,8 @@ export function friendlyError(error: { message?: string; code?: string; details?
     case "P0001": {
       if (msg === "admins only") return "Only admins can do that.";
       const t = msg.trim();
-      return t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : "Something went wrong. Please try again.";
+      const said = t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : "Something went wrong. Please try again.";
+      return limit && FREE_CAPS.includes(limit) && /\bFree\b/.test(said) ? `${said} ${PRO_LIFTS_IT}` : said;
     }
   }
   if (/row-level security|permission denied/i.test(msg)) return "You don't have permission to do that. Your access may have changed: close and reopen the app.";

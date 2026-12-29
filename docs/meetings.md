@@ -2,8 +2,8 @@
 
 A meeting is a [Meet call](huddles-and-calls.md) booked for a set time in a channel or DM. When it starts, every invitee's
 app rings them with the same incoming-call dialog as a direct call, and a "starting now" message is posted in the
-conversation. Meetings are available on every plan ("Scheduled meetings" is enabled for Free, Pro and Enterprise in
-[plans.ts](../src/lib/plans.ts)), and work on web, desktop and mobile.
+conversation. Scheduling them is part of Pro ([Plans and billing](plans-and-billing.md)); anyone can start a call at
+any time. They work on web, desktop and mobile.
 
 ## What users can do
 

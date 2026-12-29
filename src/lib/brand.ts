@@ -17,6 +17,11 @@ export const DESKTOP_MAC_URL = process.env.NEXT_PUBLIC_DESKTOP_MAC_URL?.trim() |
 export const PLAY_STORE_URL = process.env.NEXT_PUBLIC_PLAY_STORE_URL || "";
 export const APP_STORE_URL = process.env.NEXT_PUBLIC_APP_STORE_URL || "";
 
+// Pro support on WhatsApp: +1 (315) 277-3691. The mobile app has its own copy (mobile/app/support.tsx).
+export const SUPPORT_WHATSAPP_URL = "https://wa.me/13152773691";
+// The status page (status/), hosted apart from this app. Not linked until it is set.
+export const STATUS_URL = process.env.NEXT_PUBLIC_STATUS_URL?.trim() || "";
+
 // Desktop builds before this one have no auto-updater, so the web app asks them to install the new version once.
 // Its links go to DESKTOP_RELEASE, off-site on purpose: old builds open those in the browser, but same-site links inside the app window.
 export const DESKTOP_AUTO_UPDATE_SINCE = [1, 5, 0];

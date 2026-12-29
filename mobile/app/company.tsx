@@ -3,7 +3,7 @@ import { Alert, Image, Pressable, ScrollView, Switch, View } from "react-native"
 import { Text, TextInput } from "@/components/Text";
 import { router, useFocusEffect } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, isAdmin, webAppUrl, type Company, type Role } from "@/lib/supabase";
+import { supabase, displayName, isAdmin, can, OWNER_ONLY, webAppUrl, type Company, type Role } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { pickAndUploadImage } from "@/lib/upload";
 import { friendlyError } from "@/lib/errors";
@@ -95,8 +95,9 @@ type Notify = (text: string, error?: boolean) => void;
 function About({ company, notify }: { company: Company; notify: Notify }) {
   const C = useColors();
   const field = useField();
-  const { me, members, profiles, reload } = useChat();
+  const { me, members, profiles, reload, plan } = useChat();
   const admin = isAdmin(me);
+  const settings = can(me, company, "change_settings");
   const [form, setForm] = useState(company);
   // The company as it was when the form last took it in. A save sends only the fields changed since then, and only
   // while they still hold these values, so two admins editing at once don't silently undo each other's changes.
@@ -171,8 +172,8 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
   return (
     <>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <Pressable onPress={admin ? logo : undefined}>
-          {company.logo_url ? (
+        <Pressable onPress={settings && plan?.branding ? logo : undefined}>
+          {company.logo_url && plan?.branding ? (
             <Image source={{ uri: company.logo_url }} style={{ width: 64, height: 64, borderRadius: 14 }} />
           ) : (
             <View style={{ width: 64, height: 64, borderRadius: 14, backgroundColor: C.rail, alignItems: "center", justifyContent: "center" }}>
@@ -183,7 +184,7 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 20, fontWeight: "800" }}>{company.name}</Text>
           <Text style={{ color: C.muted }}>@{company.handle}</Text>
-          {admin && (
+          {settings && plan?.branding && (
             <Text style={{ color: C.blue }} onPress={logo}>
               Change logo
             </Text>
@@ -197,7 +198,8 @@ function About({ company, notify }: { company: Company; notify: Notify }) {
           <Text style={{ flex: 1 }}>{v}</Text>
         </View>
       ))}
-      {admin && (
+      {admin && !settings && <Text style={{ color: C.muted }}>{OWNER_ONLY}</Text>}
+      {settings && (
         <>
           <Label>Edit company profile</Label>
           {(
@@ -229,6 +231,7 @@ function Settings({ company, notify }: { company: Company; notify: Notify }) {
   const field = useField();
   const { me, reload } = useChat();
   const admin = isAdmin(me);
+  const settings = can(me, company, "change_settings");
   const owner = me.role === "owner";
   const [invites, setInvites] = useState<Invite[]>([]);
   const [requests, setRequests] = useState<Request[]>([]);
@@ -343,11 +346,11 @@ function Settings({ company, notify }: { company: Company; notify: Notify }) {
           <Label>Join settings</Label>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <Text style={{ flex: 1 }}>People can find this company by its handle and request to join</Text>
-            <Switch value={company.allow_join_requests} onValueChange={async (v) => done((await supabase.from("companies").update({ allow_join_requests: v }).eq("id", company.id)).error, "Saved")} />
+            <Switch disabled={!settings} value={company.allow_join_requests} onValueChange={async (v) => done((await supabase.from("companies").update({ allow_join_requests: v }).eq("id", company.id)).error, "Saved")} />
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <Text style={{ flex: 1 }}>Members can invite people</Text>
-            <Switch value={company.members_can_invite} onValueChange={async (v) => done((await supabase.from("companies").update({ members_can_invite: v }).eq("id", company.id)).error, "Saved")} />
+            <Switch disabled={!settings} value={company.members_can_invite} onValueChange={async (v) => done((await supabase.from("companies").update({ members_can_invite: v }).eq("id", company.id)).error, "Saved")} />
           </View>
           <Text style={{ color: C.muted }}>Approved email domains: anyone signing up with these joins automatically{owner ? "" : " (owner only)"}</Text>
           {domains.map((d) => (

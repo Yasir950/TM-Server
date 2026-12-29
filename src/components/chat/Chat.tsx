@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
+import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, can, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
 import { dayLabel, fullDate, plainText, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, dndTitle, useExpiry } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -16,7 +16,9 @@ import AdminView from "./Admin";
 import { PlanIntent } from "./Plan";
 import TrackingView, { ActivityTracker } from "./Tracking";
 import SuperAdminView from "./SuperAdmin";
-import { CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal, WorkspacePicker } from "./Company";
+import { SupportModal } from "./Security";
+import { PlanBanner, UpgradePrompt } from "./Upgrade";
+import { CompanyLogo, CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal, WorkspacePicker } from "./Company";
 import Huddle, { HuddleElsewhere, IncomingHuddle } from "./Huddle";
 import { MeetingsView, useNow } from "./Meetings";
 import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projects";
@@ -149,6 +151,7 @@ export default function Chat() {
         sidebarOpen={sidebarOpen}
         className={mobileList}
       />
+      <PlanBanner key={company.id} />
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
         <Rail tab={tab} onTab={setTab} className={mobileList} tracked={tracked} />
         <div className="flex min-h-0 min-w-0 flex-1">
@@ -185,6 +188,7 @@ export default function Chat() {
       <IncomingHuddle />
       <InviteFromUrl />
       <PlanIntent />
+      <UpgradePrompt />
       <Toasts />
     </div>
   );
@@ -242,13 +246,13 @@ function ToastCard({ toast: t, from, onDismiss }: { toast: Toast; from?: Profile
 }
 
 function Empty() {
-  const { me } = useChat();
+  const { me, company, plan } = useChat();
   const dark = useResolvedTheme() === "dark";
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   return (
     <div className="tm-fade flex flex-1 flex-col items-center justify-center gap-4 text-zinc-500">
-      <Logo height={56} light={dark} />
+      {plan?.branding && company?.logo_url ? <CompanyLogo company={company} size={56} /> : <Logo height={56} light={dark} />}
       <h2 className="text-xl font-semibold text-zinc-900">
         {greeting}, {displayName(me).split(" ")[0]}
       </h2>
@@ -375,6 +379,7 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
   const [menu, setMenu] = useState(false);
   const [statusModal, setStatusModal] = useState(false);
   const [profileModal, setProfileModal] = useState(false);
+  const [support, setSupport] = useState(false);
   useExpiry(me);
   const status = activeStatus(me);
   const dnd = inDnd(me);
@@ -437,6 +442,7 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
         </>
       )}
       <div className="my-1 h-px bg-tm-line" />
+      <MenuItem icon="messages" onClick={() => { setSupport(true); setMenu(false); }}>Contact support</MenuItem>
       <MenuItem onClick={signOut}>Sign out</MenuItem>
     </div>
   );
@@ -465,6 +471,7 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
       </div>
       {statusModal && <StatusModal onClose={() => setStatusModal(false)} />}
       {profileModal && <ProfileModal onClose={() => setProfileModal(false)} />}
+      {support && <SupportModal onClose={() => setSupport(false)} />}
     </>
   );
 }
@@ -957,7 +964,7 @@ function ActivityList() {
 }
 
 function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; className: string; collapsed: boolean; width: number; resizing: boolean }) {
-  const { me, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings, unread, activeId } = useChat();
+  const { me, company, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings, unread, activeId } = useChat();
   const closeDm = useCloseDm();
   const now = useNow(30_000);
   const liveMeetings = meetings.some((m) => meetingLive(m, now) && m.meeting_invitees.some((i) => i.user_id === me.id && i.response !== "declined"));
@@ -1081,7 +1088,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
             </Section>
           )}
           <SidebarProjects renderSection={(children, onAdd) => <Section title="Projects" onAdd={onAdd}>{children}</Section>} />
-          <Section title="Channels" onAdd={() => setModal("create")} whenCollapsed={rooms.filter(stillShown).map(renderItem)}>
+          <Section title="Channels" onAdd={can(me, company, "create_channels") ? () => setModal("create") : undefined} whenCollapsed={rooms.filter(stillShown).map(renderItem)}>
             {rooms.map(renderItem)}
             <button onClick={() => setModal("browse")} className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-tm-surface hover:text-white">
               + Browse channels

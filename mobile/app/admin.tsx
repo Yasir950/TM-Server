@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
 import { Text, TextInput, MONO } from "@/components/Text";
-import { supabase, displayName, fmtBytes, WEB_URL, type Plan, type Profile, companyHeaders } from "@/lib/supabase";
+import { supabase, displayName, can, OWNER_ONLY, fmtBytes, WEB_URL, type Plan, type Profile, companyHeaders } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
 import { dayLabel, timeOf } from "@/lib/format";
@@ -13,7 +13,7 @@ import { Icon } from "@/components/Icon";
 
 // Port of the Admin view: Admin.tsx, Plan.tsx and AdminPlatform.tsx in src/components/chat
 type Stats = { members: number; channels: number; messages_7d: number; active_7d: number; daily: { day: string; count: number }[]; top_channels: { name: string; count: number }[] };
-type Usage = { members: number; storage_bytes: number; webhooks: number; workflows: number };
+type Usage = { members: number; channels: number; storage_bytes: number; webhooks: number; workflows: number };
 type Workflow = { id: string; channel_id: string; name: string; trigger: "member_joined" | "keyword"; keyword: string | null; reply: string; enabled: boolean };
 type DlpRule = { id: string; name: string; pattern: string; action: "block" | "redact"; enabled: boolean };
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
@@ -22,6 +22,10 @@ type Audit = { id: number; actor: string | null; action: string; target: string 
 const PRO_PRICE = 5; // per user per month, as on the web (src/lib/plans.ts)
 const FEATURES: [keyof Plan, string][] = [
   ["guests", "Guest accounts"],
+  ["roles", "Admin role and permissions"],
+  ["meeting_scheduling", "Meeting scheduling"],
+  ["reminders", "Reminders"],
+  ["group_screen_share", "Screen sharing in group calls"],
   ["ai_summaries", "AI summaries and writing help"],
   ["events_api", "Events API"],
   ["dlp", "Data loss prevention"],
@@ -115,7 +119,20 @@ function PlanCard({ notify }: { notify: Notify }) {
     supabase.rpc("company_usage").then(({ data }) => setUsage(data as Usage));
   }, []);
   if (!company || !plan) return null;
-  const next = plan.id === "free" ? "pro" : plan.id === "pro" ? "enterprise" : null;
+  const next = plan.id === "free" ? "pro" : null;
+  const startTrial = () =>
+    Alert.alert("Start the Pro trial?", "14 days of Pro, no card needed. It can be used once per workspace. Afterwards the Free limits apply again and nothing is deleted.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Start trial",
+        onPress: async () => {
+          const { error } = await supabase.rpc("start_trial");
+          if (error) return notify(friendlyError(error), true);
+          notify("Your Pro trial has started");
+          reload();
+        },
+      },
+    ]);
 
   const request = async () => {
     setBusy(true);
@@ -130,25 +147,26 @@ function PlanCard({ notify }: { notify: Notify }) {
     if (!res.ok) return notify(out.error ?? "The request could not be sent", true);
     setAsking(false);
     setNote("");
-    notify(next === "pro" ? "Upgrade requested. We'll confirm by email and switch your company to Pro." : "Thanks! Our team will contact you about Enterprise.");
+    notify("Upgrade requested. We'll reply by email.");
     reload();
   };
 
   return (
     <Card title="Plan">
       <Text style={{ fontSize: 22, fontWeight: "800" }}>
-        {plan.name}
-        {showsPlans && <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}> {plan.price_cents === null ? "custom pricing" : plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}</Text>}
+        {plan.state === "trial" ? "Pro trial" : plan.name}
+        {showsPlans && plan.state !== "trial" && <Text style={{ fontSize: 14, color: C.muted, fontWeight: "400" }}> {plan.price_cents === 0 ? "$0 forever" : `$${plan.price_cents / 100} / user / month`}</Text>}
       </Text>
+      {plan.trial_ends_at && <Text style={{ color: C.muted, fontSize: 12 }}>Ends {new Date(plan.trial_ends_at).toLocaleDateString()}. Nothing is deleted afterwards.</Text>}
+      {plan.grace_ends_at && <Text style={{ color: C.red, fontSize: 12 }}>The last payment failed. Everything keeps working until {new Date(plan.grace_ends_at).toLocaleDateString()}.</Text>}
+      {showsPlans && plan.can_start_trial && !asking && <GhostButton title="Try Pro free for 14 days" onPress={startTrial} />}
       {showsPlans && company.upgrade_requested_at && <Text style={{ color: C.blue, fontSize: 12 }}>Upgrade requested {new Date(company.upgrade_requested_at).toLocaleDateString()}. We'll be in touch by email.</Text>}
-      {showsPlans && next && !asking && <Button title={next === "pro" ? `Upgrade to Pro · $${PRO_PRICE}/user/month` : "Talk to us about Enterprise"} onPress={() => setAsking(true)} />}
+      {showsPlans && next && !asking && <Button title={`Upgrade to Pro · $${PRO_PRICE}/user/month`} onPress={() => setAsking(true)} />}
       {showsPlans && <GhostButton title="Compare plans" onPress={() => Linking.openURL(`${WEB_URL}/pricing`)} />}
       {asking && (
         <View style={{ backgroundColor: C.surface, borderRadius: 10, padding: 12, gap: 8 }}>
           <Text style={{ color: C.muted }}>
-            {next === "pro"
-              ? `Pro is $${PRO_PRICE} per user a month for ${company.name}: up to 250 members, unlimited history, 25 GB storage, group calls, the employee tracker, AI summaries and writing help, guests, DLP, the audit log, custom retention and the Events API.`
-              : "Tell us what you need and we'll reach out about custom limits and pricing."}
+            {`Pro is $${PRO_PRICE} per user a month for ${company.name}: unlimited members, channels and message history, 100 GB of storage per member, bigger group calls with no time limit, roles, guests, scheduling and reminders. The workspace owner can also upgrade by card in the web app, under Admin, then Plan.`}
           </Text>
           <TextInput style={[field, { minHeight: 70, textAlignVertical: "top" }]} multiline maxLength={2000} placeholder="Anything we should know? (optional)" value={note} onChangeText={setNote} />
           <Button title={busy ? "Sending…" : "Send request"} disabled={busy} onPress={request} />
@@ -156,11 +174,12 @@ function PlanCard({ notify }: { notify: Notify }) {
         </View>
       )}
       <Meter label="Members" used={usage?.members ?? 0} limit={plan.max_members} />
+      <Meter label="Channels" used={usage?.channels ?? 0} limit={plan.max_channels} />
       <Meter label="File storage" used={usage?.storage_bytes ?? 0} limit={plan.storage_bytes} fmt={fmtBytes} />
       <Meter label="Webhooks" used={usage?.webhooks ?? 0} limit={plan.max_webhooks} />
       <Meter label="Workflows" used={usage?.workflows ?? 0} limit={plan.max_workflows} />
       <Text style={{ color: C.muted }}>
-        History: {plan.history_days ? `${plan.history_days} days` : "unlimited"} · Calls: {plan.max_call_participants === 2 ? "1:1" : plan.max_call_participants === null ? "unlimited" : `up to ${plan.max_call_participants} people`} · Largest file:{" "}
+        History: {plan.history_days ? `${plan.history_days} days` : "unlimited"} · Calls: up to {Math.min(plan.max_call_participants ?? Infinity, plan.call_capacity)} people{plan.max_group_call_minutes ? `, ${plan.max_group_call_minutes} minutes for groups` : ""} · Largest file:{" "}
         {plan.max_file_bytes ? fmtBytes(plan.max_file_bytes) : "unlimited"}
       </Text>
       {FEATURES.filter(([k]) => showsPlans || plan[k]).map(([k, label]) => (
@@ -237,7 +256,7 @@ function Analytics() {
 
 function Members({ notify }: { notify: Notify }) {
   const C = useColors();
-  const { me, profiles, reload } = useChat();
+  const { me, profiles, reload, plan } = useChat();
   const setRole = async (p: Profile, role: string) => {
     const { error } = await supabase.rpc("set_member_role", { p_user: p.id, p_role: role });
     notify(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : role === "guest" ? "a guest" : "a member"}`, !!error);
@@ -261,8 +280,8 @@ function Members({ notify }: { notify: Notify }) {
                 value={p.role}
                 options={[
                   { value: "member", label: "Member" },
-                  { value: "admin", label: "Admin" },
-                  { value: "guest", label: "Guest" },
+                  ...(plan?.roles || p.role === "admin" ? [{ value: "admin", label: "Admin" }] : []),
+                  ...(plan?.guests || p.role === "guest" ? [{ value: "guest", label: "Guest" }] : []),
                 ]}
                 onChange={(r) => setRole(p, r)}
               />
@@ -275,17 +294,18 @@ function Members({ notify }: { notify: Notify }) {
 
 function Retention({ notify }: { notify: Notify }) {
   const field = useField();
-  const { company, plan, reload } = useChat();
+  const { me, company, plan, reload } = useChat();
   const [retention, setRetention] = useState(company?.retention_days?.toString() ?? "");
   if (!plan?.custom_retention)
     return (
       <Locked title="Message retention">
-        Choose how long messages are kept. On the {plan?.name ?? "Free"} plan, messages older than {plan?.history_days ?? 90} days are hidden{plan?.purge_days ? ` and deleted after ${plan.purge_days} days` : ""}.
+        Choose how long messages are kept. On the {plan?.name ?? "Free"} plan, messages older than {plan?.history_days ?? 90} days are hidden, not deleted.
       </Locked>
     );
   const save = async () => {
     const days = retention.trim() ? Math.max(1, Math.floor(Number(retention))) : null;
     if (!company) return;
+    if (!can(me, company, "change_settings")) return notify(OWNER_ONLY, true);
     const { error } = await supabase.from("companies").update({ retention_days: days }).eq("id", company.id);
     notify(error ? friendlyError(error) : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever", !!error);
     if (!error) reload();

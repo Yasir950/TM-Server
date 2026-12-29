@@ -16,7 +16,7 @@ import Composer from "./Composer";
 import RowBoundary from "./RowBoundary";
 import { useColors } from "./ui";
 import { Icon } from "./Icon";
-import { isExpoGo } from "@/lib/runtime";
+import { isExpoGo, showsPlans } from "@/lib/runtime";
 import { joinTyping, sendTyping } from "@/lib/typing";
 
 // A channel's messages (parentId null) or one thread, with a composer. focusId scrolls to that message.
@@ -24,7 +24,7 @@ import { joinTyping, sendTyping } from "@/lib/typing";
 export default function Conversation({ channelId, parentId, focusId, channel }: { channelId: string; parentId: string | null; focusId?: string; channel?: Channel }) {
   const s = useStyles();
   const C = useColors();
-  const { uid, me, profiles, memberships, channels, superAdmin, setOpen, markRead, markThreadRead, updateMembership, reload, dmMembers, blocked, setBlocked } = useChat();
+  const { uid, me, profiles, memberships, channels, superAdmin, setOpen, markRead, markThreadRead, updateMembership, reload, dmMembers, blocked, setBlocked, plan } = useChat();
   const ch = channels[channelId] ?? channel;
   const member = !!memberships[channelId];
   // The other person in a 1:1 DM, when blocked: neither side can post (the database refuses it too)
@@ -47,6 +47,17 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
     if (hiddenAt && !parentId) updateMembership(channelId, { hidden_at: null });
   }, [channelId, hiddenAt, parentId, updateMembership]);
   const { messages, reactions, upsert, loading, loadingOlder, hasMore, loadOlder, toggleReaction } = useMessages(channelId, parentId);
+  // On Free the oldest message shown can be where the plan's history starts, not where the conversation does
+  const [archived, setArchived] = useState(false);
+  const historyDays = plan?.history_days;
+  useEffect(() => {
+    if (!historyDays || parentId) return;
+    let live = true;
+    supabase.rpc("has_archived_messages", { p_channel: channelId }).then(({ data }) => live && setArchived(!!data));
+    return () => {
+      live = false;
+    };
+  }, [channelId, parentId, historyDays]);
   const [typing, setTyping] = useState<Record<string, number>>({});
   const lastTyped = useRef(0);
   const list = useRef<FlatList>(null);
@@ -170,7 +181,7 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
         onEndReachedThreshold={0.3}
         onScroll={onScroll}
         scrollEventThrottle={100}
-        ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ marginVertical: 12 }} /> : undefined}
+        ListFooterComponent={loadingOlder ? <ActivityIndicator style={{ marginVertical: 12 }} /> : archived && !loading && !hasMore ? <Text style={s.day}>Messages older than {plan?.history_days} days are archived{showsPlans ? " on the Free plan and come back on Pro ($5 per user a month)" : ""}. Nothing is deleted.</Text> : undefined}
         // The target wasn't measured yet (rows differ in height): scroll to where it should be, then ask again once the rows around it exist
         onScrollToIndexFailed={({ index, averageItemLength }) => {
           list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
@@ -240,6 +251,10 @@ export default function Conversation({ channelId, parentId, focusId, channel }: 
           <Text onPress={() => setBlocked(blockedPeer, false)} style={s.join} accessibilityRole="button">
             Unblock
           </Text>
+        </View>
+      ) : plan && !plan.can_post ? (
+        <View style={s.notice}>
+          <Text style={{ color: C.muted, flex: 1 }}>This workspace has more members than its limit, so you can read but not post. Its owner can remove members{showsPlans ? " or upgrade to Pro" : ""}.</Text>
         </View>
       ) : (
         <Composer channelId={channelId} parentId={parentId} onSent={upsert} onTyping={onTyping} />

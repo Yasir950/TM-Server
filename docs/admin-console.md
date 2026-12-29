@@ -32,11 +32,11 @@ policies based on `is_admin()` / `is_company_admin()`), so a non-admin who reach
 1. **Plan** card ([Plan.tsx](../src/components/chat/Plan.tsx)): plan name and price, upgrade request, usage meters.
 2. **Analytics**: four counters and two charts.
 3. **Members**: role selector per member.
-4. **Message retention** (Pro and Enterprise only).
+4. **Message retention** (Pro only).
 5. **Activity tracking** settings ([Tracking.tsx](../src/components/chat/Tracking.tsx) `TrackingSettingsCard`,
    documented in [Employee tracking](employee-tracking.md)).
 6. **Workflow Builder**.
-7. **Data loss prevention** and **Events API** side by side (Pro and Enterprise only).
+7. **Data loss prevention** and **Events API** side by side (Pro only).
 8. **Audit log** (plans with `audit_log`; a locked card otherwise).
 
 Results of every action are shown in a single notice (the `notice` state) floating at the bottom of the window, so
@@ -48,29 +48,26 @@ Locked sections are replaced by a dashed "PRO" card (`Locked` in [Plan.tsx](../s
 copy lives in the mobile file). The flags come from the company's row in `public.plans`
 ([20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql)):
 
-| Setting | Plan flag / limit | Free | Pro | Enterprise | Enforced in the database by |
-|---|---|---|---|---|---|
-| Custom message retention | `custom_retention` | no | yes | yes | `guard_company_plan()` trigger on `companies` |
-| Data loss prevention | `dlp` | no | yes | yes | `dlp_rules` RLS `with check`, and `apply_dlp()` skips companies without it |
-| Events API | `events_api` | no | yes | yes | `event_subscriptions` RLS `with check`, and `emit_event()` skips companies without it |
-| Audit log | `audit_log` | no | yes | yes | `audit_log` select policy |
-| Guests | `guests` | no | yes | yes | `enforce_member_limit()` and `enforce_guest_invites()` triggers |
-| Workflows | `max_workflows` | 2 | unlimited | unlimited | `enforce_integration_limit()` trigger on `workflows` |
-| Incoming webhooks | `max_webhooks` | 2 | unlimited | unlimited | `enforce_integration_limit()` trigger on `channel_webhooks` |
-| Activity tracking | `employee_tracking` | no | yes | yes | see [Employee tracking](employee-tracking.md) |
+| Setting | Plan flag / limit | Free | Pro | Enforced in the database by |
+|---|---|---|---|---|
+| Custom message retention | `custom_retention` | no | yes | `guard_company_plan()` trigger on `companies` |
+| Data loss prevention | `dlp` | no | yes | `dlp_rules` RLS `with check`, and `apply_dlp()` skips companies without it |
+| Events API | `events_api` | no | yes | `event_subscriptions` RLS `with check`, and `emit_event()` skips companies without it |
+| Audit log | `audit_log` | no | yes | `audit_log` select policy |
+| Guests | `guests` | no | yes | `enforce_member_limit()` and `enforce_guest_invites()` triggers |
+| Workflows | `max_workflows` | 2 | unlimited | `enforce_integration_limit()` trigger on `workflows` |
+| Incoming webhooks | `max_webhooks` | 2 | unlimited | `enforce_integration_limit()` trigger on `channel_webhooks` |
+| Activity tracking | `employee_tracking` | no | yes | see [Employee tracking](employee-tracking.md) |
 
 Workflow and webhook limits count all rows in the company (joined through `channels.company_id`), not per channel.
 Plans and their other limits (members, storage, history) are covered in [Plans and billing](plans-and-billing.md).
 
 ### Plan card
 
-- Shows the plan name and price (`price_cents` is per user per month since
-  [20261216000000_pro_per_user.sql](../supabase/migrations/20261216000000_pro_per_user.sql); `null` means custom
-  pricing).
-- If `companies.upgrade_requested_at` is set, a line says the upgrade was requested and when.
-- "Upgrade to Pro" (on Free) or "Talk to us about Enterprise" (on Pro) opens a form with an optional note (max 2000
-  characters). Sending it POSTs `{kind: "upgrade", plan, message}` to `/api/contact` with the user's bearer token.
-  The plan is not changed automatically; a super admin switches it (see [Super admin](super-admin.md)).
+- Shows the plan, its price and, during a trial, a failed payment or after a downgrade, what happens next and when.
+- The owner can start the 14-day trial (once), upgrade by card, open the Stripe portal and switch between monthly and
+  yearly. Admins see the plan and usage only. See [Plans and billing](plans-and-billing.md).
+- On Android, "Upgrade to Pro" can also send a request (`{kind: "upgrade"}` to `/api/contact`) that a super admin handles.
 - "Compare plans" links to `/pricing` (web) or `${WEB_URL}/pricing` (mobile).
 - Usage meters from the `company_usage()` RPC: members, file storage, webhooks, workflows, each against the plan
   limit. On web, the meters reload when anything dispatches the `tm-usage-changed` window event (`usageChanged()`),
@@ -130,8 +127,8 @@ older than `history_days` days are hidden and deleted after `purge_days` days").
 - The daily job is the pg_cron schedule `tm-retention` at `17 3 * * *` (03:17 UTC), created in
   [20261102020000_phase2_collaboration.sql](../supabase/migrations/20261102020000_phase2_collaboration.sql) only if
   the `pg_cron` extension is available.
-- Effective window per company: `least(retention_days if custom_retention, plans.purge_days)`. So on Free the 365-day
-  purge applies even though the setting is locked; on Pro/Enterprise only the company's own setting applies.
+- Effective window per company: `least(retention_days if custom_retention, plans.purge_days)`. `purge_days` is now empty on
+  both plans, so only a Pro workspace's own setting deletes anything.
 - Setting a non-null value on a plan without `custom_retention` raises "Custom message retention is available on the
   Pro plan" from `guard_company_plan()`.
 - Changes to `retention_days` (or `plan`) are written to the audit log as `settings.changed`.
@@ -154,7 +151,7 @@ How the reply is posted: see [Workflows (how they run)](#workflows-how-they-run)
 
 ### Data loss prevention
 
-Pro and Enterprise. Each rule has a name (1-80 chars), a regex pattern and an action:
+Pro. Each rule has a name (1-80 chars), a regex pattern and an action:
 
 - **Block**: a message whose body matches is rejected with the error
   `Blocked by data loss prevention policy "<name>"`.
@@ -166,7 +163,7 @@ placeholder suggests a card-number pattern: `\b\d{4}([ -]?\d{4}){3}\b`.
 
 ### Events API
 
-Pro and Enterprise. Subscriptions send signed HTTPS callbacks to an external endpoint.
+Pro. Subscriptions send signed HTTPS callbacks to an external endpoint.
 
 - Enter an `https://` URL (the Subscribe button is disabled otherwise; the column has `check (url ~ '^https://')`).
 - Pick one or more events: `message.posted`, `channel.created`, `member.joined`.
@@ -178,7 +175,7 @@ Payload shapes, signing and delivery are documented in [Integrations](integratio
 
 ### Audit log
 
-Shown to the company's owners and admins when the plan has `audit_log` (Pro and Enterprise, as the pricing page
+Shown to the company's owners and admins when the plan has `audit_log` (Pro, as the pricing page
 says); other plans see a locked card. The query is filtered to the company being viewed, since super admins pass the
 `audit_log` select policy for every company. The mobile app still shows it to super admins only.
 
@@ -379,6 +376,6 @@ The desktop app loads the web app, so it behaves like web (see [Desktop app](des
 - The web Admin view does not call `reload()` after a role change, so the selector relies on realtime updates to
   `company_members` to reflect the change.
 - Event subscription secrets cannot be rotated; delete and re-add the subscription.
-- Retention "Run now" on Pro/Enterprise with an empty field is disabled; on Free the card is locked, so a Free
+- Retention "Run now" on Pro with an empty field is disabled; on Free the card is locked, so a Free
   company cannot trigger the purge itself (the cron job still applies `purge_days`).
 - The mobile retention notice prints the raw RPC result (`${data} messages deleted`) without pluralisation.

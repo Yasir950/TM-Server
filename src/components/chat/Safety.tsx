@@ -110,6 +110,7 @@ type Report = {
   details: string;
   created_at: string;
   resolved_at: string | null;
+  priority: boolean;
 };
 
 // One company's reports (the Admin page), or without companyId every company's (Super admin)
@@ -150,6 +151,7 @@ export function Reports({ companyId, notify }: { companyId?: string; notify: (te
                 {r.reported_name}, reported by {r.reporter_name ?? "a deleted account"}
                 {!companyId && ` · ${r.company_name}`}
               </span>
+              {!companyId && r.priority && <span className="rounded-md bg-tm-blue px-1.5 py-0.5 text-[10px] font-semibold text-tm-on-blue">PRIORITY</span>}
               <time dateTime={r.created_at} className="ml-auto text-xs text-zinc-400">{fullDate(r.created_at)}</time>
             </div>
             {r.message_body !== null && (

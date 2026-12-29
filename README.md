@@ -104,24 +104,14 @@ staying in the tray (closing its window hides it; it opens at login and pops up 
 The URL must be reachable from Supabase, so push doesn't work against `localhost`; use the deployed app or a tunnel.
 Each person enables it once with the "Enable notifications" button in the sidebar.
 
-## Plans (Free, Pro, Enterprise)
+## Plans (Free and Pro)
 
-Every company has a plan; the limits live in the `plans` table and are enforced by the database
-(`supabase/migrations/20261104010000_plans.sql`, which also explains how they were sized from Supabase's quotas).
+Every workspace is on Free or on Pro ($5 per member a month, or $50 a year), with a 14-day Pro trial the owner can start once.
+The limits live in the `plans` table and are enforced by the database. Limits, states, Stripe setup and known limits: `docs/plans-and-billing.md`.
 
-| | Free | Pro ($5 / user / month) | Enterprise |
-|---|---|---|---|
-| Members | 10 | 250 | unlimited |
-| Message history | 90 days (deleted after 1 year) | unlimited | unlimited |
-| File storage / largest file | 1 GB / 10 MB | 25 GB / 250 MB | unlimited / 250 MB |
-| Meet | 1:1 | up to 10 people; fair use of 1,000 video minutes per user / month (not enforced) | up to 10 people |
-| Webhooks / workflows | 2 / 2 | unlimited | unlimited |
-| Guests, AI summaries, Events API, DLP, audit log, custom retention | – | yes | yes |
-
-1. Run the migration. Companies that already exist are moved to Pro so nothing they use disappears; new companies start on Free.
-2. Raise the project's upload limit to 250 MB (Dashboard → Storage → Settings) so Pro's file size works.
-3. Pro is paid by card through Stripe from Admin → Plan (setup: `docs/plans-and-billing.md`). Enterprise requests, and upgrade
-   requests from the mobile app, are emailed and listed under Super admin → Requests; a super admin switches those in Super admin → Companies.
+1. Run the migrations before deploying the apps. Workspaces already on a paid plan keep Pro.
+2. Raise the project's upload limit to 1 GB (Dashboard → Storage → Settings) so Pro's file size works.
+3. Pro is paid by card through Stripe from Admin → Plan, by the workspace owner.
 4. For the email, verify workchime.app in Resend and set `RESEND_API_KEY` (and optionally `CONTACT_EMAIL`, `EMAIL_FROM`, default `Workchime <info@workchime.app>`); every email is sent through Resend. See `.env.example`.
 
 The public pricing page reads its numbers from `src/lib/plans.ts`; keep them in step with the `plans` table.

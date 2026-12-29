@@ -1,17 +1,19 @@
 import { ActionSheetIOS, Alert, Platform, Pressable, View, type ColorValue } from "react-native";
 import { Tabs, router } from "expo-router";
 import { dmClosed, useChat } from "@/lib/store";
+import { can } from "@/lib/supabase";
 import { useSwitchWorkspace } from "@/lib/switchWorkspace";
 import { useColors } from "@/components/ui";
 import { FONT, Text } from "@/components/Text";
 import { Icon, type IconName } from "@/components/Icon";
 
-const NEW: [string, string][] = [
+const ALL: [string, string][] = [
   ["New message", "/new-dm"],
   ["Create a channel", "/new-channel"],
   ["Browse channels", "/browse"],
 ];
-function newMenu() {
+function newMenu(createChannels: boolean) {
+  const NEW = ALL.filter(([, to]) => createChannels || to !== "/new-channel");
   if (Platform.OS === "ios")
     ActionSheetIOS.showActionSheetWithOptions({ options: [...NEW.map(([t]) => t), "Cancel"], cancelButtonIndex: NEW.length }, (i) => NEW[i] && router.push(NEW[i][1]));
   // Android's Alert shows at most three buttons (a Cancel after them was dropped): back or a tap outside cancels
@@ -22,7 +24,7 @@ const icon = (name: IconName) => ({ color }: { color: ColorValue }) => <Icon nam
 
 export default function TabsLayout() {
   const C = useColors();
-  const { unread, threadUnread, channels, memberships, previews, company, companies, companyUnread, notifications } = useChat();
+  const { unread, threadUnread, channels, memberships, previews, me, company, companies, companyUnread, notifications } = useChat();
   const switchWorkspace = useSwitchWorkspace();
   // Something new in another workspace: a dot beside the workspace name, which opens the switcher
   const elsewhere = companies.some((c) => c.id !== company?.id && (companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions));
@@ -52,7 +54,7 @@ export default function TabsLayout() {
           tabBarLabel: "Home",
           tabBarIcon: icon("home"),
           headerRight: () => (
-            <Pressable onPress={newMenu} hitSlop={10} style={{ marginRight: 16 }} accessibilityRole="button" accessibilityLabel="New message or channel">
+            <Pressable onPress={() => newMenu(can(me, company, "create_channels"))} hitSlop={10} style={{ marginRight: 16 }} accessibilityRole="button" accessibilityLabel="New message or channel">
               <Icon name="plus" size={24} color="#fff" />
             </Pressable>
           ),

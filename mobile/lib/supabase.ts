@@ -70,11 +70,19 @@ export type Profile = {
   role: Role;
 };
 export const isAdmin = (p?: Profile) => p?.role === "owner" || p?.role === "admin";
+// The same rule as role_can() in the database, so nobody is shown a button that will be refused. A Free workspace has no
+// roles or permissions to set: everyone but the owner is a member there, and channels are open to all members.
+const NEEDS = { create_channels: "member", remove_members: "admin", change_settings: "admin" };
+export function can(p: Profile, c: Company | null | undefined, what: keyof typeof NEEDS) {
+  const need = (c?.plan !== "free" && c?.permissions?.[what]) || NEEDS[what];
+  return p.role === "owner" || (p.role === "admin" && need !== "owner") || (p.role === "member" && need === "member");
+}
+export const OWNER_ONLY = "Only the owner can change this workspace's settings.";
 export const inDnd = (p?: Profile) => !!p?.dnd_until && p.dnd_until > new Date().toISOString();
 export const activeStatus = (p?: Profile) =>
   p && (p.status_emoji || p.status_text) && (!p.status_expires_at || p.status_expires_at > new Date().toISOString()) ? { emoji: p.status_emoji, text: p.status_text } : null;
 export type Role = "owner" | "admin" | "member" | "guest";
-export type PlanId = "free" | "pro" | "enterprise";
+export type PlanId = "free" | "pro";
 export type Company = {
   id: string;
   name: string;
@@ -94,14 +102,57 @@ export type Company = {
   created_at: string;
   upgrade_requested_at: string | null;
   retention_days: number | null;
+  file_retention_days: number | null;
+  // The lowest role that may do each thing (role_can() in the database); missing ones have their default
+  permissions: { create_channels?: string; remove_members?: string; change_settings?: string };
+  require_2fa: boolean;
+  require_sso: "google" | "azure" | null;
+  brand_color: string | null;
 };
-// A row of public.plans: null limits are unlimited
+// The current workspace's plan, from workspace_plan(), as in src/lib/supabase.ts
+export type PlanState = "free" | "trial" | "active" | "grace" | "downgraded";
 export type Plan = {
+  state: PlanState;
+  // Pro given by Workchime, without a subscription
+  complimentary: boolean;
+  trial_ends_at: string | null;
+  grace_ends_at: string | null;
+  // For admins: someone removed now keeps access until then (null: it ends at once)
+  paid_until: string | null;
+  // The owner can start the workspace's one free trial
+  can_start_trial: boolean;
+  // False for people beyond the member limit after a downgrade: they read, but can't post
+  can_post: boolean;
+  // People one call can carry technically, whatever the plan
+  call_capacity: number;
+  members: number;
+  channels: number;
   id: PlanId;
   name: string;
-  price_cents: number | null;
+  price_cents: number;
+  price_year_cents: number;
   max_members: number | null;
+  max_channels: number | null;
+  included_guests: number;
+  // The whole workspace's quota: on Pro it grows with the paid seats
   storage_bytes: number | null;
+  storage_per_seat: boolean;
+  edit_window_minutes: number | null;
+  max_group_call_minutes: number | null;
+  group_screen_share: boolean;
+  call_recording: boolean;
+  meeting_scheduling: boolean;
+  scheduled_messages: boolean;
+  reminders: boolean;
+  custom_emoji: boolean;
+  file_versions: boolean;
+  roles: boolean;
+  sso: boolean;
+  two_factor: boolean;
+  data_export: boolean;
+  branding: boolean;
+  provisioning: boolean;
+  priority_support: boolean;
   max_file_bytes: number | null;
   history_days: number | null;
   purge_days: number | null;
@@ -128,13 +179,17 @@ export type Member = {
   phone_visible: boolean;
   joined_at: string;
   last_sign_in_at: string | null;
+  // Removed or deactivated, with access until the end of the period already paid for
+  leaves_at: string | null;
+  leaves_how: "removed" | "deactivated" | null;
 };
 export const fmtBytes = (n: number) =>
   n >= 1024 ** 3 ? `${+(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${Math.round(n / 1024 ** 2)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 export type Channel = { id: string; name: string | null; topic: string; kind: "public" | "private" | "dm"; archived: boolean; company_id: string; created_at: string };
 export type Membership = { channel_id: string; user_id: string; last_read_at: string; muted: boolean; starred: boolean; notify: "default" | "all" | "mentions" | "nothing"; hidden_at?: string | null };
 // Recorded clips also carry their length in seconds
-export type Attachment = { name: string; path: string; size: number; type: string; duration?: number };
+// versions: earlier versions of a replaced file. expired: deleted by the workspace's file retention (no path)
+export type Attachment = { name: string; path: string; size: number; type: string; duration?: number; versions?: Attachment[]; expired?: boolean };
 export type Message = {
   id: string;
   channel_id: string;

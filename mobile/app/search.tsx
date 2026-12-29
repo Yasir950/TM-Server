@@ -4,6 +4,7 @@ import { Text, TextInput, MONO } from "@/components/Text";
 import { router } from "expo-router";
 import { supabase, displayName, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
+import { showsPlans } from "@/lib/runtime";
 import ResultCard from "@/components/ResultCard";
 import { Icon, channelIcon } from "@/components/Icon";
 import { Avatar, Empty, useColors, useField } from "@/components/ui";
@@ -30,14 +31,14 @@ const dayStart = (d: string, add = 0) => {
   return new Date(y, m - 1, day + add).toISOString();
 };
 
-const FILTERS = ["has:link", "has:file", "has:pin", "is:thread"];
+const FILTERS = ["has:link", "has:file", "type:image", "type:video", "type:pdf", "has:pin", "is:thread"];
 
 // Jump to a conversation or person, and full-text message search with the web app's modifiers:
 // from:@name in:#channel before:/after:/on:YYYY-MM-DD "exact phrase" -exclude has:link has:file has:pin is:thread
 export default function Search() {
   const C = useColors();
   const field = useField();
-  const { me, profiles, channels, memberships, channelTitle } = useChat();
+  const { me, profiles, channels, memberships, channelTitle, plan } = useChat();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [results, setResults] = useState<Message[] | null>(null);
@@ -72,6 +73,8 @@ export default function Search() {
       const on = take(/\bon:(\d{4}-\d{2}-\d{2})\b/i);
       if (on) q = q.gte("created_at", dayStart(on)).lt("created_at", dayStart(on, 1));
       if (take(/\bhas:file\b()/i) !== undefined) q = q.neq("attachments", "[]");
+      const type = take(/\btype:([\w.+-]+)/i)?.toLowerCase();
+      if (type) q = q.ilike("file_names", ["image", "video", "audio"].includes(type) ? `%|${type}/%` : `%.${type}|%`);
       if (take(/\bhas:link\b()/i) !== undefined) q = q.ilike("body", "%http%");
       if (take(/\bhas:pin\b()/i) !== undefined) q = q.not("pinned_at", "is", null);
       if (take(/\bis:thread\b()/i) !== undefined) q = q.not("parent_id", "is", null);
@@ -144,6 +147,7 @@ export default function Search() {
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={results ? <Text style={{ color: C.muted, paddingHorizontal: 16 }}>{`${results.length}${results.length === 50 ? "+" : ""} messages`}</Text> : undefined}
           ListEmptyComponent={results ? <Empty icon="search" text="No messages matched. Try fewer words, or modifiers like from:@name, in:#channel, has:link." /> : undefined}
+          ListFooterComponent={results && plan?.history_days ? <Text style={{ color: C.muted, fontSize: 12, textAlign: "center", padding: 16 }}>Search covers the last {plan.history_days} days. Older messages are kept{showsPlans ? " and come back on Pro ($5 per user a month)" : ""}.</Text> : undefined}
           renderItem={({ item }) => <ResultCard m={item} />}
         />
       )}

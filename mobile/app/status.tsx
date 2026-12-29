@@ -101,7 +101,7 @@ export default function Status() {
       {!!error && <Text style={{ color: C.red }}>{error}</Text>}
       <Button title={busy ? "Saving…" : "Save"} disabled={busy} onPress={() => save()} />
       {current && <GhostButton title="Clear status" onPress={() => save(true)} />}
-      <EmojiPicker visible={picker} onClose={() => setPicker(false)} onPick={setEmoji} />
+      <EmojiPicker plain visible={picker} onClose={() => setPicker(false)} onPick={setEmoji} />
     </ScrollView>
   );
 }

@@ -16,7 +16,7 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261103000000_push_notifications](../supabase/migrations/20261103000000_push_notifications.sql) | Web Push subscriptions and `push_config` |
 | [20261103010000_cancel_ring](../supabase/migrations/20261103010000_cancel_ring.sql) | Push to stop ringing when the caller hangs up |
 | [20261104000000_super_admin](../supabase/migrations/20261104000000_super_admin.sql) | Super admins (platform operators) |
-| [20261104010000_plans](../supabase/migrations/20261104010000_plans.sql) | Free/Pro/Enterprise plans, limits, usage, contact requests |
+| [20261104010000_plans](../supabase/migrations/20261104010000_plans.sql) | Plans (now Free and Pro), limits, usage, contact requests |
 | [20261104020000_projects_tasks](../supabase/migrations/20261104020000_projects_tasks.sql) | Projects, tasks, comments, activity |
 | [20261104030000_task_notifications](../supabase/migrations/20261104030000_task_notifications.sql) | In-app notifications and task assignment emails (`email_to`) |
 | [20261104040000_remove_users](../supabase/migrations/20261104040000_remove_users.sql) | Removing people |
@@ -157,7 +157,7 @@ Scheduled with pg_cron only if the extension is available (the migrations check 
 
 | Bucket | Public | Size limit | Types | Migration |
 | --- | --- | --- | --- | --- |
-| `attachments` | no | 50 MB, raised to 250 MB | any | 20261102000000, 20261104010000. Paths are `<channel id>/<uuid>/<name>` |
+| `attachments` | no | 50 MB, raised to 1 GB | any | 20261102000000, 20261104010000. Paths are `<channel id>/<uuid>/<name>` |
 | `avatars` | yes | 5 MB | jpeg, png, webp | 20261102050000 |
 | `screenshots` | no | 3 MB | jpeg | 20261217000000 |
 

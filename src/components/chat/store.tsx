@@ -4,10 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useEffectEvent, useM
 import type { Session } from "@supabase/supabase-js";
 import { supabase, friendlyError, setActiveCompany, displayName, withMentionNames, inDnd, meetingEnd, meetingLive, mentionsMe, type Channel, type Company, type Meeting, type Member, type Membership, type Message, type Plan, type Profile, type Project, type AppNotification } from "@/lib/supabase";
 import { APP_NAME, CALL, call } from "@/lib/brand";
+import { setCustomEmoji } from "@/lib/emoji";
 import { plainText, timeOf } from "@/lib/format";
 import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
 import { askConfirm, LoadingScreen, showAlert } from "../ui";
+import { promptUpgrade } from "./Upgrade";
 import { emitResync, onResync } from "./useMessages";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
@@ -236,7 +238,9 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [memberships, setMemberships] = useState<Record<string, Membership>>({});
   const [dmMembers, setDmMembers] = useState<Record<string, string[]>>({});
   const [unread, setUnread] = useState<Unread>({});
-  const [threadUnread, setThreadUnread] = useState<ThreadUnread>({});
+  const [allThreadUnread, setThreadUnread] = useState<ThreadUnread>({});
+  // Only this workspace's threads, like the conversations: thread_unreads() may answer for all of the person's workspaces
+  const threadUnread = useMemo(() => Object.fromEntries(Object.entries(allThreadUnread).filter(([, t]) => memberships[t.channelId])), [allThreadUnread, memberships]);
   const [previews, setPreviews] = useState<Record<string, Preview>>({});
   const [online, setOnline] = useState<Set<string>>(new Set());
   const [away, setAway] = useState<Set<string>>(new Set());
@@ -275,8 +279,19 @@ export function ChatProvider({ session, children }: { session: Session; children
   // Names of huddles this user was invited to in conversations they can't see
   const [huddleTitles, setHuddleTitles] = useState<Record<string, string>>({});
   const [company, setCompany] = useState<Company | null>(null);
-  const [plans, setPlans] = useState<Record<string, Plan>>({});
-  const plan = company ? (plans[company.plan] ?? null) : null;
+  // Kept with the company it belongs to, so a switch never shows the last workspace's limits
+  const [planRow, setPlanRow] = useState<{ company: string; plan: Plan } | null>(null);
+  const plan = company && planRow?.company === company.id ? planRow.plan : null;
+  const planEnds = plan?.trial_ends_at ?? plan?.grace_ends_at;
+  // Pro: the workspace's own name and color in place of Workchime's
+  const brandName = (plan?.branding && company?.name) || APP_NAME;
+  const brandColor = (plan?.branding && company?.brand_color) || null;
+  useEffect(() => {
+    if (!brandColor) return;
+    const root = document.documentElement.style;
+    root.setProperty("--tm-rail", brandColor);
+    return () => void root.removeProperty("--tm-rail");
+  }, [brandColor]);
   const [needsPick, setNeedsPick] = useState(false);
   // Read by the realtime handlers, which outlive the render that set it
   const needsPickRef = useRef(needsPick);
@@ -433,6 +448,11 @@ export function ChatProvider({ session, children }: { session: Session; children
       Object.fromEntries((data ?? []).map((r: { company_id: string; unread_channels: number; mentions: number }) => [r.company_id, { unread: Number(r.unread_channels), mentions: Number(r.mentions) }])),
     );
   }, []);
+  // Batched, for events that may belong to another workspace
+  const refreshCompanyUnread = useCallback(() => {
+    clearTimeout(companyUnreadTimer.current);
+    companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
+  }, [loadCompanyUnread]);
 
   // The workspace this tab shows. A person can belong to several. The one launched last on this device is remembered
   // (localStorage, and sessionStorage so each tab keeps its own); signing in or out forgets it
@@ -504,16 +524,17 @@ export function ChatProvider({ session, children }: { session: Session; children
       setProjectId(null);
       setTaskId(null);
     }
-    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: dir }, , { data: planRows }, , { data: blockRows }] = await Promise.all([
+    const [{ data: profs }, { data: allMems }, { data: counts }, { data: prev }, { data: dir }, , { data: planData }, , { data: blockRows }, { data: emojiRows }] = await Promise.all([
       supabase.from("profiles").select("*"),
       supabase.from("channel_members").select("*").eq("user_id", uid),
       supabase.rpc("unread_counts"),
       supabase.rpc("channel_previews"),
       supabase.rpc("company_directory"),
       loadThreadUnread(),
-      supabase.from("plans").select("*"),
+      supabase.rpc("workspace_plan"),
       loadCompanyUnread(),
       supabase.from("user_blocks").select("blocked_id"),
+      supabase.from("custom_emoji").select("name, url").eq("company_id", co ?? crypto.randomUUID()).order("name"),
     ]);
     // Super admins get every conversation in the company so they can open any of them; the sidebar still lists only their own
     const chanQuery = supabase.from("channels").select("*").eq("company_id", co ?? crypto.randomUUID());
@@ -537,7 +558,9 @@ export function ChatProvider({ session, children }: { session: Session; children
     if (blockRows) setBlockedIds(new Set(blockRows.map((b) => b.blocked_id as string)));
     setCompanies(mine);
     setCompany(mine.find((c) => c.id === co) ?? null);
-    setPlans(Object.fromEntries(((planRows ?? []) as Plan[]).map((p) => [p.id, p])));
+    if (emojiRows) setCustomEmoji(Object.fromEntries(emojiRows.map((e) => [e.name as string, e.url as string])));
+    // A failed fetch keeps the plan we have
+    if (planData && co) setPlanRow({ company: co, plan: planData as Plan });
     setMembers(dirMap);
     // The database treats super admins as owner of every company
     setProfiles(
@@ -595,6 +618,14 @@ export function ChatProvider({ session, children }: { session: Session; children
     },
     [reload, resetNavigation, remember],
   );
+
+  // A trial or a payment's grace period runs out while the app is open: pick up the new limits then
+  useEffect(() => {
+    if (!planEnds) return;
+    // setTimeout overflows past ~24.8 days
+    const t = setTimeout(reload, Math.min(Math.max(Date.parse(planEnds) - Date.now(), 0) + 2000, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [planEnds, reload]);
 
   // One workspace at a time, as in Slack: opening another one starts the app over in it (a fresh page), so nothing of
   // the one before (realtime rooms, a call, open panes, half-loaded data) carries over. `search` is a link to open there.
@@ -942,8 +973,7 @@ export function ChatProvider({ session, children }: { session: Session; children
         // Somewhere else, maybe another workspace, or nothing launched yet: refresh the badges (batched)
         if (!mem || needsPickRef.current) {
           if (msg.user_id !== uid || msg.bot_name) {
-            clearTimeout(companyUnreadTimer.current);
-            companyUnreadTimer.current = setTimeout(loadCompanyUnread, 1500);
+            refreshCompanyUnread();
           }
           return;
         }
@@ -974,6 +1004,8 @@ export function ChatProvider({ session, children }: { session: Session; children
       .on("postgres_changes", { event: "*", schema: "public", table: "thread_reads", filter: `user_id=eq.${uid}` }, ({ new: r }) => {
         const id = (r as { message_id?: string }).message_id;
         if (id) setThreadUnread((t) => (t[id] ? Object.fromEntries(Object.entries(t).filter(([k]) => k !== id)) : t));
+        // It may be another workspace's thread
+        refreshCompanyUnread();
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "channels" }, ({ new: c }) =>
         setChannels((cs) => (cs[(c as Channel).id] ? { ...cs, [(c as Channel).id]: c as Channel } : cs)),
@@ -1004,7 +1036,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     return () => {
       supabase.removeChannel(db);
     };
-  }, [uid, reload, setActive, loadThreadUnread, loadCompanyUnread, pushToast]);
+  }, [uid, reload, setActive, loadThreadUnread, refreshCompanyUnread, pushToast]);
 
   // Catch-up: anything that happened while Realtime was down (sleep, network change, server restart) is fetched
   // again once it is back, instead of waiting for a reload. The status callback above only covers that channel;
@@ -1287,16 +1319,18 @@ export function ChatProvider({ session, children }: { session: Session; children
         const n = row as AppNotification;
         setAllNotifications((ns) => (ns.some((x) => x.id === n.id) ? ns : [n, ...ns]));
         announce(n);
+        refreshCompanyUnread();
       })
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) =>
-        setAllNotifications((ns) => ns.map((x) => (x.id === (row as AppNotification).id ? (row as AppNotification) : x))),
-      )
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "notifications", filter: `user_id=eq.${uid}` }, ({ new: row }) => {
+        setAllNotifications((ns) => ns.map((x) => (x.id === (row as AppNotification).id ? (row as AppNotification) : x)));
+        refreshCompanyUnread();
+      })
       .subscribe();
     return () => {
       offResync();
       supabase.removeChannel(ch);
     };
-  }, [uid, pushToast]);
+  }, [uid, pushToast, refreshCompanyUnread]);
 
   const notifications = useMemo(() => allNotifications.filter((n) => !n.company_id || n.company_id === companyId), [allNotifications, companyId]);
 
@@ -1385,10 +1419,11 @@ export function ChatProvider({ session, children }: { session: Session; children
   const setHuddle = useCallback(
     (channelId: string | null, video = false) => {
       // Hanging up before anyone answered stops the ringing on their end
-      // Calls are capped by the plan (Free: 1:1); joining a full call is refused here
-      const cap = plan?.max_call_participants;
+      // Calls are capped by the plan; joining a full call is refused here (and by join_call)
+      const cap = plan ? Math.min(plan.max_call_participants ?? Infinity, plan.call_capacity) : null;
       if (channelId && channelId !== huddle && cap && !(huddles[channelId] ?? []).includes(uid) && (huddles[channelId]?.length ?? 0) >= cap) {
-        showAlert(`This call is full. The ${plan?.name} plan allows up to ${cap} people in a call${plan?.id === "free" ? "; upgrade to Pro for group calls" : ""}.`);
+        if (plan?.id === "free") promptUpgrade("call_size");
+        else showAlert(`This call is full. Calls can hold up to ${cap} people right now.`, "This call is full");
         return;
       }
       const ringingNow = Object.keys(rung);
@@ -1467,8 +1502,8 @@ export function ChatProvider({ session, children }: { session: Session; children
     const mentions =
       Object.entries(unread).reduce((n, [id, u]) => n + (memberships[id]?.muted ? 0 : u.mentions), 0) + threads.reduce((n, t) => n + t.mentions, 0);
     const any = Object.entries(unread).some(([id, u]) => u.unread && !memberships[id]?.muted) || threads.length > 0;
-    document.title = `${mentions ? `(${mentions}) ` : any ? "• " : ""}${APP_NAME}`;
-  }, [unread, threadUnread, memberships]);
+    document.title = `${mentions ? `(${mentions}) ` : any ? "• " : ""}${brandName}`;
+  }, [unread, threadUnread, memberships, brandName]);
 
   const channelTitle = useCallback(
     (c?: Channel) => {

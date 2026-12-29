@@ -6,7 +6,7 @@ import ContactForm, { ContactFormFromUrl } from "@/components/site/ContactForm";
 
 export const metadata: Metadata = {
   title: "Contact us",
-  description: `Talk to the ${APP_NAME} team about Enterprise plans, pricing or anything else.`,
+  description: `Talk to the ${APP_NAME} team about plans, pricing or anything else.`,
 };
 
 export default function Contact() {
@@ -20,10 +20,9 @@ export default function Contact() {
             Tell us what you need and we&apos;ll get back to you by email, usually within one business day.
           </p>
           <ul className="mt-10 space-y-4 text-[15px]">
-            <Check>Enterprise plans with custom limits and contracts</Check>
             <Check>Help choosing between Free and Pro</Check>
             <Check>Migrating your team from another chat tool</Check>
-            <Check>Nonprofit and education pricing</Check>
+            <Check>Getting started with a larger team</Check>
           </ul>
         </div>
         {/* The query string is only known in the browser; the static page shows the general form until then */}

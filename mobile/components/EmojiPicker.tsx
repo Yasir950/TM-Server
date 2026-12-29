@@ -1,17 +1,20 @@
 import { useState } from "react";
 import { useMemo } from "react";
 import { useColors, type Palette } from "@/lib/theme";
-import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, Image, Modal, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { KeyboardArea } from "@/lib/keyboard";
+import { useCustomEmoji } from "@/lib/emoji";
 
 // A compact picker; the keyboard's emoji key covers anything not listed (type it into search and tap Use)
 const EMOJI = "😀 😃 😄 😁 😆 😅 🤣 😂 🙂 😉 😊 😇 🥰 😍 🤩 😘 😋 😛 😜 🤪 🤗 🤔 🤐 😐 😑 😶 😏 😒 🙄 😬 😌 😔 😪 😴 😷 🤒 🤯 🥳 😎 🤓 😕 😟 😮 😲 😳 🥺 😢 😭 😱 😤 😡 👍 👎 👌 ✌️ 🤞 🤝 👏 🙌 🙏 💪 👀 👋 ✋ 👉 👈 ☝️ 👆 👇 ❤️ 🧡 💛 💚 💙 💜 🖤 💔 💯 ✅ ❌ ⚠️ ❓ ❗ 🔥 ✨ ⭐ 🎉 🎊 🎁 🏆 🚀 💡 📌 📎 📅 ⏰ ☕ 🍕 🍰 🍻 🌟 🌈 ☀️ 🌧️ ⚡ 💤 💬 👑 🙈 🙉 🙊 🐛 🤖 💻 📈 📉 💰".split(" ");
 
-export default function EmojiPicker({ visible, onClose, onPick }: { visible: boolean; onClose: () => void; onPick: (e: string) => void }) {
+export default function EmojiPicker({ visible, onClose, onPick, plain }: { plain?: boolean; visible: boolean; onClose: () => void; onPick: (e: string) => void }) {
   const C = useColors();
   const s = useStyles();
   const [own, setOwn] = useState("");
+  const all = useCustomEmoji();
+  const custom = plain ? {} : all;
   const pick = (e: string) => {
     onPick(e);
     setOwn("");
@@ -32,6 +35,17 @@ export default function EmojiPicker({ visible, onClose, onPick }: { visible: boo
           )}
         </View>
         <FlatList
+          ListHeaderComponent={
+            Object.keys(custom).length ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingVertical: 6 }}>
+                {Object.entries(custom).map(([name, url]) => (
+                  <Pressable key={name} onPress={() => pick(`:${name}:`)} accessibilityRole="button" accessibilityLabel={name}>
+                    <Image source={{ uri: url }} style={{ width: 30, height: 30 }} />
+                  </Pressable>
+                ))}
+              </View>
+            ) : undefined
+          }
           data={EMOJI}
           numColumns={8}
           keyExtractor={(e) => e}

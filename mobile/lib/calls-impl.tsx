@@ -9,13 +9,15 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { showsPlans } from "@/lib/runtime";
 import { supabase, displayName, inDnd, keepAuthForCall, meetingEnd, meetingLive, WEB_URL } from "./supabase";
 import { useChat } from "./store";
+import { friendlyError, PRO_LIFTS_IT } from "./errors";
 import { answerSystemCall, endSystemCall, onSystemAnswer, onSystemHangup, startOngoingCall, stopOngoingCall, systemRinging } from "./callkit";
 
 // Meet calls, compatible with the web and desktop apps (src/components/chat/Huddle.tsx and store.tsx):
 // mesh WebRTC over Supabase Realtime. Room huddle:<channel>, one presence entry per device, the lower key offers,
 // three fixed transceivers [mic, screen, camera] swapped with replaceTrack. Rings travel on the company's private "huddles:<company>" room.
 
-type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean };
+// recording: someone's desktop or web app is recording the call; phones can't, but show it
+type State = { muted: boolean; sharing: boolean; camera: boolean; hand: boolean; recording?: boolean };
 // cid names the sender's connection, so a fresh one (after a drop) is told apart from the old one; reset asks the
 // other side to drop its connection and call again (same signals as the web app's Huddle.tsx)
 type Signal = { from: string; to: string; sdp?: { type: string; sdp: string }; ice?: object; cid?: string; reset?: boolean };
@@ -234,10 +236,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   const join = useCallback(
     (channelId: string | null, video = false) => {
-      // Calls are capped by the plan (Free: 1:1)
-      const cap = plan?.max_call_participants;
+      // Calls are capped by the plan (and by what a call can carry); join_call refuses too
+      const cap = plan ? Math.min(plan.max_call_participants ?? Infinity, plan.call_capacity) : null;
       if (channelId && channelId !== huddle && cap && !(huddles[channelId] ?? []).includes(uid) && (huddles[channelId]?.length ?? 0) >= cap) {
-        Alert.alert("This call is full", `The ${plan?.name} plan allows up to ${cap} people in a call${plan?.id === "free" && showsPlans ? "; upgrade to Pro for group calls" : ""}.`);
+        Alert.alert("This call is full", `Calls in this workspace can hold up to ${cap} people${plan?.id === "free" && showsPlans ? ` on the Free plan. ${PRO_LIFTS_IT}` : "."}`);
         return;
       }
       // Hanging up before anyone answered stops the ringing on their end
@@ -325,7 +327,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   // How many people are still being rung, and whether the last one to leave the ringing said no (each decline takes
   // someone off `rung` and sets the "X declined" notice)
-  const engine = useEngine(huddle, uid, () => setHuddle(null), Object.keys(rung).length, !!notice?.endsWith(" declined"), startVideo);
+  const engine = useEngine(huddle, uid, () => setHuddle(null), Object.keys(rung).length, !!notice?.endsWith(" declined"), plan?.group_screen_share !== false, startVideo);
 
   const value = useMemo<CallState>(
     () => ({ huddle, huddles, ring, setRing, notice, join, dismissRing, invite, callName, ...engine }),
@@ -337,7 +339,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 const FRONT_CAMERA = { audio: false, video: { facingMode: "user", width: 640, height: 480, frameRate: 24 } };
 
 // The WebRTC side of the current call
-function useEngine(channelId: string | null, uid: string, end: () => void, ringing: number, declinedNotice: boolean, startVideo: { current: boolean }) {
+function useEngine(channelId: string | null, uid: string, end: () => void, ringing: number, declinedNotice: boolean, groupShare: boolean, startVideo: { current: boolean }) {
   const [present, setPresent] = useState<Record<string, State>>({});
   const [remotes, setRemotes] = useState<Record<string, (MediaStream | null)[]>>({});
   const [local, setLocal] = useState<(MediaStream | null)[]>([null, null, null]);
@@ -390,8 +392,16 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
     // The server keeps a list of who is in the call (join_call): it enforces the plan's call size and logs the call
     // if the last person is cut off. Re-sent every 20 s; there is no page unload on a phone, so a killed app simply
     // stops sending and the server's close_stale_calls cleans up. A deliberate leave (cleanup below) calls leave_call.
-    const heartbeat = () => supabase.rpc("join_call", { p_channel: channelId, p_key: self });
-    const admitted = heartbeat().then((r) => r);
+    const heartbeat = async () => {
+      const r = await supabase.rpc("join_call", { p_channel: channelId, p_key: self });
+      // Free: group calls have a time limit, kept by the server so everyone leaves together
+      if (!closed && (r.data as { over?: boolean } | null)?.over) {
+        Alert.alert("This call has ended", `Group calls in this workspace last up to 30 minutes${showsPlans ? " on the Free plan" : ""}. One-to-one calls are never cut off.`);
+        endRef.current();
+      }
+      return r;
+    };
+    const admitted = heartbeat();
     let beat: ReturnType<typeof setInterval> | undefined;
     let appBeat: { remove: () => void } | undefined;
 
@@ -507,7 +517,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
         if (typeof m?.since === "number") start = Math.min(start, m.since);
         attended.add(key.split(":")[0]);
         if (Array.isArray(m?.people)) for (const id of m.people) if (typeof id === "string") attended.add(id);
-        if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand };
+        if (key !== self) others[key] = { muted: !!m?.muted, sharing: !!m?.sharing, camera: !!m?.camera, hand: !!m?.hand, recording: !!m?.recording };
       }
       for (const [key, t] of lost) {
         if (others[key]) {
@@ -597,7 +607,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
       const { error: refused } = await admitted;
       if (closed) return;
       if (refused?.message.startsWith("This call is full")) {
-        Alert.alert("This call is full", showsPlans ? refused.message : refused.message.replace(/; upgrade[^.]*/, ""));
+        Alert.alert("This call is full", friendlyError(refused));
         return endRef.current();
       }
       beat = setInterval(() => heartbeat().then(), 20_000);
@@ -750,6 +760,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
     cameraPaused.current = false;
   }, [channelId]);
 
+  const noShareRef = useRef(false);
   const stopShare = useCallback(() => {
     if (!state.current.sharing && !tracks.current[SCREEN]) return;
     tracks.current[SCREEN]?.stop();
@@ -763,6 +774,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
   const shareScreen = useCallback(
     async (showPicker?: () => void) => {
       if (state.current.sharing) return stopShare();
+      if (noShareRef.current) return Alert.alert("Screen sharing", `In this workspace screens can be shared in one-to-one calls${showsPlans ? ". Group calls need Pro" : ""}.`);
       try {
         if (Platform.OS === "ios") showPicker?.();
         const screen = await mediaDevices.getDisplayMedia({});
@@ -808,6 +820,14 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
     [channelId, selfKey, uid, mine, local, present, remotes, reactions],
   );
 
+  // Without screen sharing in group calls (Free): your own share stops when a third person joins, and others' aren't shown
+  const noShare = !groupShare && new Set(people.map((p) => p.user)).size > 2;
+  useEffect(() => {
+    noShareRef.current = noShare;
+    if (noShare) stopShare();
+  }, [noShare, stopShare]);
+  const shown = useMemo(() => (noShare ? people.map((p) => (p.state.sharing ? { ...p, state: { ...p.state, sharing: false } } : p)) : people), [noShare, people]);
+
   // What the call screen says under the title; "Declined" and "No answer" are about the first call out only
   const status: CallStatus = calling
     ? "calling"
@@ -820,7 +840,7 @@ function useEngine(channelId: string | null, uid: string, end: () => void, ringi
           : people.length > 1 ? "connected" : "waiting";
 
   return useMemo(
-    () => ({ people, connectedAt, error, me: mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen, status, linkDown, peerLost }),
-    [people, connectedAt, error, mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen, status, linkDown, peerLost],
+    () => ({ people: shown, connectedAt, error, me: mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen, status, linkDown, peerLost }),
+    [shown, connectedAt, error, mine, speaker, toggle, setSpeaker, flipCamera, react, shareScreen, status, linkDown, peerLost],
   );
 }

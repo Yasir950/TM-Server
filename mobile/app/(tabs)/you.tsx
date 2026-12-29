@@ -65,6 +65,7 @@ export default function You() {
       <Row icon="clock" text="Reminders" onPress={() => router.push("/reminders")} />
       {company && <Row icon="briefcase" text={`${company.name} · people & invites`} onPress={() => router.push("/company")} />}
       {company && isAdmin(me) && <Row icon="tool" text="Admin" onPress={() => router.push("/admin")} />}
+      {company && <Row icon="message-square" text="Contact support" onPress={() => router.push("/support")} />}
       {superAdmin && <Row icon="shield" text="Super admin" onPress={() => router.push("/super-admin")} />}
       {switchWorkspace && <Row icon="repeat" text={`Switch workspace${elsewhere ? ` · new in ${elsewhere}` : ""}`} onPress={switchWorkspace} />}
       <View style={{ padding: 20 }}>

@@ -14,11 +14,11 @@ type Stats = { companies: number; companies_30d: number; users: number; users_30
 type CompanyRow = { id: string; name: string; handle: string; created_at: string; owner_name: string | null; owner_email: string | null; members: number; channels: number; messages: number; messages_7d: number; last_activity: string | null; plan: PlanId; upgrade_requested_at: string | null; storage_bytes: number };
 type ChannelRow = { id: string; name: string | null; kind: "public" | "private" | "dm"; archived: boolean; members: number; messages: number; last_activity: string | null; people: string | null };
 type UserRow = { id: string; full_name: string; username: string; avatar_url: string | null; email: string; created_at: string; last_sign_in_at: string | null; super_admin: boolean; companies: { id: string; name: string; role: Role; status: "active" | "deactivated" }[] };
-type Request = { id: string; kind: "sales" | "upgrade" | "general"; name: string; email: string; company: string; team_size: string; message: string; handled_at: string | null; created_at: string };
+type Request = { id: string; kind: "sales" | "upgrade" | "general" | "support"; name: string; email: string; company: string; team_size: string; message: string; handled_at: string | null; created_at: string };
 
 const fmtDate = (d: string | null) => (d ? new Date(d).toLocaleDateString(undefined, { dateStyle: "medium" }) : "–");
 const num = (n: number | undefined) => (n ?? 0).toLocaleString();
-const KIND_LABEL = { sales: "Enterprise", upgrade: "Upgrade", general: "Question" } as const;
+const KIND_LABEL = { sales: "Sales", upgrade: "Upgrade", general: "Question", support: "Support" } as const;
 const ask = (title: string, msg: string, go: () => void) =>
   Alert.alert(title, msg, [
     { text: "Cancel", style: "cancel" },
@@ -156,7 +156,6 @@ function Companies({ notify }: { notify: (s: string) => void }) {
                 options={[
                   { value: "free", label: "Free" },
                   { value: "pro", label: "Pro" },
-                  { value: "enterprise", label: "Enterprise" },
                 ]}
                 onChange={(p) => setPlan(c, p)}
               />
@@ -262,7 +261,7 @@ function Users({ notify }: { notify: (s: string) => void }) {
     });
   const removeFrom = (u: UserRow, c: UserRow["companies"][number]) =>
     ask(`Remove ${nameOf(u)} from ${c.name}?`, "", async () => {
-      const { error } = await supabase.rpc("remove_member", { p_user: u.id, p_company: c.id });
+      const { error } = await supabase.rpc("remove_member", { p_user: u.id, p_company: c.id, p_now: true });
       notify(error ? error.message : `${nameOf(u)} removed from ${c.name}`);
       if (!error) await Promise.all([load(), reload()]);
     });

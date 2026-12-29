@@ -8,6 +8,7 @@ import Auth, { DesktopSignIn } from "@/components/Auth";
 import { LoadingScreen } from "@/components/ui";
 import { ChatProvider } from "@/components/chat/store";
 import Chat from "@/components/chat/Chat";
+import { SecurityGate } from "@/components/chat/Security";
 import { getDomainSection, getDomainUrls, isAdminLocation } from "@/lib/domains";
 import { useApplyTheme } from "@/lib/theme";
 
@@ -169,8 +170,10 @@ function Home() {
   // Desktop builds with browser sign-in show only a sign-in button; older ones keep the form
   if (!session) return window.workchime?.signIn ? <DesktopSignIn /> : <Auth key={params.has("signup") ? "signup" : "signin"} signup={params.has("signup")} />;
   return (
-    <ChatProvider key={session.user.id} session={session}>
-      <Chat />
-    </ChatProvider>
+    <SecurityGate key={session.user.id}>
+      <ChatProvider session={session}>
+        <Chat />
+      </ChatProvider>
+    </SecurityGate>
   );
 }

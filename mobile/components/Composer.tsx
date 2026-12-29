@@ -15,7 +15,8 @@ import { resolveMentions } from "@/lib/format";
 import { CHANNEL_ONLY, COMMANDS, runCommand } from "@/lib/commands";
 import { draftKey as draftKeyFor, writeDraft } from "@/lib/drafts";
 import { friendlyError } from "@/lib/errors";
-import { Avatar, useColors } from "./ui";
+import { Avatar, Button, useColors } from "./ui";
+import WhenPicker from "./WhenPicker";
 import { Icon } from "./Icon";
 
 type Pending = { uri: string; name: string; type: string; size: number; duration?: number };
@@ -48,6 +49,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
   const [alsoSend, setAlsoSend] = useState(false);
   const [sending, setSending] = useState(false);
   const [attachSheet, setAttachSheet] = useState(false);
+  const [sendAt, setSendAt] = useState<Date | null>(null);
   const [notice, setNotice] = useState("");
   // Why a file couldn't be attached; cleared when the attachments change
   const [error, setError] = useState("");
@@ -200,8 +202,9 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
           throw new Error(`${f.name} is ${fmtBytes(size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(plan.max_file_bytes)}.`);
         const path = `${channelId}/${randomUUID()}/${storageName(f.name)}`;
         const { error } = await supabase.storage.from("attachments").upload(path, data, { contentType: f.type });
-        if (error && /row-level security|policy/i.test(error.message))
-          throw new Error(`Your company has used all of its file storage${plan ? ` on the ${plan.name} plan` : ""}. An admin can free up space${showsPlans ? " or upgrade" : ""}.`);
+        // Within the file size limit, so a refusal is the workspace's storage (Storage passes on only the code)
+        if (error && /row-level security|policy|storage_full|code: 22023/i.test(error.message))
+          throw new Error(`This workspace has used all of its file storage${showsPlans && plan?.id === "free" ? ". Pro has 100 GB per member for $5 per user a month, and the workspace owner can upgrade in the web app" : ""}.`);
         if (error) throw error;
         attachments.push({ name: f.name, path, size, type: f.type, ...(f.duration ? { duration: f.duration } : {}) });
       }
@@ -225,6 +228,24 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
       setSending(false);
     }
   }
+
+  // Hold Send to pick a time (Pro)
+  const schedule = () => {
+    if (parentId || !text.trim() || text.trim().startsWith("/")) return;
+    if (plan?.scheduled_messages === false) return setError(showsPlans ? "Scheduled messages are part of Pro." : "Scheduled messages aren't available in this workspace.");
+    if (files.length) return setError("Files can't be scheduled yet. Remove them, or send the message now.");
+    setSendAt(new Date(Date.now() + 3600_000));
+  };
+  const saveScheduled = async () => {
+    const r = resolveMentions(text.trim(), Object.values(profiles));
+    const { error } = await supabase
+      .from("scheduled_messages")
+      .insert({ channel_id: channelId, user_id: me.id, body: r.body, mentions: r.ids.filter((id) => id !== me.id), send_at: sendAt!.toISOString() });
+    if (error) return Alert.alert("Couldn't schedule", friendlyError(error));
+    setNotice(`Scheduled for ${sendAt!.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}. Change it under Reminders.`);
+    setSendAt(null);
+    setText("");
+  };
 
   const canSend = !!text.trim() || files.length > 0;
   return (
@@ -312,7 +333,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
           onSelectionChange={(e) => setCaret(e.nativeEvent.selection.end)}
         />
         {(canSend || sending) && !rec.isRecording ? (
-          <Pressable onPress={send} disabled={sending} style={[s.send, sending && { opacity: 0.5 }]} accessibilityRole="button" accessibilityLabel={sending ? "Sending" : "Send message"} accessibilityState={{ disabled: sending, busy: sending }}>
+          <Pressable onPress={send} onLongPress={schedule} accessibilityHint="Hold to schedule" disabled={sending} style={[s.send, sending && { opacity: 0.5 }]} accessibilityRole="button" accessibilityLabel={sending ? "Sending" : "Send message"} accessibilityState={{ disabled: sending, busy: sending }}>
             <Text style={{ color: "#fff", fontWeight: "700" }}>{sending ? "…" : "Send"}</Text>
           </Pressable>
         ) : (
@@ -321,6 +342,14 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
           </Pressable>
         )}
       </View>
+      <Modal visible={!!sendAt} transparent animationType="slide" onRequestClose={() => setSendAt(null)}>
+        <Pressable style={s.backdrop} onPress={() => setSendAt(null)} accessibilityLabel="Cancel" />
+        <View style={[s.sheet, { paddingHorizontal: 20, gap: 12 }]}>
+          <Text style={{ fontSize: 17, fontWeight: "800", paddingTop: 8 }}>Schedule message</Text>
+          {sendAt && <WhenPicker value={sendAt} onChange={setSendAt} />}
+          <Button title="Schedule" onPress={saveScheduled} />
+        </View>
+      </Modal>
       <Modal visible={attachSheet} transparent animationType="slide" onRequestClose={() => setAttachSheet(false)}>
         <Pressable style={s.backdrop} onPress={() => setAttachSheet(false)} accessibilityLabel="Cancel" />
         <View style={s.sheet}>

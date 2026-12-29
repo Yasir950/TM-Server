@@ -6,7 +6,10 @@ const { STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: secret } = process.env;
 if (!key?.includes("_test_")) throw new Error("STRIPE_SECRET_KEY must be a sandbox (test) key");
 if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not set");
 const target = process.argv[2] ?? "http://localhost:3000/api/billing/webhook";
-const types = ["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"];
+const types = [
+  "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted", "customer.subscription.paused", "customer.subscription.resumed",
+  "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required", "checkout.session.completed",
+];
 const stripe = new Stripe(key);
 const since = Math.floor(Date.now() / 1000) - 60;
 const done = new Set();

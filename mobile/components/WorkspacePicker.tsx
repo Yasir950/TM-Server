@@ -59,7 +59,7 @@ export function WorkspacePicker() {
           const badge = companyUnread[c.id];
           return (
             <View key={c.id} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderTopWidth: i ? 1 : 0, borderColor: C.line }}>
-              {c.logo_url ? (
+              {c.logo_url && c.plan !== "free" ? (
                 <Image source={{ uri: c.logo_url }} style={{ width: 44, height: 44, borderRadius: 10 }} />
               ) : (
                 <View style={{ width: 44, height: 44, borderRadius: 10, backgroundColor: C.blue, alignItems: "center", justifyContent: "center" }}>
@@ -72,7 +72,7 @@ export function WorkspacePicker() {
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   {c.id in counts && <Text style={{ color: C.muted, fontSize: 13 }}>{`${counts[c.id]} ${counts[c.id] === 1 ? "member" : "members"}`}</Text>}
-                  {badge?.mentions ? <Badge n={badge.mentions} /> : badge?.unread ? <Text style={{ fontSize: 13, fontWeight: "600", color: C.blue }}>New messages</Text> : null}
+                  {badge?.mentions ? <Badge n={badge.mentions} /> : badge?.unread ? <Text style={{ fontSize: 13, fontWeight: "600", color: C.blue }}>New activity</Text> : null}
                 </View>
               </View>
               <Pressable

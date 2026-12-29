@@ -130,6 +130,14 @@ export type Profile = {
 export type Role = "owner" | "admin" | "member" | "guest";
 
 export const isAdmin = (p?: Profile) => p?.role === "owner" || p?.role === "admin";
+// The same rule as role_can() in the database, so nobody is shown a button that will be refused. A Free workspace has no
+// roles or permissions to set: everyone but the owner is a member there, and channels are open to all members.
+const NEEDS = { create_channels: "member", remove_members: "admin", change_settings: "admin" };
+export function can(p: Profile, c: Company | null | undefined, what: keyof typeof NEEDS) {
+  const need = (c?.plan !== "free" && c?.permissions?.[what]) || NEEDS[what];
+  return p.role === "owner" || (p.role === "admin" && need !== "owner") || (p.role === "member" && need === "member");
+}
+export const OWNER_ONLY = "Only the owner can change this workspace's settings.";
 
 export type Company = {
   id: string;
@@ -151,16 +159,60 @@ export type Company = {
   plan_changed_at: string | null;
   upgrade_requested_at: string | null;
   retention_days: number | null;
+  file_retention_days: number | null;
+  // The lowest role that may do each thing (role_can() in the database); missing ones have their default
+  permissions: { create_channels?: string; remove_members?: string; change_settings?: string };
+  require_2fa: boolean;
+  require_sso: "google" | "azure" | null;
+  brand_color: string | null;
 };
 
-// A row of public.plans (supabase/migrations/*_plans.sql): null limits are unlimited
-export type PlanId = "free" | "pro" | "enterprise";
+// The current workspace's plan, from workspace_plan(): its row of public.plans (null limits are unlimited) plus where
+// the workspace stands. The database enforces all of it; the app only shows it.
+export type PlanId = "free" | "pro";
+export type PlanState = "free" | "trial" | "active" | "grace" | "downgraded";
 export type Plan = {
+  state: PlanState;
+  // Pro given by Workchime, without a subscription
+  complimentary: boolean;
+  trial_ends_at: string | null;
+  grace_ends_at: string | null;
+  // For admins: someone removed now keeps access until then (null: it ends at once)
+  paid_until: string | null;
+  // The owner can start the workspace's one free trial
+  can_start_trial: boolean;
+  // False for people beyond the member limit after a downgrade: they read, but can't post
+  can_post: boolean;
+  // People one call can carry technically, whatever the plan
+  call_capacity: number;
+  members: number;
+  channels: number;
   id: PlanId;
   name: string;
-  price_cents: number | null;
+  price_cents: number;
+  price_year_cents: number;
   max_members: number | null;
+  max_channels: number | null;
+  included_guests: number;
+  // The whole workspace's quota: on Pro it grows with the paid seats
   storage_bytes: number | null;
+  storage_per_seat: boolean;
+  edit_window_minutes: number | null;
+  max_group_call_minutes: number | null;
+  group_screen_share: boolean;
+  call_recording: boolean;
+  meeting_scheduling: boolean;
+  scheduled_messages: boolean;
+  reminders: boolean;
+  custom_emoji: boolean;
+  file_versions: boolean;
+  roles: boolean;
+  sso: boolean;
+  two_factor: boolean;
+  data_export: boolean;
+  branding: boolean;
+  provisioning: boolean;
+  priority_support: boolean;
   max_file_bytes: number | null;
   history_days: number | null;
   purge_days: number | null;
@@ -192,6 +244,9 @@ export type Member = {
   joined_at: string;
   invited_by: string | null;
   last_sign_in_at: string | null;
+  // Removed or deactivated, with access until the end of the period already paid for
+  leaves_at: string | null;
+  leaves_how: "removed" | "deactivated" | null;
 };
 
 // Uploads an image to the public avatars bucket and returns its URL
@@ -317,7 +372,9 @@ export type Membership = {
 };
 
 // Recorded clips also carry their length in seconds and a 0-1 waveform (voice only)
-export type Attachment = { name: string; path: string; size: number; type: string; duration?: number; peaks?: number[] };
+// at and versions: a file that was replaced keeps its earlier versions, newest first. expired: deleted by the
+// workspace's file retention (then there is no path).
+export type Attachment = { name: string; path: string; size: number; type: string; duration?: number; peaks?: number[]; at?: string; versions?: Attachment[]; expired?: boolean };
 
 export type Message = {
   id: string;

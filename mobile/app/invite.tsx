@@ -3,7 +3,8 @@ import { ScrollView, Share, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { supabase, isAdmin, webAppUrl, WEB_URL, type Role, companyHeaders } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { friendlyError } from "@/lib/errors";
+import { friendlyError, PRO_LIFTS_IT } from "@/lib/errors";
+import { showsPlans } from "@/lib/runtime";
 import Choice from "@/components/Choice";
 import { Button, Label, useColors, useField } from "@/components/ui";
 
@@ -41,7 +42,7 @@ async function emailInvites(tokens: string[]): Promise<{ sent: string[]; failed:
 export default function Invite() {
   const C = useColors();
   const field = useField();
-  const { me } = useChat();
+  const { me, plan } = useChat();
   const [emails, setEmails] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [links, setLinks] = useState<{ email: string; token: string }[]>([]);
@@ -76,11 +77,14 @@ export default function Invite() {
 
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 12 }} keyboardShouldPersistTaps="handled">
+      {!!plan?.max_members && plan.members >= plan.max_members && (
+        <Text style={{ color: C.muted }}>This workspace has all {plan.max_members} members it can have. You can still send invitations; people can join once there is room.{showsPlans && plan.id === "free" ? ` ${PRO_LIFTS_IT}` : ""}</Text>
+      )}
       <Label>Email addresses (comma or new line separated)</Label>
       <TextInput style={[field, { minHeight: 90, textAlignVertical: "top" }]} multiline autoCapitalize="none" keyboardType="email-address" placeholder="ana@acme.com, li@acme.com" value={emails} onChangeText={(v) => (setError(""), setEmails(v))} />
       <Choice
         value={role}
-        options={[...(isAdmin(me) ? [{ value: "admin" as Role, label: "Admin" }] : []), { value: "member", label: "Member" }, { value: "guest", label: "Guest" }]}
+        options={[...(isAdmin(me) && plan?.roles ? [{ value: "admin" as Role, label: "Admin" }] : []), { value: "member" as Role, label: "Member" }, ...(plan?.guests ? [{ value: "guest" as Role, label: "Guest" }] : [])]}
         onChange={setRole}
       />
       <Button title={busy ? "Sending…" : "Send invites"} disabled={busy} onPress={send} />

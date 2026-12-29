@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { supabase, displayName, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
+import { supabase, displayName, friendlyError, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
 import { renderBody, timeOf, timeOrDay, fullDate, fileSize, toMrkdwn, callLength } from "@/lib/format";
 import BlockKit, { normalizeBlocks } from "./BlockKit";
 import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, mentionUsers, showAlert, useSignedUrl } from "../ui";
@@ -14,6 +14,7 @@ import { toggleSaved, useSavedIds } from "./useMessages";
 import { EditorContent } from "@tiptap/react";
 import { FormatBar, useRichEditor } from "./RichEditor";
 import { AudioPlayer, fixDuration } from "./Clips";
+import { useCustomEmoji, withEmoji } from "@/lib/emoji";
 import { appHref } from "@/lib/domains";
 
 export const QUICK_EMOJI = ["👍", "✅", "😂", "❤️"];
@@ -47,7 +48,7 @@ type Props = {
 };
 
 export default function MessageItem({ msg, reactions, grouped, inThread, highlight, tabStop, onReact }: Props) {
-  const { me, profiles, channels, setThread, markUnread, showMember, blocked } = useChat();
+  const { me, profiles, channels, setThread, markUnread, showMember, blocked, plan } = useChat();
   const [reporting, setReporting] = useState(false);
   // A blocked person's message, opened anyway
   const [revealed, setRevealed] = useState(false);
@@ -81,9 +82,11 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     () =>
       (Array.isArray(msg.attachments) ? msg.attachments : [])
         .filter((a): a is Attachment => !!a && typeof a === "object" && typeof a.path === "string" && typeof a.name === "string")
+        .filter((a) => !a.expired)
         .map((a) => ({ ...a, type: typeof a.type === "string" ? a.type : "application/octet-stream", size: Number(a.size) || 0 })),
     [msg.attachments],
   );
+  const expired = useMemo(() => (Array.isArray(msg.attachments) ? msg.attachments : []).filter((a) => a && a.expired === true && typeof a.name === "string"), [msg.attachments]);
   const callLog = msg.bot_name ? undefined : blocks.find((b) => b.type === "call");
   const saved = savedIds?.has(msg.id);
 
@@ -130,12 +133,13 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     };
   }, [menu]);
 
+  const customEmoji = useCustomEmoji();
   const long = !blocks.length && msg.body.length > 2500;
   const folded = long && !expanded;
   const html = useMemo(() => {
     const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
-    return renderBody(msg.body, mentionUsers(profiles, me.id), chans);
-  }, [msg.body, profiles, channels, me.id]);
+    return withEmoji(renderBody(msg.body, mentionUsers(profiles, me.id), chans), customEmoji);
+  }, [msg.body, profiles, channels, me.id, customEmoji]);
 
   const byEmoji = useMemo(() => {
     const m = new Map<string, { users: string[]; first: string }>();
@@ -153,14 +157,25 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 
   const firstLink = useMemo(() => msg.body.match(/https?:\/\/[^\s<>]+/)?.[0], [msg.body]);
 
+  // On Free, your own messages can be changed for a short while only. Checked (and explained) when asked for; the
+  // database refuses it as well.
+  const tooLate = useCallback(() => {
+    const mins = plan?.edit_window_minutes;
+    if (!mins || Date.now() - Date.parse(msg.created_at) < mins * 60_000) return false;
+    setMenu(false);
+    showAlert(`On the ${plan.name} plan, messages can be edited or deleted for ${mins} minutes after sending. Pro has no time limit.`, "Too late to change this message");
+    return true;
+  }, [plan, msg.created_at]);
+
   async function remove(prompt = "Delete this message? This can't be undone.") {
+    if (tooLate()) return false;
     setMenu(false);
     if (!(await askConfirm(prompt, { title: "Delete message", confirmLabel: "Delete", danger: true }))) return false;
     // The files go too, removed while the row still lists them (the messages_delete_files trigger is the fallback)
-    const paths = (Array.isArray(msg.attachments) ? msg.attachments : []).map((f) => f.path).filter(Boolean);
+    const paths = (Array.isArray(msg.attachments) ? msg.attachments : []).flatMap((f) => [f.path, ...(f.versions ?? []).map((v) => v.path)]).filter(Boolean);
     if (paths.length) await supabase.storage.from("attachments").remove(paths);
     const { error } = await supabase.from("messages").update({ deleted_at: new Date().toISOString(), body: "", attachments: [] }).eq("id", msg.id);
-    if (error) showAlert(`Couldn't delete this message: ${error.message}`);
+    if (error) showAlert(friendlyError(error), "Couldn't delete this message");
     return !error;
   }
 
@@ -191,7 +206,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     if (!mine || msg.deleted_at) return;
     const onEdit = (e: Event) => {
       const d = (e as CustomEvent<{ id: string; inThread: boolean }>).detail;
-      if (d.id !== msg.id || d.inThread !== !!inThread) return;
+      if (d.id !== msg.id || d.inThread !== !!inThread || tooLate()) return;
       editFromKeys.current = true;
       setMenu(false);
       setPicker(false);
@@ -200,7 +215,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
     };
     window.addEventListener(EDIT_EVENT, onEdit);
     return () => window.removeEventListener(EDIT_EVENT, onEdit);
-  }, [mine, msg.id, msg.deleted_at, inThread]);
+  }, [mine, msg.id, msg.deleted_at, inThread, tooLate]);
 
   const closeEdit = () => {
     // Back to the message box of this pane (the edit box is inside the row, so it isn't picked)
@@ -371,10 +386,16 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
         {attachments.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-2">
             {attachments.map((a) => (
-              <AttachmentView key={a.path} a={a} />
+              <div key={a.path} className="max-w-full">
+                <AttachmentView a={a} />
+                {(!!a.versions?.length || (mine && plan?.file_versions)) && <Versions a={a} msg={msg} canAdd={mine && !!plan?.file_versions} />}
+              </div>
             ))}
           </div>
         )}
+        {expired.map((a, i) => (
+          <p key={i} className="mt-1 text-xs text-zinc-500">{a.name} was deleted by the workspace&apos;s file retention.</p>
+        ))}
         {byEmoji.length > 0 && (
           <div className="mt-0.5 flex flex-wrap gap-1">
             {byEmoji.map(([emoji, users]) => (
@@ -388,7 +409,15 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                   users.includes(me.id) ? "border-tm-blue/40 bg-tm-blue-light text-tm-blue-dark" : "border-tm-line bg-tm-card hover:border-zinc-300"
                 }`}
               >
-                <span className="text-sm">{emoji}</span> {users.length}
+                <span className="text-sm">
+                  {/^:.+:$/.test(emoji) && customEmoji[emoji.slice(1, -1)] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={customEmoji[emoji.slice(1, -1)]} alt="" className="h-4 w-auto" />
+                  ) : (
+                    emoji
+                  )}
+                </span>{" "}
+                {users.length}
               </button>
             ))}
           </div>
@@ -432,7 +461,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                 {mine && (
                   <>
                     <div className="my-1 h-px bg-tm-line" />
-                    {!callLog && <MenuBtn icon="pencil" onClick={() => { setEditing(true); setMenu(false); }}>Edit message</MenuBtn>}
+                    {!callLog && <MenuBtn icon="pencil" onClick={() => { if (tooLate()) return; setEditing(true); setMenu(false); }}>Edit message</MenuBtn>}
                     <MenuBtn icon="trash" onClick={() => remove()} danger>Delete message</MenuBtn>
                   </>
                 )}
@@ -494,7 +523,7 @@ function EditBox({ msg, hasFiles, onClose, onDelete }: { msg: Message; hasFiles:
     onClose();
     if (body === msg.body) return;
     const { error } = await supabase.from("messages").update({ body, edited_at: new Date().toISOString() }).eq("id", msg.id);
-    if (error) showAlert(`Couldn't save your edit: ${error.message}`);
+    if (error) showAlert(friendlyError(error), "Couldn't save your edit");
   }
 
   return (
@@ -669,6 +698,51 @@ function AttachmentView({ a }: { a: Attachment }) {
       </span>
       <Icon name="download" size={16} className="shrink-0 text-zinc-400" />
     </a>
+  );
+}
+
+// Pro: a newer version of a file in your own message, with the earlier ones kept under it
+function Versions({ a, msg, canAdd }: { a: Attachment; msg: Message; canAdd: boolean }) {
+  const pick = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const old = a.versions ?? [];
+  const add = async (f: File) => {
+    setBusy(true);
+    const path = `${msg.channel_id}/${crypto.randomUUID()}/${f.name.replace(/[^\w.-]+/g, "_").slice(-100)}`;
+    const up = await supabase.storage.from("attachments").upload(path, f, { contentType: f.type });
+    const { error } = up.error ? up : await supabase.rpc("add_file_version", { p_message: msg.id, p_path: a.path, p_file: { path, name: f.name, type: f.type || "application/octet-stream" } });
+    setBusy(false);
+    if (!error) return;
+    if (!up.error) await supabase.storage.from("attachments").remove([path]);
+    showAlert(friendlyError(error), "Couldn't add this version");
+  };
+  return (
+    <div className="mt-0.5 text-xs text-zinc-500">
+      {old.length > 0 && (
+        <button type="button" className="mr-3 hover:underline" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Version {old.length + 1} · {open ? "hide" : "show"} earlier
+        </button>
+      )}
+      {canAdd && (
+        <button type="button" className="hover:underline disabled:opacity-50" disabled={busy} onClick={() => pick.current?.click()}>
+          {busy ? "Uploading…" : "New version"}
+        </button>
+      )}
+      <input ref={pick} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) add(f); }} />
+      {open && (
+        <ul className="mt-1 space-y-0.5">
+          {old.map((v, i) => (
+            <li key={v.path}>
+              <button type="button" className="text-tm-blue hover:underline" onClick={() => downloadAttachment(v.path, v.name)}>
+                Version {old.length - i}: {v.name}
+              </button>{" "}
+              {v.at && fullDate(v.at)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

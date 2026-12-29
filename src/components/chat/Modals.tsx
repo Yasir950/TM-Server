@@ -5,6 +5,7 @@ import { supabase, displayName, friendlyError, type Channel, type Membership, ty
 import { timeOf, fileSize, plural } from "@/lib/format";
 import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
 import { InCallIcon } from "./InCall";
+import { UpgradeNote } from "./Upgrade";
 import { useChat, useCloseDm, type DetailsTab } from "./store";
 import { usageChanged } from "./Plan";
 import { isGeneral } from "./commands";
@@ -35,7 +36,8 @@ const nameError = (msg: string) =>
 const TOPIC_MAX = 250;
 
 export function CreateChannel({ onClose }: { onClose: () => void }) {
-  const { reload, setActive } = useChat();
+  const { reload, setActive, plan } = useChat();
+  const full = !!plan?.max_channels && plan.channels >= plan.max_channels;
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [priv, setPriv] = useState(false);
@@ -63,6 +65,9 @@ export function CreateChannel({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Create a channel" onClose={onClose}>
       <form onSubmit={create} className="space-y-4">
+        {full && (
+          <UpgradeNote cap="channels" onDone={onClose} />
+        )}
         <label className="block text-sm font-medium">
           Name
           <div className="relative mt-1.5">

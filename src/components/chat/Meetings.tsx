@@ -8,6 +8,7 @@ import { Avatar, Modal, askConfirm, btn, btnGhost, input, showAlert } from "../u
 import { Icon } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
+import { Locked } from "./Locked";
 
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const SOON = 15 * 60_000;
@@ -50,7 +51,18 @@ function useJoin() {
   };
 }
 
-export function ScheduleMeeting({ channelId, onClose }: { channelId?: string; onClose: () => void }) {
+export function ScheduleMeeting(props: { channelId?: string; onClose: () => void }) {
+  const { plan } = useChat();
+  if (plan && !plan.meeting_scheduling)
+    return (
+      <Modal title={`Schedule a ${call}`} onClose={props.onClose}>
+        <Locked title="Scheduling">Plan calls ahead, invite people and have everyone rung on time. You can still start a call at any time on the {plan.name} plan.</Locked>
+      </Modal>
+    );
+  return <ScheduleForm {...props} />;
+}
+
+function ScheduleForm({ channelId, onClose }: { channelId?: string; onClose: () => void }) {
   const { me, profiles, channels, memberships, dmMembers, channelTitle, reload, reloadMeetings } = useChat();
   const [start] = useState(nextSlot);
   const [title, setTitle] = useState("");

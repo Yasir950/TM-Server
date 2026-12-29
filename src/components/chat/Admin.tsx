@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { supabase, displayName, friendlyError, type Profile } from "@/lib/supabase";
+import { supabase, displayName, can, OWNER_ONLY, friendlyError, type Profile } from "@/lib/supabase";
 import { Avatar, Skeleton, askConfirm, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { Icon } from "../icons";
 import AdminPlatform from "./AdminPlatform";
-import PlanCard, { Locked } from "./Plan";
+import PlanCard from "./Plan";
+import { Locked } from "./Locked";
 import { TrackingSettingsCard } from "./Tracking";
 import { Reports } from "./Safety";
+import { ProAdminCards } from "./Security";
 
 type Stats = {
   members: number;
@@ -32,6 +34,7 @@ export default function AdminView() {
   const { me, profiles, company, plan, reload } = useChat();
   const [stats, setStats] = useState<Stats | null>(null);
   const [retention, setRetention] = useState(company?.retention_days?.toString() ?? "");
+  const [fileRetention, setFileRetention] = useState(company?.file_retention_days?.toString() ?? "");
   // Errors look like errors (red, announced at once, up longer); before, both used the blue info style
   const [notice, setNoticeState] = useState<{ text: string; error: boolean } | null>(null);
   const setNotice = useCallback((text: string, error = false) => setNoticeState(text ? { text, error } : null), []);
@@ -68,21 +71,23 @@ export default function AdminView() {
   };
 
   const saveRetention = async () => {
-    const days = retention.trim() ? Math.max(1, Math.floor(Number(retention))) : null;
+    const num = (v: string) => (v.trim() ? Math.max(1, Math.floor(Number(v))) : null);
+    const [days, files] = [num(retention), num(fileRetention)];
     if (!company) return;
-    const { error } = await supabase.from("companies").update({ retention_days: days }).eq("id", company.id);
-    setNotice(error ? friendlyError(error) : days ? `Messages older than ${days} days will be deleted daily (pinned messages are kept)` : "Messages are kept forever", !!error);
+    if (!can(me, company, "change_settings")) return setNotice(OWNER_ONLY, true);
+    const { error } = await supabase.from("companies").update({ retention_days: days, file_retention_days: files }).eq("id", company.id);
+    setNotice(error ? friendlyError(error) : `Messages are kept ${days ? `for ${plural(days, "day")}` : "forever"}, files ${files ? `for ${plural(files, "day")}` : days ? "as long as their messages" : "forever"}. Pinned messages stay.`, !!error);
     if (!error) reload();
   };
 
   const runRetention = async () => {
     // apply_retention uses the saved period, not what is typed in the field
-    const days = company?.retention_days;
-    if (!days || String(days) !== retention.trim()) return setNotice("Save the retention period first, then run it", true);
+    const [days, files] = [company?.retention_days, company?.file_retention_days];
+    if ((!days && !files) || String(days ?? "") !== retention.trim() || String(files ?? "") !== fileRetention.trim()) return setNotice("Save the retention period first, then run it", true);
     // Deletes messages for good, so it is confirmed like every other destructive action
-    if (!(await askConfirm(`Delete every message older than ${plural(days, "day")} now? Pinned messages are kept. This can't be undone.`, { confirmLabel: "Delete messages", danger: true }))) return;
+    if (!(await askConfirm(`Delete ${[days && `every message older than ${plural(days, "day")}`, files && `every file older than ${plural(files, "day")}`].filter(Boolean).join(" and ")} now? Pinned messages are kept. This can't be undone.`, { confirmLabel: "Delete", danger: true }))) return;
     const { data, error } = await supabase.rpc("apply_retention");
-    setNotice(error ? friendlyError(error) : `${plural(Number(data) || 0, "message")} deleted`, !!error);
+    setNotice(error ? friendlyError(error) : `${plural(Number(data) || 0, "message")} cleaned up`, !!error);
   };
 
   return (
@@ -157,9 +162,9 @@ export default function AdminView() {
                 ) : (
                   <select className="rounded-lg border border-tm-line bg-tm-card px-2 py-1 text-xs" value={p.role} onChange={(e) => setRole(p, e.target.value)}>
                     <option value="member">Member</option>
-                    <option value="admin">Admin</option>
+                    {(plan?.roles || p.role === "admin") && <option value="admin">Admin</option>}
                     {/* Without it a guest's row showed "Member", and the only way to change it was to make them one */}
-                    <option value="guest">Guest</option>
+                    {(plan?.guests || p.role === "guest") && <option value="guest">Guest</option>}
                   </select>
                 )}
               </li>
@@ -169,25 +174,28 @@ export default function AdminView() {
 
       {!plan?.custom_retention ? (
         <Locked title="Message retention">
-          Choose how long messages are kept. On the {plan?.name ?? "Free"} plan, messages older than {plan?.history_days ?? 90} days are hidden
-          {plan?.purge_days ? ` and deleted after ${plan.purge_days} days` : ""}.
+          Choose how long messages are kept. On the {plan?.name ?? "Free"} plan, messages older than {plan?.history_days ?? 90} days are hidden, not deleted, and come back when you upgrade.
         </Locked>
       ) : (
-      <Card title="Message retention">
+      <Card title="Message and file retention">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Delete messages older than</span>
           <input className={`${inputBase} w-24`} type="number" min={1} placeholder="∞" value={retention} onChange={(e) => setRetention(e.target.value)} />
+          <span className="text-sm">days, and files older than</span>
+          <input className={`${inputBase} w-24`} type="number" min={1} placeholder="∞" aria-label="File retention in days" value={fileRetention} onChange={(e) => setFileRetention(e.target.value)} />
           <span className="text-sm">days</span>
           <button className={btn} onClick={saveRetention}>
             Save
           </button>
-          <button className={btnGhost} onClick={runRetention} disabled={!retention.trim()}>
+          <button className={btnGhost} onClick={runRetention} disabled={!retention.trim() && !fileRetention.trim()}>
             Run now
           </button>
         </div>
-        <p className="mt-2 text-xs text-zinc-400">Leave empty to keep messages forever. Pinned messages are never deleted. Runs daily when pg_cron is enabled.</p>
+        <p className="mt-2 text-xs text-zinc-400">Leave empty to keep them forever. A file deleted by its own limit leaves its message in place. Pinned messages are never deleted. Runs daily when pg_cron is enabled.</p>
       </Card>
       )}
+
+      <ProAdminCards notify={setNotice} />
 
       <TrackingSettingsCard notify={setNotice} />
 

@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { supabase, displayName, activeStatus, type Message, type Reminder } from "@/lib/supabase";
+import { supabase, displayName, activeStatus, friendlyError, type Message, type Reminder } from "@/lib/supabase";
 import { dayLabel, fullDate, plainText, plural, timeOf } from "@/lib/format";
 import { Avatar, CardSkeleton, EmojiPopover, Modal, btn, btnGhost, input, useDialogFocus } from "../ui";
+import { UpgradeNote } from "./Upgrade";
 import { useChat } from "./store";
 import { toggleSaved, useSavedIds } from "./useMessages";
 import { ChannelIcon, Icon, type IconName } from "../icons";
+import { Locked } from "./Locked";
+import { ScheduledList } from "./Schedule";
 
 // Phones show one pane at a time; this returns from a conversation or view to the sidebar list
 export function MobileBack({ onClick }: { onClick?: () => void }) {
@@ -83,13 +86,18 @@ function ResultCard({ m, extra }: { m: Message; extra?: React.ReactNode }) {
 }
 
 export function ThreadsView() {
-  const { setThread, threadUnread } = useChat();
+  const { me, setThread, threadUnread } = useChat();
   const [threads, setThreads] = useState<Message[] | null>(null);
   // Refetch when a followed thread gets a new reply so counts and order stay current
   const unreadKey = Object.entries(threadUnread).map(([id, t]) => `${id}:${t.unread}`).join();
   useEffect(() => {
-    supabase.rpc("my_threads").then(({ data }) => setThreads((data as Message[]) ?? []));
-  }, [unreadKey]);
+    // Only the current workspace, as in Search
+    supabase
+      .rpc("my_threads")
+      .select("*, channels!inner(company_id, name)")
+      .eq("channels.company_id", me.current_company_id ?? "00000000-0000-0000-0000-000000000000")
+      .then(({ data }) => setThreads((data as unknown as Message[]) ?? []));
+  }, [unreadKey, me.current_company_id]);
   return (
     <ViewShell icon="messages" title="Threads" subtitle="Conversations you started, joined or were mentioned in">
       {!threads && <CardSkeleton />}
@@ -115,18 +123,24 @@ export function ThreadsView() {
 }
 
 export function SavedView() {
+  const { me } = useChat();
   const savedIds = useSavedIds();
   // message is null when it can no longer be read (left a private channel, past the plan's history window)
   const [items, setItems] = useState<{ message_id: string; message: Message | null }[] | null>(null);
   useEffect(() => {
     supabase
       .from("saved_items")
-      .select("message_id, created_at, messages(*)")
+      .select("message_id, created_at, messages(*, channels(company_id, name))")
       .order("created_at", { ascending: false })
       .then(({ data }) =>
-        setItems(((data ?? []) as unknown as { message_id: string; messages: Message | null }[]).map((r) => ({ message_id: r.message_id, message: r.messages }))),
+        setItems(
+          ((data ?? []) as unknown as { message_id: string; messages: (Message & { channels: { company_id: string | null } | null }) | null }[])
+            // Only the current workspace. One that can't be read has no workspace to go by, so it stays, to be removed
+            .filter((r) => !r.messages || r.messages.channels?.company_id === me.current_company_id)
+            .map((r) => ({ message_id: r.message_id, message: r.messages })),
+        ),
       );
-  }, []);
+  }, [me.current_company_id]);
   const shown = items?.filter((r) => savedIds?.has(r.message_id) ?? true);
   return (
     <ViewShell icon="bookmark" title="Saved" subtitle="Messages you saved for later">
@@ -176,7 +190,8 @@ const dayStart = (d: string, add = 0) => {
 };
 
 export function SearchView() {
-  const { me, query, searchRun, profiles, setView } = useChat();
+  const { me, query, searchRun, profiles, setView, plan, company } = useChat();
+  const [now] = useState(() => Date.now());
   const [results, setResults] = useState<Message[] | null>(null);
   // Edits and deletes re-index a message, but the results were fetched once: an edited result kept its old text, a
   // deleted one stayed, and a message edited to match never appeared. An update to a result, or one whose new text
@@ -187,7 +202,7 @@ export function SearchView() {
     shownIds.current = new Set(results?.map((m) => m.id));
   }, [results]);
   useEffect(() => {
-    const terms = words(query.replace(/\b(from|in|before|after|on|has|is):\S*/gi, " ")).map((w) => w.toLowerCase());
+    const terms = words(query.replace(/\b(from|in|before|after|on|has|is|type):\S*/gi, " ")).map((w) => w.toLowerCase());
     let timer: ReturnType<typeof setTimeout> | undefined;
     const sub = supabase
       .channel(`search:${crypto.randomUUID()}`)
@@ -240,6 +255,9 @@ export function SearchView() {
       const on = take(/\bon:(\d{4}-\d{2}-\d{2})\b/i);
       if (on) q = q.gte("created_at", dayStart(on)).lt("created_at", dayStart(on, 1));
       if (take(/\bhas:file\b()/i) !== undefined) q = q.neq("attachments", "[]");
+      // Kinds of file; "type:pdf" and other endings match the file's name
+      const type = take(/\btype:([\w.+-]+)/i)?.toLowerCase();
+      if (type) q = q.ilike("file_names", ["image", "video", "audio"].includes(type) ? `%|${type}/%` : `%.${type}|%`);
       if (take(/\bhas:link\b()/i) !== undefined) q = q.ilike("body", "%http%");
       if (take(/\bhas:pin\b()/i) !== undefined) q = q.not("pinned_at", "is", null);
       if (take(/\bis:thread\b()/i) !== undefined) q = q.not("parent_id", "is", null);
@@ -254,10 +272,15 @@ export function SearchView() {
     // searchRun: searching the same words again (say, after new messages arrived) runs the search again
   }, [query, searchRun, refresh, profiles, me.current_company_id]);
 
+  // The search asked for more than Free shows: a date before the window, or nothing found in a workspace older than it
+  const cutoff = plan?.history_days ? now - plan.history_days * 86400_000 : null;
+  const asked = query.match(/\b(?:before|on|after):(\d{4}-\d{2}-\d{2})\b/i)?.[1];
+  const beyond = !!cutoff && ((!!asked && Date.parse(asked) < cutoff) || (results?.length === 0 && !!company && Date.parse(company.created_at) < cutoff));
+
   return (
     <ViewShell icon="search" title={`Results for “${query}”`} subtitle={results ? (results.length === 50 ? "50+ messages" : plural(results.length, "message")) : undefined}>
       <div className="flex flex-wrap gap-1.5 pb-2">
-        {["has:link", "has:file", "has:pin", "is:thread"].map((f) => (
+        {["has:link", "has:file", "type:image", "type:video", "type:pdf", "has:pin", "is:thread"].map((f) => (
           <button
             key={f}
             onClick={() => toggle(f)}
@@ -270,7 +293,11 @@ export function SearchView() {
       </div>
       {!results && <CardSkeleton />}
       {results?.length === 0 &&<EmptyState icon="search" text="No messages matched. Try fewer words, or modifiers like from:@name, in:#channel, has:link." />}
+      {results && beyond && <UpgradeNote cap="history" />}
       {results?.map((m) => <ResultCard key={m.id} m={m} />)}
+      {results && !beyond && !!plan?.history_days && (
+        <p className="pt-2 text-center text-xs text-zinc-500">Search covers the last {plan.history_days} days on the {plan.name} plan. Older messages are kept and come back with Pro.</p>
+      )}
     </ViewShell>
   );
 }
@@ -302,6 +329,7 @@ function reminderTime(iso: string) {
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 export function RemindersView() {
+  const { plan } = useChat();
   const [items, setItems] = useState<Reminder[] | null>(null);
   const [error, setError] = useState("");
   const load = () =>
@@ -320,7 +348,7 @@ export function RemindersView() {
     setError("");
     setItems((r) => (patch ? r?.map((x) => (x.id === id ? { ...x, ...patch } : x)) : r?.filter((x) => x.id !== id)) ?? null);
     const { error } = patch ? await supabase.from("reminders").update(patch).eq("id", id) : await supabase.from("reminders").delete().eq("id", id);
-    if (error) setError(`Couldn't update the reminder: ${error.message}`);
+    if (error) setError(friendlyError(error));
     load();
   };
   // A snoozed reminder, or a past one set again, is upcoming again and fires at its new time
@@ -366,8 +394,10 @@ export function RemindersView() {
   );
   return (
     <ViewShell icon="clock" title="Reminders" subtitle="Or type /remind me in 20m <text> in any conversation">
-      <NewReminder onAdded={load} />
+      {/* Ones set on Pro can still be completed or deleted; new ones and snoozing need Pro */}
+      {plan && !plan.reminders ? <Locked title="Reminders">Set reminders for yourself, or type /remind me in 20m in any conversation.</Locked> : <NewReminder onAdded={load} />}
       {error && <p className="text-sm text-red-600">{error}</p>}
+      <ScheduledList />
       {!items && <CardSkeleton count={3} />}
       {items?.length === 0 && <EmptyState icon="clock" text="No reminders. Add one above, or type /remind me tomorrow Review the report in any conversation." />}
       {upcoming.map(row)}
@@ -394,7 +424,7 @@ function NewReminder({ onAdded }: { onAdded: () => void }) {
     setError("");
     const { error } = await supabase.from("reminders").insert({ text: body, remind_at: at.toISOString() });
     setBusy(false);
-    if (error) return setError(`Couldn't add the reminder: ${error.message}`);
+    if (error) return setError(friendlyError(error));
     setText("");
     onAdded();
   }
@@ -587,7 +617,7 @@ export function StatusModal({ onClose }: { onClose: () => void }) {
           <button ref={pickerBtn} type="button" onClick={() => setPicker(!picker)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-tm-line bg-tm-surface text-xl transition hover:bg-tm-card">
             {emoji || <Icon name="smile" size={20} className="text-zinc-400" />}
           </button>
-          {picker && <EmojiPopover className="top-12 left-0" toggle={pickerBtn} onClose={() => setPicker(false)} onPick={(e) => { setEmoji(e); setPicker(false); }} />}
+          {picker && <EmojiPopover plain className="top-12 left-0" toggle={pickerBtn} onClose={() => setPicker(false)} onPick={(e) => { setEmoji(e); setPicker(false); }} />}
           <input className={input} placeholder="What's your status?" value={text} maxLength={100} onChange={(e) => setText(e.target.value)} autoFocus />
         </div>
         {!text && (
