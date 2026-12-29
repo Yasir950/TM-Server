@@ -314,6 +314,8 @@ Pages: `/desktop-auth` ([page.tsx](../src/app/desktop-auth/page.tsx)) is served 
 | `VERCEL_DEPLOYMENT_ID` / `VERCEL_GIT_COMMIT_SHA` / `NEXT_DEPLOYMENT_ID` | Web deployment | Version reported by `/api/version` |
 | `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Web deployment | Installer links in the download page (trimmed). The defaults are `Workchime-Setup.exe` and `Workchime.dmg` on the GitHub `desktop-latest` release (`DESKTOP_RELEASE` in brand.ts). |
 | `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | GitHub Actions secrets | macOS signing and notarization (optional) |
+| `WINDOWS_CERT_PROFILE` | GitHub Actions variable | Certificate profile name in Azure Artifact Signing. Setting it turns Windows signing on. |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` | GitHub Actions secrets | The Entra app that signs Windows builds. Required once `WINDOWS_CERT_PROFILE` is set. |
 
 Supabase Auth must allow redirects to `https://app.workchime.app/desktop-auth` (README), so confirmation and reset emails
 can return to the desktop sign-in page.
@@ -381,8 +383,21 @@ touch `desktop/**`, `public/asset/AppIcon.svg` or the workflow itself.
 - **macOS:** signing and notarization depend on the five secrets above. `CSC_IDENTITY_AUTO_DISCOVERY` is true only when
   `CSC_LINK` is set. Without the secrets the build is unsigned. The repository cannot show whether the secrets are set.
   electron-updater on macOS needs a signed app to install updates.
-- **Windows:** no Windows-specific signing is configured (no `WIN_CSC_LINK` or `win.certificateFile`). Installers are
-  unsigned unless electron-builder picks up the shared `CSC_LINK`, so SmartScreen warnings should be expected.
+- **Windows:** the workflow can sign with Azure Artifact Signing (account `workchime-signing`, East US). It is off until the
+  repository variable `WINDOWS_CERT_PROFILE` is set; until then installers are unsigned and SmartScreen warnings should be
+  expected. Local `dist:win` builds are always unsigned.
+
+To turn Windows signing on:
+
+1. Get the identity validation on the signing account approved, then create a **Public Trust** certificate profile from it.
+2. Create an Entra app registration with a client secret, and give it the **Artifact Signing Certificate Profile Signer**
+   role on the signing account (older Azure pages call it Trusted Signing Certificate Profile Signer).
+3. Check that `WINDOWS_PUBLISHER` in `desktop.yml` is the certificate's common name (CN), character for character.
+4. Add the three `AZURE_*` secrets, then the `WINDOWS_CERT_PROFILE` variable, and run the workflow.
+
+With signing on, the build stops before releasing if a secret is missing, a file isn't signed, or the publisher is different.
+Keep it on after the first signed release: signed apps refuse updates that are unsigned or from another publisher name.
+Renew the client secret before it expires, or Windows builds will fail.
 
 ## Platform differences
 
@@ -427,8 +442,7 @@ instead of OS notifications for calls, and activity tracking (desktop only). See
   directly. Moving the repository means updating both.
 - **A leftover `runtime-config.json` wins.** The file is gitignored, but a local copy left over from packaging
   overrides `WORKCHIME_URL` on `npm start`, so a development run then loads production. Delete it for local work.
-- **Windows signing** is not set up. The Windows job also receives `CSC_LINK` when that secret exists; whether
-  electron-builder then tries to sign the exe with the macOS certificate has not been verified.
+- **Windows signing** is prepared but off, and has not been tried with a real certificate (see Signing and notarization status).
 - **No Linux target**, although `main.js` handles Linux badges and menus.
 - The ring window is skipped when the main window is visible and focused; the web app's own dialog is shown then.
 - Updater errors are ignored silently. There is no UI for "update available" or for checking manually.

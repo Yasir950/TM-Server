@@ -98,7 +98,7 @@ npm start              # expo start; also android / ios / typecheck
 | Auth > Email | Turn on email confirmation if sign-ups should require it |
 | Database > Extensions | `pg_net` (push, email, cleanup callbacks) and pg_cron (retention and other jobs) |
 | SQL | `insert into push_config (url, secret) values ('https://app.workchime.app', '<PUSH_SECRET>');` The URL must be reachable from Supabase, so `localhost` will not work |
-| Storage > Settings | Project upload limit of at least 250 MB (Pro file size; see [Plans and billing](plans-and-billing.md)) |
+| Storage > Settings | Project upload limit of at least 1 GB (Pro file size; see [Plans and billing](plans-and-billing.md)) |
 
 Notable local `config.toml` settings: `site_url = "http://127.0.0.1:3000/app"`, `jwt_expiry = 3600`, `email_sent = 2` per hour, SMTP disabled, `double_confirm_changes = true`, storage `file_size_limit = "50MiB"`, plus the two branded email templates.
 
@@ -109,6 +109,7 @@ Notable local `config.toml` settings: `site_url = "http://127.0.0.1:3000/app"`, 
 - **Version**: a tag uses its own version. Other builds use `major.minor` from `desktop/package.json` plus `.<run_number>`, so the auto-updater always sees a newer version.
 - `WORKCHIME_URL` comes from the repository variable `vars.WORKCHIME_URL`, defaulting to `https://app.workchime.app`.
 - Mac signing and notarisation turn on only when the secrets `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` exist. Empty secrets are unset before the build.
+- Windows signing (Azure Artifact Signing) turns on when the repository variable `WINDOWS_CERT_PROFILE` is set, and then needs the secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`. See [Desktop app](desktop-app.md#signing-and-notarization-status).
 - Artifacts go to the GitHub release named after the tag, or to `desktop-latest`, with `make_latest: true` because electron-updater reads `latest*.yml` from the latest release. Point `NEXT_PUBLIC_DESKTOP_*_URL` at these assets. See [Desktop app](desktop-app.md).
 
 ### Mobile builds ([mobile/eas.json](../mobile/eas.json))

@@ -1,6 +1,9 @@
 # Builds the Workchime desktop installers and attaches them to a GitHub release.
 # Run it from the Actions tab, or push a tag like desktop-v1.0.0.
 # Mac signing turns on when these secrets exist: CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+# Windows signing (Azure Artifact Signing) turns on when the repository variable WINDOWS_CERT_PROFILE holds the certificate
+# profile's name. It needs the secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET. Once a signed version is out,
+# keep it on: signed apps refuse unsigned updates.
 name: Desktop app
 
 on:
@@ -38,6 +41,8 @@ jobs:
               desktop/dist/Workchime.zip.blockmap
               desktop/dist/latest-mac.yml
     runs-on: ${{ matrix.os }}
+    env:
+      WINDOWS_PUBLISHER: Robb Consulting Group Corporation
     defaults:
       run:
         working-directory: desktop
@@ -55,6 +60,20 @@ jobs:
           npm version "$v" --no-git-tag-version --allow-same-version
           echo "Building version $v"
         shell: bash
+      # publisherName has to be the certificate's name exactly: installed apps check updates against it.
+      # forceCodeSigning stops the build rather than releasing an unsigned installer.
+      - if: runner.os == 'Windows' && vars.WINDOWS_CERT_PROFILE != ''
+        run: |
+          for v in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do [ -n "${!v}" ] || { echo "::error::Windows signing is on but the secret $v is missing"; exit 1; }; done
+          npm pkg set "build.win.azureSignOptions.publisherName=$WINDOWS_PUBLISHER" "build.win.azureSignOptions.endpoint=https://eus.codesigning.azure.net/" \
+            "build.win.azureSignOptions.codeSigningAccountName=workchime-signing" "build.win.azureSignOptions.certificateProfileName=$PROFILE"
+          npm pkg set build.win.forceCodeSigning=true --json
+        shell: bash
+        env:
+          PROFILE: ${{ vars.WINDOWS_CERT_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
       # Unset secrets arrive as empty strings, and electron-builder reads an empty CSC_LINK as the current
       # directory ("not a file"), so drop them before building.
       # Windows drops them all: it would otherwise sign the installer with the Apple certificate, which Windows does not trust
@@ -72,6 +91,20 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          AZURE_TENANT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ runner.os == 'Windows' && secrets.AZURE_CLIENT_SECRET || '' }}
+      # Nothing is released unless Windows trusts both files and the publisher is the one installed apps expect
+      - if: runner.os == 'Windows' && vars.WINDOWS_CERT_PROFILE != ''
+        run: |
+          foreach ($f in 'dist/Workchime-Setup.exe', 'dist/win-unpacked/Workchime.exe') {
+            $s = Get-AuthenticodeSignature $f
+            if ($s.Status -ne 'Valid') { Write-Output "::error::$f is not signed properly: $($s.Status)"; exit 1 }
+            $name = $s.SignerCertificate.GetNameInfo('SimpleName', $false)
+            if ($name -cne $env:WINDOWS_PUBLISHER) { Write-Output "::error::$f is signed by '$name', expected '$env:WINDOWS_PUBLISHER'"; exit 1 }
+            Write-Output "$f is signed by $name"
+          }
+        shell: pwsh
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'desktop-latest' }}
