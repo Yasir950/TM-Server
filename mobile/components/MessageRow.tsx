@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
 import { Alert, Image, Linking, Modal, Pressable, StyleSheet, View } from "react-native";
@@ -16,6 +16,7 @@ import { useCustomEmoji } from "@/lib/emoji";
 import Body from "./Body";
 import BlockKit, { Unfurl } from "./BlockKit";
 import EmojiPicker from "./EmojiPicker";
+import ImageViewer from "./ImageViewer";
 import { Avatar, Button, useColors } from "./ui";
 import { Icon } from "./Icon";
 import { KeyboardArea } from "@/lib/keyboard";
@@ -282,20 +283,32 @@ async function openFile(path: string) {
   if (data?.signedUrl) Linking.openURL(data.signedUrl);
 }
 
-// Images show inline; other files open in the browser. Both go through a short-lived signed URL (private bucket).
+// Images show inline and open over the conversation; other files open in the browser. Both go through a short-lived signed URL (private bucket).
 function AttachmentView({ a }: { a: Attachment }) {
   const s = useStyles();
   const C = useColors();
   const [url, setUrl] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const signedAt = useRef(0);
   const image = a.type.startsWith("image/");
-  useEffect(() => {
+  const sign = useCallback(() => {
+    signedAt.current = Date.now();
     supabase.storage.from("attachments").createSignedUrl(a.path, 3600).then(({ data }) => setUrl(data?.signedUrl ?? null));
   }, [a.path]);
+  useEffect(sign, [sign]);
+  // The link lasts an hour: an image that fails after that gets a new one. One that fails sooner is not an expired link.
+  const resign = () => {
+    if (Date.now() - signedAt.current > 55 * 60_000) sign();
+  };
   if (image && url)
     return (
-      <Pressable onPress={() => Linking.openURL(url)}>
-        <Image source={{ uri: url }} style={s.image} resizeMode="cover" />
-      </Pressable>
+      <>
+        <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`Open image ${a.name}`}>
+          <Image source={{ uri: url }} style={s.image} resizeMode="cover" onError={resign} />
+        </Pressable>
+        {open && <ImageViewer key={url} url={url} path={a.path} name={a.name} onError={resign} onClose={close} />}
+      </>
     );
   if (a.type.startsWith("audio/") && url) return <AudioClip url={url} a={a} />;
   return (
