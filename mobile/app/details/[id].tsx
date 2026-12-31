@@ -114,6 +114,25 @@ export default function Details() {
         },
       },
     ]);
+  // Owner and admins (remove_channel_member() checks too)
+  const canRemove = (m: string) => !isDM && !general && isAdmin(me) && m !== uid && profiles[m]?.role !== "owner";
+  const removePerson = (m: string) =>
+    Alert.alert(
+      `Remove ${displayName(profiles[m])} from #${channel.name}?`,
+      channel.kind === "private" ? "They'll lose access to it and its history until a member adds them back." : "The channel is public, so they can join it again.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: async () => {
+            const { error } = await supabase.rpc("remove_channel_member", { p_channel: id, p_user: m });
+            if (error) return Alert.alert("Couldn't remove", friendlyError(error));
+            setMembers((ms) => ms.filter((x) => x !== m));
+          },
+        },
+      ],
+    );
   const archive = () =>
     Alert.alert(channel.archived ? `Unarchive #${channel.name}?` : `Archive #${channel.name}?`, channel.archived ? undefined : "Its history stays readable but nobody can post.", [
       { text: "Cancel", style: "cancel" },
@@ -252,10 +271,15 @@ export default function Details() {
             {members.map((m) => (
               <Pressable key={m} onPress={() => router.push(`/member/${m}`)} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                 <Avatar p={profiles[m]} size={32} online={online.has(m)} />
-                <Text style={{ fontSize: 16 }}>
+                <Text style={{ fontSize: 16, flex: 1 }}>
                   {displayName(profiles[m])}
                   {m === uid && <Text style={{ color: C.muted }}> (you)</Text>}
                 </Text>
+                {canRemove(m) && (
+                  <Pressable onPress={() => removePerson(m)} hitSlop={{ top: 10, bottom: 10, left: 12, right: 12 }} accessibilityRole="button" accessibilityLabel={`Remove ${displayName(profiles[m])} from channel`}>
+                    <Text style={{ color: C.red, fontWeight: "600" }}>Remove</Text>
+                  </Pressable>
+                )}
               </Pressable>
             ))}
           </>

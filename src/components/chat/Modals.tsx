@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase, displayName, friendlyError, isAdmin, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
 import { timeOf, fileSize, plural } from "@/lib/format";
-import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
+import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input, showAlert } from "../ui";
 import { InCallIcon } from "./InCall";
 import { UpgradeNote } from "./Upgrade";
 import { useChat, useCloseDm, type DetailsTab } from "./store";
@@ -349,6 +349,16 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     await reload();
     onClose();
   }
+  // Owner and admins (remove_channel_member() checks too)
+  const canRemove = (id: string) => !isDM && !general && isAdmin(me) && id !== me.id && profiles[id]?.role !== "owner";
+  async function removePerson(id: string) {
+    const who = displayName(profiles[id]);
+    const after = channel.kind === "private" ? "They'll lose access to it and its history until a member adds them back." : "The channel is public, so they can join it again.";
+    if (!(await askConfirm(`Remove ${who} from #${channel.name}? ${after}`, { title: "Remove from channel?", confirmLabel: "Remove", danger: true }))) return;
+    const { error } = await supabase.rpc("remove_channel_member", { p_channel: channel.id, p_user: id });
+    if (error) return void showAlert(friendlyError(error), `Couldn't remove ${who}`);
+    setMembers((ms) => ms.filter((m) => m !== id));
+  }
   async function archive() {
     if (!channel.archived && !(await askConfirm(`Archive #${channel.name}? Its history stays readable but nobody can post.`, { confirmLabel: "Archive" }))) return;
     const { error } = await supabase.from("channels").update({ archived: !channel.archived }).eq("id", channel.id);
@@ -542,15 +552,20 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
             )}
             <ul className="space-y-0.5">
               {members.map((id) => (
-                <li key={id}>
+                <li key={id} className="flex items-center gap-1">
                   {/* Opens the person's profile in the pane in place of these details */}
-                  <button onClick={() => showMember(id)} className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-tm-surface">
+                  <button onClick={() => showMember(id)} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-tm-surface">
                     <Avatar profile={profiles[id]} size={30} online={online.has(id)} away={away.has(id)} />
                     <span className="font-medium">{displayName(profiles[id])}</span>
                     {id === me.id && <span className="text-sm text-zinc-400">(you)</span>}
                     <InCallIcon userId={id} />
                     <StatusBadge profile={profiles[id]} withText />
                   </button>
+                  {canRemove(id) && (
+                    <button onClick={() => removePerson(id)} title="Remove from channel" aria-label={`Remove ${displayName(profiles[id])} from channel`} className="shrink-0 rounded-lg p-1.5 text-zinc-400 transition hover:bg-tm-surface hover:text-red-600">
+                      <Icon name="x" size={15} />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

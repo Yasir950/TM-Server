@@ -390,6 +390,10 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
         });
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "channel_members", filter: `user_id=eq.${uid}` }, () => reload())
+      // Removed from a channel by an admin: deletions can't be filtered, so everyone's arrive here (with only their key)
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "channel_members" }, ({ old: m }) => {
+        if ((m as Membership).user_id === uid) reload();
+      })
       // A thread read on another device clears its badge here too
       .on("postgres_changes", { event: "*", schema: "public", table: "thread_reads", filter: `user_id=eq.${uid}` }, ({ new: r }) => {
         const id = (r as { message_id?: string }).message_id;
