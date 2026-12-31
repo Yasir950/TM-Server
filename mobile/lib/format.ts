@@ -98,4 +98,6 @@ export const taskError = (msg: string) =>
       ? "This project is archived, so its tasks can't be changed. A project admin can restore it in Project settings."
       : /message isn't available/i.test(msg)
         ? "This message was deleted, or belongs to another workspace, so a task can't be made from it."
-        : msg;
+        : /start date must be/i.test(msg)
+          ? "The start date must be on or before the due date."
+          : msg;

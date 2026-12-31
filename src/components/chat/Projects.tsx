@@ -6,6 +6,7 @@ import {
   displayName,
   isAdmin,
   type Message,
+  type Checklist,
   type TaskLink,
   type Project,
   type Task,
@@ -22,6 +23,8 @@ import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
 import { appHref } from "@/lib/domains";
 import { suggestTask, taskFromMessage } from "@/lib/message-task";
+import { datesLabel, dueLabel, dueSort, overdue, type TaskDates } from "@/lib/tasks";
+import { AssigneePicker, AssigneeStack, assigneeNames, ChecklistCount, Checklists, DatesFields, LabelChip, Labels, Markdown, MarkdownEditor } from "./TaskDetails";
 import { ProjectAutomation } from "./Automation";
 import { TaskLinks } from "./Integrations";
 
@@ -59,14 +62,6 @@ export const TYPES: { id: TaskType; label: string; icon: IconName; bg: string }[
 ];
 const typeOf = (t: TaskType) => TYPES.find((x) => x.id === t)!;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-// "Mar 5", or "Mar 5, 2027" outside this year: board cards, the list and History all read due dates the same way
-const dueLabel = (d: string) => calendarDate(d);
-const overdue = (t: Task) => !!t.due_date && t.status !== "done" && t.due_date < today();
 const when = (iso: string) => (dayLabel(iso) === "Today" ? timeOf(iso) : `${dayLabel(iso)} ${timeOf(iso)}`);
 
 // A suggested key from a project name: initials of several words, or the start of one
@@ -333,7 +328,7 @@ function ProjectList({ notice, onDismiss }: { notice: string; onDismiss: () => v
     const load = () =>
       supabase
         .from("tasks")
-        .select("project_id,status,assignee_id")
+        .select("project_id,status,assignee_ids")
         .in("project_id", ids.split(","))
         .then(({ data, error }) => {
           if (!alive || error) return;
@@ -343,7 +338,7 @@ function ProjectList({ notice, onDismiss }: { notice: string; onDismiss: () => v
             if (t.status === "done") c.done++;
             else {
               c.open++;
-              if (t.assignee_id === me.id) c.mine++;
+              if (t.assignee_ids.includes(me.id)) c.mine++;
             }
           }
           setCounts(next);
@@ -475,7 +470,7 @@ function useLiveTasks(load: () => PromiseLike<{ data: unknown }>, filter: string
 
 type Mode = "board" | "list";
 // A task, with its project when shown outside that project's board
-type TaskRow = Task & { projects?: Pick<Project, "key" | "name" | "archived"> | null };
+type TaskRow = Task & { projects?: Pick<Project, "key" | "name" | "archived" | "project_labels"> | null };
 // An archived project's tasks are read-only (the database refuses changes too: archived_project_guard)
 const locked = (t: TaskRow, project?: Project) => !!(project?.archived ?? t.projects?.archived);
 
@@ -534,7 +529,7 @@ function ProjectBoard({ projectId }: { projectId: string }) {
   const shown = (tasks ?? []).filter(
     (t) =>
       (!needle || `${project.key}-${t.number} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(needle)) &&
-      (!people.length || people.includes(t.assignee_id ?? "none")) &&
+      (!people.length || (t.assignee_ids.length ? t.assignee_ids.some((id) => people.includes(id)) : people.includes("none"))) &&
       (!type || t.type === type),
   );
   const filtering = !!(needle || people.length || type);
@@ -771,7 +766,7 @@ function Board({
 }
 
 function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project?: Project; task: TaskRow; dragging: boolean; onDragStart: () => void; onDragEnd: () => void }) {
-  const { profiles, openTask } = useChat();
+  const { openTask } = useChat();
   const late = overdue(task);
   const key = project?.key ?? task.projects?.key ?? "";
   return (
@@ -791,35 +786,26 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
       {task.labels.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1">
           {task.labels.slice(0, 3).map((l) => (
-            <span key={l} className="rounded bg-tm-blue-light px-1.5 py-px text-[11px] font-medium text-tm-blue-dark">
-              {l}
-            </span>
+            <LabelChip key={l} project={project ?? task.projects} name={l} />
           ))}
         </div>
       )}
-      <div className="mt-2.5 flex items-center gap-1.5">
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <TypeIcon type={task.type} />
         <span className={`text-xs font-medium text-zinc-500 ${task.status === "done" ? "line-through" : ""}`}>
           {key}-{task.number}
         </span>
         {task.blocked && task.status !== "done" && <BlockedChip reason={task.blocked_reason} />}
-        {task.due_date && (
-          <span className={`flex shrink-0 items-center gap-0.5 rounded px-1 text-[11px] whitespace-nowrap ${late ? "bg-red-50 font-semibold text-red-600" : "text-zinc-500"}`} title={`${late ? "Overdue" : "Due"}: ${calendarDate(task.due_date, true)}`}>
+        {(task.due_date || task.start_date) && (
+          <span className={`flex shrink-0 items-center gap-0.5 rounded px-1 text-[11px] whitespace-nowrap ${late ? "bg-red-50 font-semibold text-red-600" : "text-zinc-500"}`} title={task.due_date ? `${late ? "Overdue" : "Due"}: ${datesLabel(task, true)}` : datesLabel(task, true)}>
             <Icon name="calendar" size={11} />
-            {dueLabel(task.due_date)}
+            {datesLabel(task)}
           </span>
         )}
+        <ChecklistCount task={task} />
         <span className="ml-auto flex items-center gap-1.5">
           <PriorityIcon priority={task.priority} />
-          {task.assignee_id ? (
-            <span title={displayName(profiles[task.assignee_id])}>
-              <Avatar profile={profiles[task.assignee_id]} size={22} />
-            </span>
-          ) : (
-            <span title="Unassigned" className="flex h-[22px] w-[22px] items-center justify-center rounded-[30%] border border-dashed border-zinc-300 text-zinc-300">
-              <Icon name="users" size={11} />
-            </span>
-          )}
+          <AssigneeStack ids={task.assignee_ids} />
         </span>
       </div>
     </button>
@@ -912,9 +898,9 @@ function TaskTable({
       case "priority":
         return -priorityRank[t.priority];
       case "assignee":
-        return t.assignee_id ? displayName(profiles[t.assignee_id]).toLowerCase() : "~";
+        return t.assignee_ids.length ? assigneeNames(t.assignee_ids, profiles).toLowerCase() : "~";
       case "due_date":
-        return t.due_date ?? "9999";
+        return dueSort(t);
       default:
         return (t[sort.key] as string).toLowerCase?.() ?? "";
     }
@@ -944,7 +930,7 @@ function TaskTable({
             {th("status", "Status", "w-36")}
             {th("priority", "Priority", "w-24")}
             {th("assignee", "Assignee", "w-44")}
-            {th("due_date", "Due", "w-24")}
+            {th("due_date", "Due", "w-32")}
             {th("updated_at", "Updated", "w-28")}
           </tr>
         </thead>
@@ -992,17 +978,17 @@ function TaskTable({
                 </span>
               </td>
               <td className="px-2 py-2">
-                {t.assignee_id ? (
+                {t.assignee_ids.length ? (
                   <span className="flex items-center gap-1.5">
-                    <Avatar profile={profiles[t.assignee_id]} size={20} />
-                    <span className="truncate">{displayName(profiles[t.assignee_id])}</span>
+                    <AssigneeStack ids={t.assignee_ids} size={20} />
+                    {t.assignee_ids.length === 1 && <span className="truncate">{displayName(profiles[t.assignee_ids[0]])}</span>}
                   </span>
                 ) : (
                   <span className="text-zinc-400">Unassigned</span>
                 )}
               </td>
-              <td className={`px-2 py-2 whitespace-nowrap ${overdue(t) ? "font-semibold text-red-600" : "text-zinc-600"}`} title={t.due_date ? calendarDate(t.due_date, true) : undefined}>
-                {t.due_date ? dueLabel(t.due_date) : ""}
+              <td className={`px-2 py-2 whitespace-nowrap ${overdue(t) ? "font-semibold text-red-600" : "text-zinc-600"}`} title={datesLabel(t, true) || undefined}>
+                {dueLabel(t)}
               </td>
               <td className="px-2 py-2 whitespace-nowrap text-zinc-500">{dayLabel(t.updated_at)}</td>
             </tr>
@@ -1026,7 +1012,7 @@ const ASSIGN_HINT = "Only people in this project can be assigned. Add them in Pr
 // An archived project refuses task changes (archived_project_guard, 20261224050000_p3_projects.sql)
 const ARCHIVED_HINT = "This project is archived, so its tasks can't be changed. A project admin can restore it in Project settings.";
 const taskError = (msg: string) =>
-  /can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : /project is archived/i.test(msg) ? ARCHIVED_HINT : /message isn't available/i.test(msg) ? "This message was deleted, or belongs to another workspace, so a task can't be made from it." : msg;
+  /can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : /project is archived/i.test(msg) ? ARCHIVED_HINT : /message isn't available/i.test(msg) ? "This message was deleted, or belongs to another workspace, so a task can't be made from it." : /start date must be/i.test(msg) ? "The start date must be on or before the due date." : msg;
 
 // The project last used for a task made from a message, offered first next time
 const LAST_PROJECT = "tm:task-project";
@@ -1040,7 +1026,7 @@ const lastProject = () => {
 
 // from: the chat message the task is made from. Its text fills in the title and description, and the task links back to it.
 export function CreateTask({ projectId, status = "todo", from, onClose, onCreated }: { projectId?: string; status?: TaskStatus; from?: Message; onClose: () => void; onCreated?: (t: Task) => void }) {
-  const { me, profiles, projects, openTask, plan } = useChat();
+  const { profiles, projects, openTask, plan } = useChat();
   const writable = useWritableProjects();
   const [pid, setPid] = useState(() => projectId ?? (from && writable.find((p) => p.id === lastProject())?.id) ?? writable[0]?.id ?? "");
   const project = projects.find((p) => p.id === pid);
@@ -1048,8 +1034,8 @@ export function CreateTask({ projectId, status = "todo", from, onClose, onCreate
   const [title, setTitle] = useState(draft.title);
   const [type, setType] = useState<TaskType>("task");
   const [priority, setPriority] = useState<TaskPriority>("medium");
-  const [assignee, setAssignee] = useState("");
-  const [due, setDue] = useState("");
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [dates, setDates] = useState<TaskDates>({ start_date: null, due_date: null, due_at: null, remind_minutes: null });
   const [description, setDescription] = useState(draft.description);
   const [another, setAnother] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1081,8 +1067,8 @@ export function CreateTask({ projectId, status = "todo", from, onClose, onCreate
         type,
         priority,
         status,
-        assignee_id: assignee && inProject(assignee) ? assignee : null,
-        due_date: due || null,
+        assignee_ids: assignees.filter(inProject),
+        ...dates,
         description: description.trim(),
         ...(from ? { source_message_id: from.id } : {}),
       })
@@ -1141,7 +1127,7 @@ export function CreateTask({ projectId, status = "todo", from, onClose, onCreate
           Summary
           <input autoFocus required maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What needs to be done?" className={`${input} mt-1.5`} />
         </label>
-        <textarea value={description} maxLength={20000} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" rows={4} className={`${input} resize-y`} />
+        <MarkdownEditor value={description} onChange={setDescription} placeholder="Description (optional)" rows={4} />
         {from && (
           <div className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
             <span className="flex-1">Everyone in the project can read this text. The task links back to the message.</span>
@@ -1153,20 +1139,11 @@ export function CreateTask({ projectId, status = "todo", from, onClose, onCreate
             )}
           </div>
         )}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <label className="col-span-2 block text-sm font-medium sm:col-span-1">
-            Assignee
-            <select value={inProject(assignee) ? assignee : ""} onChange={(e) => setAssignee(e.target.value)} className={`${input} mt-1.5`}>
-              <option value="">Unassigned</option>
-              {project?.project_members.map((m) => (
-                <option key={m.user_id} value={m.user_id}>
-                  {displayName(profiles[m.user_id])}
-                  {m.user_id === me.id ? " (you)" : ""}
-                </option>
-              ))}
-            </select>
-            <span className="mt-1 block text-xs font-normal text-zinc-500">Project members only. Add people in Project settings.</span>
-          </label>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="text-sm font-medium">
+            <div className="mb-1.5">Assignees</div>
+            <AssigneePicker project={project} value={assignees.filter(inProject)} onChange={setAssignees} />
+          </div>
           <label className="block text-sm font-medium">
             Priority
             <select value={priority} onChange={(e) => setPriority(e.target.value as TaskPriority)} className={`${input} mt-1.5`}>
@@ -1177,10 +1154,7 @@ export function CreateTask({ projectId, status = "todo", from, onClose, onCreate
               ))}
             </select>
           </label>
-          <label className="block text-sm font-medium">
-            Due date
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={`${input} mt-1.5`} />
-          </label>
+          <DatesFields value={dates} onSave={(patch) => setDates((d) => ({ ...d, ...patch }))} />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex items-center gap-2">
@@ -1208,7 +1182,7 @@ type TaskWithProject = Task & { projects: Project | null };
 
 // The task dialog: opened from a board, a list, My tasks, a toast or a ?task= link
 export function TaskDialog() {
-  const { me, profiles, taskId, openTask, openProject, notifications, markNotificationsRead, setActive, setThread } = useChat();
+  const { me, profiles, projects, taskId, openTask, openProject, notifications, markNotificationsRead, setActive, setThread } = useChat();
   const [task, setTask] = useState<TaskWithProject | null | undefined>(undefined);
   // Opening a task reads its notifications, however it was opened (Activity, toast, push or link)
   const unreadHere = notifications.filter((n) => n.task_id === taskId && !n.read_at).map((n) => n.id).join(",");
@@ -1217,16 +1191,27 @@ export function TaskDialog() {
   }, [unreadHere, markNotificationsRead]);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [links, setLinks] = useState<TaskLink[]>([]);
+  const [checklists, setChecklists] = useState<Checklist[]>([]);
   const [activity, setActivity] = useState<TaskActivity[]>([]);
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const [copied, setCopied] = useState(false);
   const id = taskId!;
+  const loadChecklists = useCallback(
+    () =>
+      supabase
+        .from("task_checklists")
+        .select("*, task_checklist_items(*)")
+        .eq("task_id", id)
+        .order("position")
+        .then(({ data, error }) => !error && setChecklists((data as Checklist[]) ?? [])),
+    [id],
+  );
 
   useEffect(() => {
     const loadTask = () =>
       supabase
         .from("tasks")
-        .select("*, projects(*, project_members(*))")
+        .select("*, projects(*, project_members(*), project_labels(*))")
         .eq("id", id)
         .maybeSingle()
         .then(({ data }) => setTask((data as TaskWithProject) ?? null));
@@ -1255,9 +1240,10 @@ export function TaskDialog() {
     loadComments();
     loadActivity();
     loadLinks();
+    loadChecklists();
     const ch = supabase
       .channel(`task:${id}`)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => loadTask())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => (loadTask(), loadChecklists()))
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "tasks" }, ({ old }) => (old as Task).id === id && setTask(null))
       .on("postgres_changes", { event: "*", schema: "public", table: "task_comments", filter: `task_id=eq.${id}` }, () => loadComments())
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "task_activity", filter: `task_id=eq.${id}` }, () => loadActivity())
@@ -1266,10 +1252,11 @@ export function TaskDialog() {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [id]);
+  }, [id, loadChecklists]);
 
   const close = () => openTask(null);
-  const project = task?.projects ?? undefined;
+  // The store's copy follows label colors and people live; the task's own covers a project not loaded there
+  const project = projects.find((p) => p.id === task?.project_id) ?? task?.projects ?? undefined;
   const canManage = useCanManage(project);
 
   if (task === undefined)
@@ -1286,7 +1273,6 @@ export function TaskDialog() {
     );
 
   const key = `${project.key}-${task.number}`;
-  const members = project.project_members;
   // An archived project's tasks are read-only here as on its board; the database refuses changes as well
   const readOnly = project.archived;
   const canDelete = (canManage || task.reporter_id === me.id) && !readOnly;
@@ -1367,6 +1353,7 @@ export function TaskDialog() {
             </button>
           )}
           <EditableDescription value={task.description} readOnly={readOnly} onSave={saveDescription} />
+          <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} reload={loadChecklists} readOnly={readOnly} />
           <TaskLinks links={links} />
           <div>
             <Tabs
@@ -1409,31 +1396,8 @@ export function TaskDialog() {
                 />
               )}
             </div>
-            <Field label="Assignee">
-              <div className="flex items-center gap-2">
-                {/* Avatar() of nobody is a colored "U", which read as a person called U */}
-                {task.assignee_id ? (
-                  <Avatar profile={profiles[task.assignee_id]} size={24} />
-                ) : (
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[30%] border border-dashed border-zinc-300 text-zinc-300">
-                    <Icon name="users" size={12} />
-                  </span>
-                )}
-                <select value={task.assignee_id ?? ""} onChange={(e) => save({ assignee_id: e.target.value || null })} className="min-w-0 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface">
-                  <option value="">Unassigned</option>
-                  {members.map((m) => (
-                    <option key={m.user_id} value={m.user_id}>
-                      {displayName(profiles[m.user_id])}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p className="mt-0.5 text-xs text-zinc-500">Project members only.</p>
-              {!readOnly && task.assignee_id !== me.id && members.some((m) => m.user_id === me.id) && (
-                <button onClick={() => save({ assignee_id: me.id })} className="mt-0.5 text-xs text-tm-blue hover:underline">
-                  Assign to me
-                </button>
-              )}
+            <Field label="Assignees">
+              <AssigneePicker project={project} value={task.assignee_ids} readOnly={readOnly} onChange={(assignee_ids) => save({ assignee_ids })} />
             </Field>
             <Field label="Reporter">
               <span className="flex items-center gap-2 text-sm">
@@ -1465,9 +1429,7 @@ export function TaskDialog() {
                 </select>
               </div>
             </Field>
-            <Field label="Due date">
-              <DueDateInput value={task.due_date} overdue={overdue(task)} onSave={(due_date) => save({ due_date })} />
-            </Field>
+            <DatesFields value={task} status={task.status} onSave={save} />
             <Field label="Story points">
               <input
                 type="number"
@@ -1484,7 +1446,7 @@ export function TaskDialog() {
               />
             </Field>
             <Field label="Labels">
-              <Labels value={task.labels} onChange={(labels) => save({ labels })} />
+              <Labels project={project} canManage={canManage} readOnly={readOnly} value={task.labels} onChange={(labels) => save({ labels })} />
             </Field>
           </fieldset>
           <div className="space-y-0.5 border-t border-tm-line pt-3 text-xs text-zinc-400">
@@ -1579,6 +1541,10 @@ function EditableDescription({
     setBase(from);
     setConflict(false);
   };
+  const edit = () => {
+    start(value);
+    setEditing(true);
+  };
   const submit = async () => {
     const v = draft.trim();
     if (v === value) return setEditing(false);
@@ -1590,18 +1556,17 @@ function EditableDescription({
   };
   return (
     <div>
-      <div className="mb-1 text-sm font-semibold text-zinc-700">Description</div>
+      <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-zinc-700">
+        Description
+        {!editing && !readOnly && value && (
+          <button onClick={edit} className="text-xs font-medium text-tm-blue hover:underline">
+            Edit
+          </button>
+        )}
+      </div>
       {editing ? (
         <>
-          <textarea
-            autoFocus
-            value={draft}
-            maxLength={20000}
-            rows={6}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setEditing(false))}
-            className={`${input} resize-y`}
-          />
+          <MarkdownEditor autoFocus value={draft} onChange={setDraft} onEscape={() => setEditing(false)} />
           {changedElsewhere && (
             <p className="mt-1.5 text-xs text-amber-700">
               Someone else changed this description while you were editing. Save anyway replaces their version with yours;{" "}
@@ -1621,102 +1586,22 @@ function EditableDescription({
           </div>
         </>
       ) : readOnly ? (
-        <p className="min-h-[3rem] px-1.5 py-1 -mx-1.5 text-sm whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere]">{value || <span className="text-zinc-400">No description.</span>}</p>
-      ) : (
-        <button
-          onClick={() => {
-            start(value);
-            setEditing(true);
+        <div className="min-h-[3rem] px-1.5 py-1 -mx-1.5">{value ? <Markdown text={value} /> : <span className="text-sm text-zinc-400">No description.</span>}</div>
+      ) : value ? (
+        // Not a <button>: it holds links, which open instead. The Edit button above is the way in from the keyboard.
+        <div
+          onClick={(e) => {
+            if (!(e.target as Element).closest("a") && !window.getSelection()?.toString()) edit();
           }}
-          className="block min-h-[3rem] w-full rounded-lg px-1.5 py-1 -mx-1.5 text-left text-sm whitespace-pre-wrap text-zinc-700 transition [overflow-wrap:anywhere] hover:bg-tm-surface"
+          className="min-h-[3rem] cursor-text rounded-lg px-1.5 py-1 -mx-1.5 transition hover:bg-tm-surface"
         >
-          {value || <span className="text-zinc-400">Add a description…</span>}
+          <Markdown text={value} />
+        </div>
+      ) : (
+        <button onClick={edit} className="block min-h-[3rem] w-full rounded-lg px-1.5 py-1 -mx-1.5 text-left text-sm text-zinc-400 transition hover:bg-tm-surface">
+          Add a description…
         </button>
       )}
-    </div>
-  );
-}
-
-// Typing a date fires a change for every digit (years 0002, 0020, 0202, then 2026), so the date is saved on blur,
-// Enter or when the dialog closes, and only once it is a whole, plausible date. A half-typed date is put back.
-const validDue = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number(v.slice(0, 4)) >= 1900 && !Number.isNaN(Date.parse(v));
-function DueDateInput({ value, overdue, onSave }: { value: string | null; overdue: boolean; onSave: (v: string | null) => void }) {
-  const [draft, setDraft] = useState(value ?? "");
-  const [prev, setPrev] = useState(value);
-  const [focused, setFocused] = useState(false);
-  const [bad, setBad] = useState(false);
-  // Remounts the input to clear a half-typed date the browser keeps showing
-  const [reset, setReset] = useState(0);
-  if (value !== prev) {
-    setPrev(value);
-    if (!focused) setDraft(value ?? "");
-  }
-  const commit = () => {
-    if (bad || (draft && !validDue(draft))) {
-      setDraft(value ?? "");
-      setBad(false);
-      setReset((n) => n + 1);
-      return;
-    }
-    if ((draft || null) !== value) onSave(draft || null);
-  };
-  const pending = useRef(commit);
-  useEffect(() => {
-    pending.current = commit;
-  });
-  // Closing the dialog with Esc unmounts the input without a blur
-  useEffect(() => () => pending.current(), []);
-  return (
-    <input
-      key={reset}
-      type="date"
-      value={draft}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        setBad(e.target.validity.badInput);
-      }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => {
-        setFocused(false);
-        commit();
-      }}
-      onKeyDown={(e) => e.key === "Enter" && commit()}
-      className={`w-full rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface ${overdue ? "font-semibold text-red-600" : ""}`}
-    />
-  );
-}
-
-function Labels({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const [draft, setDraft] = useState("");
-  const add = () => {
-    const l = draft.trim().toLowerCase();
-    if (l && !value.includes(l)) onChange([...value, l]);
-    setDraft("");
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-1">
-      {value.map((l) => (
-        <span key={l} className="flex items-center gap-0.5 rounded bg-tm-blue-light py-px pr-0.5 pl-1.5 text-xs font-medium text-tm-blue-dark">
-          {l}
-          <button onClick={() => onChange(value.filter((x) => x !== l))} className="rounded p-0.5 hover:bg-tm-card/60" aria-label={`Remove label ${l}`}>
-            <Icon name="x" size={10} />
-          </button>
-        </span>
-      ))}
-      <input
-        value={draft}
-        maxLength={30}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === ",") {
-            e.preventDefault();
-            add();
-          }
-        }}
-        onBlur={add}
-        placeholder={value.length ? "+" : "Add a label"}
-        className="min-w-16 flex-1 rounded-lg bg-transparent py-1 text-sm outline-none hover:bg-tm-surface"
-      />
     </div>
   );
 }
@@ -1829,10 +1714,11 @@ function History({ activity }: { activity: TaskActivity[] }) {
     if (field === "priority") return priorityOf(v as TaskPriority)?.label ?? v;
     if (field === "type") return typeOf(v as TaskType)?.label ?? v;
     // Always with the year: a change log is read long after, when "Mar 5" no longer says which March
-    if (field === "due_date") return calendarDate(v, true);
+    if (field === "due_date" || field === "start_date") return calendarDate(v, true);
+    if (field === "due_time") return fullDate(v);
     return v;
   };
-  const names: Record<string, string> = { status: "status", priority: "priority", type: "type", assignee: "assignee", title: "summary", due_date: "due date" };
+  const names: Record<string, string> = { status: "status", priority: "priority", type: "type", assignee: "assignee", title: "summary", due_date: "due date", due_time: "due time", start_date: "start date" };
   if (!activity.length) return <p className="text-sm text-zinc-400">No changes yet.</p>;
   return (
     <ol className="space-y-3">
@@ -1845,6 +1731,10 @@ function History({ activity }: { activity: TaskActivity[] }) {
               "created the task"
             ) : a.field === "blocked" ? (
               a.new_value === "yes" ? "marked the task as blocked" : "marked the task as no longer blocked"
+            ) : a.field === "assignee" && !(a.old_value && a.new_value) ? (
+              <>
+                {a.new_value ? "assigned" : "unassigned"} <span className="font-medium text-zinc-800">{show("assignee", a.new_value ?? a.old_value)}</span>
+              </>
             ) : (
               <>
                 changed the {names[a.field] ?? a.field} from <span className="font-medium text-zinc-800">{show(a.field, a.old_value)}</span> to{" "}
@@ -2065,19 +1955,17 @@ export function MyTasksView() {
   const [mode, setMode] = useMode("tm:my-tasks-mode", "list");
   const ids = projects.map((p) => p.id);
   const idKey = ids.join(",");
-  const column = scope === "assigned" ? "assignee_id" : "reporter_id";
   const [tasks, setTasks] = useLiveTasks(
-    () =>
-      supabase
-        .from("tasks")
-        .select("*")
-        .eq(column, me.id)
+    () => {
+      const mine = supabase.from("tasks").select("*");
+      return (scope === "assigned" ? mine.contains("assignee_ids", [me.id]) : mine.eq("reporter_id", me.id))
         .in("project_id", idKey ? idKey.split(",") : [crypto.randomUUID()])
         .order("updated_at", { ascending: false })
-        .limit(500),
+        .limit(500);
+    },
     // Unfiltered: a task reassigned away from this user must drop out too
     undefined,
-    [column, me.id, idKey, company?.id],
+    [scope, me.id, idKey, company?.id],
   );
   const byId = useMemo(() => Object.fromEntries(projects.map((p) => [p.id, p])), [projects]);
   const withProject = (tasks ?? []).map((t) => ({ ...t, projects: byId[t.project_id] ?? null }));

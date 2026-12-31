@@ -68,10 +68,10 @@ Opening a project shows `ProjectBoard`:
 | Project | Only non-archived projects the user is in, or all of them for company admins. Fixed when opened from a board. |
 | Type | Task (default), Bug, Story, Epic |
 | Summary (title) | Required, 1-300 characters |
-| Description | Optional, up to 20,000 characters (plain text) |
-| Assignee | Project members only, or Unassigned. A hint reads "Project members only. Add people in Project settings." |
+| Description | Optional, up to 20,000 characters. [Markdown](#descriptions), with a toolbar and a preview |
+| Assignees | Any number of project members, or nobody |
 | Priority | Highest, High, Medium (default), Low, Lowest |
-| Due date | Optional date (no time) |
+| Dates | Optional start date, due date, due time and reminder ([Dates and reminders](#dates-and-reminders)) |
 | Create another | Keeps the modal open and clears the title and description |
 
 The status is "To do", or the column the modal was opened from. A user who is in no projects sees "You're not in any projects yet...".
@@ -82,15 +82,16 @@ The status is "To do", or the column the modal was opened from. A user who is in
 
 - **Header**: the project name (click it to open the board), the type icon and the key, on one line: a long project name is cut short (full name on hover) and the key never wraps. "Archived" is shown for an archived project's task, which is read-only.
 - **Title**: edited inline. Enter or blur saves, Esc reverts, and an empty title is not saved. A title someone else saves while you are typing doesn't overwrite your draft; otherwise it follows their change.
-- **Description**: click to edit, then Save or Cancel. It is plain text, shown with line breaks preserved. On Save the stored description is re-read; if someone else changed it since editing began, an amber warning appears ("Someone else changed this description while you were editing…") with **Save anyway** (replaces theirs) or **use theirs** (discards the draft).
+- **Description**: [Markdown](#descriptions), shown formatted; click it or **Edit** to change it, then Save or Cancel. On Save the stored description is re-read; if someone else changed it since editing began, an amber warning appears ("Someone else changed this description while you were editing…") with **Save anyway** (replaces theirs) or **use theirs** (discards the draft).
+- **Checklists**: see [Checklists](#checklists).
 - **Sidebar**:
   - Status dropdown.
-  - Assignee: project members only. An "Assign to me" shortcut appears when the user is in the project. Unassigned shows an empty dashed placeholder, not an avatar.
+  - Assignees: one or more project members, added from a list and removed with the "x". An "Assign to me" shortcut appears when the user is in the project and not assigned.
   - Reporter (read-only).
   - Priority and type.
-  - Due date (red when overdue). Saved on blur, Enter or when the dialog closes, not on every keystroke, and only when it is a whole valid date (year 1900 or later); a half-typed date is reverted.
+  - Start date, due date, due time and reminder. Dates and times are saved on blur, Enter or when the dialog closes, not on every keystroke, and only when whole and valid (year 1900 or later); a half-typed one is reverted. Red when overdue.
   - Story points (a number of 0 or more, step 0.5, saved on blur).
-  - Labels: Enter or comma adds a label, up to 30 characters, lowercased and de-duplicated.
+  - Labels: Enter or comma adds a label, up to 30 characters, lowercased and de-duplicated; the project's other labels are suggested. Click a label to change its [color](#label-colors) or remove it.
   - Created / Updated / Done timestamps.
   - **Copy link**, which copies `/?task=<id>` resolved to the app domain.
   - **Delete**, shown only to the reporter and to managers. It asks for confirmation, and the task's comments and history are deleted with it.
@@ -136,7 +137,33 @@ Moving a task into `done` sets `completed_at`. Moving it out clears that field a
 
 Types: `task` (default), `bug`, `story`, `epic`. They are visual only; there is no epic/child hierarchy.
 
-A task is **overdue** when it has a due date earlier than today (local time) and is not done.
+A task is **overdue** when it is not done and its due time has passed, or, without a due time, its due date is earlier than today (local time). Reports, the project list and the *overdue* rule go by the day only.
+
+### Descriptions
+
+Descriptions are Markdown: headings (`#`), `**bold**`, `_italic_`, `~~strikethrough~~`, links, bulleted, numbered and nested lists, `- [ ]` boxes, quotes, code and `---`. The toolbar adds them, and Ctrl/Cmd+B, I and K do bold, italic and links. `*text*` is bold, not italic, as in messages. Boxes in a description can't be ticked; use a checklist for that. `markdownBlocks` in [tasks.ts](../src/lib/tasks.ts) splits the text and `renderBody` formats it, escaping any HTML.
+
+### Several assignees
+
+`tasks.assignee_ids` holds everyone assigned, in the order they were added. `assignee_id` is always the first of them, kept in step by `tasks_before`, so app versions that know only one assignee keep working: when they change it, the first person is replaced and the others stay. Everyone newly assigned is notified. Rules, comments, *My tasks*, the board filter and reports cover every assignee, so in *Reports* a shared task counts for each person.
+
+Someone who leaves the project or the workspace is taken off its open tasks (`project_members_unassign`).
+
+### Dates and reminders
+
+- `due_date` is the day. `due_at` is the exact time, when one was given; each person sees it in their own time zone.
+- The start date can't be after the due date.
+- The reminder goes to everyone assigned, or to the reporter when nobody is, in the app and as a push. It is sent once, and not for a finished task or an archived project. Changing the due date, time or reminder sets it again.
+- Without a due time, the reminder counts from the hour of the workspace's daily run (**Admin > Task automation**) on the due date. A later change to that hour or time zone doesn't move reminders already set.
+- `fire_task_reminders()` sends them every minute through pg_cron. Rules such as *due soon* are separate, so a task can get both.
+
+### Label colors
+
+A label's color belongs to the project (`project_labels`) and shows on every task there. Anyone who can edit tasks can pick one of ten colors; without one a label is light blue. Project managers can also delete a label from the whole project, which removes it from all its tasks.
+
+### Checklists
+
+A task can have several checklists, each with a name, a progress bar and items to tick, edit and delete. Enter adds an item and waits for the next; on the web, pasting several lines adds one item for each. Cards show the total ("3/7"). The database counts it (`checklist_total`, `checklist_done`), and every change to a checklist also updates its task, which is how open boards and dialogs follow it live. Items can't be reordered, and have no assignee or due date of their own. Checklist changes aren't in the History.
 
 ### From a chat message
 
@@ -175,13 +202,13 @@ With [GitHub connected](integrations.md#github), a task lists the pull requests,
 
 ### Notifications
 
-When a task is assigned to someone, either at creation or later, and the assignee is not the person making the change:
+When someone is assigned to a task, either at creation or later, and they are not the person making the change:
 
 1. An **in-app notification** is saved in `notifications` (`kind = 'task_assigned'`, title "<Actor> assigned you WEB-12", body = task title). It appears in the Activity feed alongside mentions and adds to the unread badge. While the app is open, it plays a chime and shows a toast. If the window is not focused and browser permission is granted, a system `Notification` is shown instead, with tag `task:<id>` so it doesn't duplicate the Web Push. No chime or toast is shown while the user is in Do Not Disturb.
 2. A **push** (Web Push and native, via `push_to`) is sent unless the assignee is in Do Not Disturb (`profiles.dnd_until > now()`). It links to `/?task=<id>`.
 3. An **email** goes to the assignee's auth email with the `task_assigned` template (see [Email](email.md)). The email is sent regardless of Do Not Disturb.
 
-When someone **comments**, a push only (no saved notification, no email) goes to the task's assignee and reporter, except the commenter and anyone in DND. Title: "<Name> commented on WEB-12"; body: the first 400 characters.
+When someone **comments**, a push only (no saved notification, no email) goes to the task's assignees and reporter, except the commenter and anyone in DND. Title: "<Name> commented on WEB-12"; body: the first 400 characters.
 
 Opening a task, however it was opened, marks that task's unread notifications as read. See [Notifications](notifications.md) for the shared push pipeline.
 
@@ -279,7 +306,9 @@ All tables and functions below are defined in [20261104020000_projects_tasks.sql
 | `type` | `task` / `bug` / `story` / `epic` |
 | `status` | `todo` / `in_progress` / `in_review` / `done` |
 | `priority` | `lowest` … `highest`, default `medium` |
-| `assignee_id` | must be a project member (checked on insert and when changed) |
+| `assignee_ids`, `assignee_id` | everyone assigned, and the first of them; each must be a project member (checked when added) |
+| `start_date`, `due_at`, `remind_minutes` | see [Dates and reminders](#dates-and-reminders) |
+| `checklist_total`, `checklist_done` | counted by `tasks_before`; client values are ignored |
 | `reporter_id` | set to `auth.uid()` on insert |
 | `due_date` | `date` |
 | `labels` | `text[]`, normalised to distinct, lowercased, trimmed, non-empty |
@@ -391,8 +420,8 @@ Projects and tasks are included on every plan; [src/lib/plans.ts](../src/lib/pla
 | List view | Sortable table | Not available; rows only |
 | Filters | Search, assignee avatars, Unassigned, Only my tasks, type | Search, assignee avatars, Unassigned, type chips; no "Only my tasks" |
 | My tasks | Table or cross-project board | Open rows plus a collapsible Done section; no board |
-| Task detail | Modal; description edited with Save/Cancel, with a conflict warning if someone else saved meanwhile | Full screen; title and description save on blur; status, priority, type and assignee via `Choice` pickers |
-| Due date | `<input type="date">`; any valid date, saved on blur/Enter/close | `WhenPicker` (native date picker) with `minimumDate = today`, so past dates can't be picked. "Add due date" defaults to 7 days from now |
+| Task detail | Modal; description edited with Save/Cancel, with a conflict warning if someone else saved meanwhile | Full screen; title and description save on blur (the description shows formatted until **Edit description** is tapped); status, priority, type and assignee via `Choice` pickers |
+| Dates | Date and time inputs, saved on blur/Enter/close | `WhenPicker` (native pickers), saved as they are picked |
 | Labels | Lowercased; spaces kept | Lowercased; spaces replaced by `-` |
 | Story points | Number input, min 0 (DB check) | Decimal pad; negative or invalid values are clamped to 0 |
 | Project settings | People and Details tabs; Details visible but disabled for non-managers | Details tab only shown to managers; delete requires typing the key into a field |
@@ -413,6 +442,7 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [20261104040000_remove_users.sql](../supabase/migrations/20261104040000_remove_users.sql): removing a company member also removes their project memberships.
 - [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql): server-owned `completed_at` in `tasks_before`, the `project_members_keep_admin` trigger.
 - [Automation.tsx](../src/components/chat/Automation.tsx), [Reports.tsx](../src/components/chat/Reports.tsx): rules, templates and reports.
+- [20261231140000_task_details.sql](../supabase/migrations/20261231140000_task_details.sql): several assignees, start date, due time, reminders, label colors and checklists. Shared parts of the UI are in [TaskDetails.tsx](../src/components/chat/TaskDetails.tsx) and [mobile/components/TaskDetails.tsx](../mobile/components/TaskDetails.tsx)
 - [20261231100000_message_tasks.sql](../supabase/migrations/20261231100000_message_tasks.sql), [20261231110000_task_automation.sql](../supabase/migrations/20261231110000_task_automation.sql), [20261231120000_project_analytics.sql](../supabase/migrations/20261231120000_project_analytics.sql): tasks from messages, automation, reports.
 - [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.
 - [mobile/app/projects.tsx](../mobile/app/projects.tsx): the project list.
@@ -429,13 +459,13 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 
 ## Limitations and notes
 
-- **History covers seven fields only**: status, priority, type, assignee, title, due date and blocked. Changes to the description, labels, story points and position are not recorded.
+- **History covers status, priority, type, assignees, title, start date, due date and time, and blocked only.** Changes to the description, labels, checklists, reminder, story points and position are not recorded.
 - **Comments are not saved under Activity** and are not emailed; they only push to the assignee and reporter.
 - **Templates, rules and reports are managed on the web and desktop only.** Their notifications arrive on mobile too.
 - **Assignment emails ignore Do Not Disturb**, and there is no per-user email opt-out. Only the push is DND-gated.
 - **`reporter_id` is not pinned on update.** `tasks_before` protects `number`, `project_id` and `created_at`, but any project member could change `reporter_id` through the API. Because the reporter may delete a task, that could let a member gain delete rights on a task they didn't create.
-- **Removing someone from the company** (`remove_member`) deletes their project memberships but, unlike `remove_project_member`, does **not** unassign their open tasks. Those tasks stay assigned to someone who can no longer see them.
-- Task descriptions and comments are plain text. Mentions, markdown and attachments are not supported.
+- Two people changing a task's assignees or labels at the same moment: the last one to save wins.
+- Comments are plain text. Mentions and attachments are not supported in descriptions or comments.
 - Type is a label only; there is no epic → story hierarchy, no sprints and no custom statuses.
 - Project list counts (`ProjectList`, mobile `projects.tsx`) fetch every task row of every visible project with no limit (and the web list refetches them on every task change). Large companies could hit the PostgREST row cap, and the counts would then be incomplete.
 - My tasks shows at most 500 tasks per tab.

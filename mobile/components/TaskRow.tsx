@@ -2,16 +2,15 @@ import { Pressable, View } from "react-native";
 import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import type { Project, Task, TaskStatus } from "@/lib/supabase";
-import { useChat } from "@/lib/store";
-import { STATUSES, dueLabel, overdue, priorityOf, statusColor, statusLabel, typeOf } from "@/lib/tasks";
+import { STATUSES, datesLabel, overdue, priorityOf, statusColor, statusLabel, typeOf } from "@/lib/tasks";
 import Choice from "./Choice";
-import { Avatar, useColors } from "./ui";
+import { useColors } from "./ui";
+import { AssigneeStack, LabelChip } from "./TaskDetails";
 import { Icon } from "./Icon";
 
 // A task in a board column, list or My tasks; the status chip moves it
 export default function TaskRow({ task, project, onStatus }: { task: Task; project?: Project; onStatus?: (s: TaskStatus) => void }) {
   const C = useColors();
-  const { profiles } = useChat();
   const [bg, fg] = statusColor(C)[task.status];
   return (
     <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, backgroundColor: pressed ? C.surface : C.bg }]}>
@@ -23,9 +22,7 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
         </Text>
         <Icon name={priorityOf(task.priority).icon} size={14} color={C[priorityOf(task.priority).color] as string} />
         {task.labels.slice(0, 2).map((l) => (
-          <Text key={l} style={{ fontSize: 11, backgroundColor: C.surface, borderRadius: 4, paddingHorizontal: 5, overflow: "hidden" }}>
-            {l}
-          </Text>
+          <LabelChip key={l} project={project} name={l} />
         ))}
         {task.blocked && task.status !== "done" && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
@@ -33,10 +30,18 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
             <Text style={{ fontSize: 12, fontWeight: "600", color: C.red }}>Blocked</Text>
           </View>
         )}
-        {task.due_date && (
+        {(task.due_date || task.start_date) && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
             <Icon name="calendar" size={12} color={overdue(task) ? C.red : C.muted} />
-            <Text style={{ fontSize: 12, color: overdue(task) ? C.red : C.muted }}>{dueLabel(task.due_date)}</Text>
+            <Text style={{ fontSize: 12, color: overdue(task) ? C.red : C.muted }}>{datesLabel(task)}</Text>
+          </View>
+        )}
+        {task.checklist_total > 0 && (
+          <View accessible accessibilityLabel={`${task.checklist_done} of ${task.checklist_total} checklist items done`} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+            <Icon name="check-square" size={12} color={task.checklist_done === task.checklist_total ? C.greenText : C.muted} />
+            <Text style={{ fontSize: 12, color: task.checklist_done === task.checklist_total ? C.greenText : C.muted }}>
+              {task.checklist_done}/{task.checklist_total}
+            </Text>
           </View>
         )}
         <View style={{ flex: 1 }} />
@@ -47,7 +52,7 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
         ) : (
           <Text style={{ backgroundColor: bg, color: fg, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, fontSize: 12, overflow: "hidden" }}>{statusLabel[task.status]}</Text>
         )}
-        {task.assignee_id && <Avatar p={profiles[task.assignee_id]} size={22} />}
+        <AssigneeStack ids={task.assignee_ids} />
       </View>
     </Pressable>
   );

@@ -17,7 +17,7 @@ type ProjectStat = {
   overdue: number; blocked: number; unassigned: number; created: number; completed: number; last_activity: string | null;
 };
 type Person = { user_id: string; open: number; in_progress: number; overdue: number; blocked: number; points: number; completed: number; completed_late: number; assigned: number };
-type Attention = { id: string; key: string; title: string; project: string; assignee_id: string | null; due_date: string | null; blocked: boolean; blocked_reason: string; overdue: boolean };
+type Attention = { id: string; key: string; title: string; project: string; assignee_ids: string[]; due_date: string | null; blocked: boolean; blocked_reason: string; overdue: boolean };
 type Activity = { id: number; user_id: string | null; field: string; old_value: string | null; new_value: string | null; created_at: string; task_id: string; key: string; title: string };
 type Day = { day: string; created: number; completed: number };
 type Report = { projects: ProjectStat[]; days: Day[]; statuses: Partial<Record<TaskStatus, number>>; people: Person[]; attention: Attention[]; activity: Activity[] };
@@ -122,6 +122,7 @@ export function ReportsView({ range: opened }: { range: ReportRange | null }) {
 
   const sum = (k: "completed" | "created" | "total" | "done" | "overdue" | "blocked") => (report?.projects ?? []).reduce((n, p) => n + p[k], 0);
   const name = (id: string | null) => (id ? displayName(profiles[id]) : "Unassigned");
+  const names = (ids: string[]) => ids.map(name).join(", ") || "Unassigned";
   const people = [...(report?.people ?? [])].sort((a, b) => b.open - a.open || name(a.user_id).localeCompare(name(b.user_id)));
   const busiest = Math.max(1, ...people.map((p) => p.open));
 
@@ -137,7 +138,7 @@ export function ReportsView({ range: opened }: { range: ReportRange | null }) {
       ...people.map((p) => [name(p.user_id), p.open, p.in_progress, p.overdue, p.blocked, Number(p.points), p.assigned, p.completed, p.completed_late]),
       [],
       ["Overdue and blocked tasks", "Task", "Project", "Assignee", "Due", "Blocked by"],
-      ...report.attention.map((t) => [t.key, t.title, t.project, name(t.assignee_id), t.due_date ?? "", t.blocked ? t.blocked_reason || "Blocked" : ""]),
+      ...report.attention.map((t) => [t.key, t.title, t.project, names(t.assignee_ids), t.due_date ?? "", t.blocked ? t.blocked_reason || "Blocked" : ""]),
       [],
       ["Day", "Created", "Completed"],
       ...report.days.map((d) => [d.day, d.created, d.completed]),
@@ -348,7 +349,7 @@ export function ReportsView({ range: opened }: { range: ReportRange | null }) {
                         <span className="text-zinc-500">{t.key}</span> {t.title}
                       </span>
                       <span className="block text-xs text-zinc-500">
-                        {name(t.assignee_id)}
+                        {names(t.assignee_ids)}
                         {t.overdue && t.due_date && <span className="font-semibold text-red-600"> · due {calendarDate(t.due_date)}</span>}
                         {t.blocked && <span className="font-semibold text-amber-700"> · blocked{t.blocked_reason && `: ${t.blocked_reason}`}</span>}
                       </span>
@@ -384,9 +385,9 @@ export function ReportsView({ range: opened }: { range: ReportRange | null }) {
 function describe(a: Activity, profiles: Record<string, Profile>) {
   if (a.field === "created") return "created";
   if (a.field === "status") return `moved to ${STATUSES.find(([s]) => s === a.new_value)?.[1] ?? a.new_value}:`;
-  if (a.field === "assignee") return a.new_value ? `assigned to ${displayName(profiles[a.new_value])}:` : "unassigned";
+  if (a.field === "assignee") return a.new_value ? `assigned to ${displayName(profiles[a.new_value])}:` : `unassigned ${a.old_value ? displayName(profiles[a.old_value]) : "someone"} from`;
   if (a.field === "blocked") return a.new_value === "yes" ? "marked as blocked:" : "unblocked";
-  return `changed the ${{ title: "summary", due_date: "due date" }[a.field] ?? a.field} of`;
+  return `changed the ${{ title: "summary", due_date: "due date", due_time: "due time", start_date: "start date" }[a.field] ?? a.field} of`;
 }
 
 const Bar = ({ share }: { share: number }) => (

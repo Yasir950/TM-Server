@@ -18,19 +18,17 @@ export default function MyTasks() {
   const [scope, setScope] = useState<Scope>("assigned");
   const [showDone, setShowDone] = useState(false);
   const idKey = projects.map((p) => p.id).join(",");
-  const column = scope === "assigned" ? "assignee_id" : "reporter_id";
   const [tasks, setTasks] = useLiveTasks(
-    () =>
-      supabase
-        .from("tasks")
-        .select("*")
-        .eq(column, uid)
+    () => {
+      const mine = supabase.from("tasks").select("*");
+      return (scope === "assigned" ? mine.contains("assignee_ids", [uid]) : mine.eq("reporter_id", uid))
         .in("project_id", idKey ? idKey.split(",") : ["00000000-0000-0000-0000-000000000000"])
         .order("updated_at", { ascending: false })
-        .limit(500),
+        .limit(500);
+    },
     // Unfiltered: a task reassigned away from this user must drop out too
     undefined,
-    [column, uid, idKey, company?.id],
+    [scope, uid, idKey, company?.id],
   );
   const byId = useMemo(() => Object.fromEntries(projects.map((p) => [p.id, p])), [projects]);
   const open = (tasks ?? []).filter((t) => t.status !== "done");

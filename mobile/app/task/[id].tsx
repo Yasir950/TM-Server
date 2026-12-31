@@ -1,13 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, webAppUrl, type Project, type Task, type TaskActivity, type TaskComment, type TaskStatus } from "@/lib/supabase";
+import { supabase, displayName, webAppUrl, type Checklist, type Project, type Task, type TaskActivity, type TaskComment, type TaskStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { PRIORITIES, STATUSES, TYPES, canManage, dateValue, dueLabel, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
+import { PRIORITIES, STATUSES, TYPES, canManage, dayText, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
 import Choice from "@/components/Choice";
-import WhenPicker from "@/components/WhenPicker";
+import { AssigneePicker, Checklists, DatesFields, Labels, Markdown } from "@/components/TaskDetails";
 import { Avatar, Empty, GhostButton, Label, Segmented, TapText, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { taskError } from "@/lib/format";
@@ -20,14 +20,15 @@ export default function TaskScreen() {
   const C = useColors();
   const field = useField();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { me, profiles, notifications, markNotificationsRead } = useChat();
+  const { me, profiles, projects, notifications, markNotificationsRead } = useChat();
   const [task, setTask] = useState<TaskWithProject | null | undefined>(undefined);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [activity, setActivity] = useState<TaskActivity[]>([]);
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [label, setLabel] = useState("");
+  const [writing, setWriting] = useState(false);
+  const [checklists, setChecklists] = useState<Checklist[]>([]);
   // Typing and the other person's saves: a title or description someone else saves must not wipe what is being typed.
   // `*Synced` is the last version known from the database; a draft still equal to it is untouched and follows live
   // changes, a draft that differs is left alone. The description's synced value is also what a save is checked against.
@@ -42,11 +43,22 @@ export default function TaskScreen() {
     if (unreadHere) markNotificationsRead(unreadHere.split(","));
   }, [unreadHere, markNotificationsRead]);
 
+  const loadChecklists = useCallback(
+    () =>
+      supabase
+        .from("task_checklists")
+        .select("*, task_checklist_items(*)")
+        .eq("task_id", id)
+        .order("position")
+        .then(({ data, error }) => !error && setChecklists((data as Checklist[]) ?? [])),
+    [id],
+  );
+
   useEffect(() => {
     const loadTask = () =>
       supabase
         .from("tasks")
-        .select("*, projects(*, project_members(*))")
+        .select("*, projects(*, project_members(*), project_labels(*))")
         .eq("id", id)
         .maybeSingle()
         .then(({ data, error }) => {
@@ -83,10 +95,11 @@ export default function TaskScreen() {
     loadTask();
     loadComments();
     loadActivity();
-    const off = onResync(() => (loadTask(), loadComments(), loadActivity()));
+    loadChecklists();
+    const off = onResync(() => (loadTask(), loadComments(), loadActivity(), loadChecklists()));
     const ch = supabase
       .channel(`task:${id}`)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => loadTask())
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => (loadTask(), loadChecklists()))
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "tasks" }, ({ old }) => (old as Task).id === id && setTask(null))
       .on("postgres_changes", { event: "*", schema: "public", table: "task_comments", filter: `task_id=eq.${id}` }, () => loadComments())
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "task_activity", filter: `task_id=eq.${id}` }, () => loadActivity())
@@ -95,10 +108,11 @@ export default function TaskScreen() {
       off();
       supabase.removeChannel(ch);
     };
-  }, [id]);
+  }, [id, loadChecklists]);
 
   if (task === undefined) return null;
-  const project = task?.projects;
+  // The store's copy follows label colors and people live
+  const project = projects.find((p) => p.id === task?.project_id) ?? task?.projects;
   if (!task || !project) return <Empty icon="layers" text="This task was deleted, or you're not in its project." />;
 
   const key = `${project.key}-${task.number}`;
@@ -166,12 +180,6 @@ export default function TaskScreen() {
     if (error || !m) return Alert.alert("Can't open this conversation", "The message was deleted, or it's in a conversation you're not part of.");
     router.push(m.parent_id ? `/t/${m.parent_id}?c=${m.channel_id}` : `/c/${m.channel_id}?m=${m.id}`);
   };
-  const addLabel = () => {
-    const l = label.trim().toLowerCase().replace(/\s+/g, "-");
-    if (l && !task.labels.includes(l)) save({ labels: [...task.labels, l] });
-    setLabel("");
-  };
-
   return (
     <ScrollView style={{ backgroundColor: C.bg }} contentContainerStyle={{ padding: 16, gap: 14 }} keyboardShouldPersistTaps="handled">
       <Stack.Screen
@@ -254,52 +262,38 @@ export default function TaskScreen() {
           />
         )}
       </View>
-      <View>
-        <Label>Assignee</Label>
-        <Choice
-          value={task.assignee_id ?? ""}
-          options={[{ value: "", label: "Unassigned" }, ...project.project_members.map((m) => ({ value: m.user_id, label: displayName(profiles[m.user_id]) }))]}
-          onChange={(a) => save({ assignee_id: a || null })}
-        />
-      </View>
-      <View>
-        <Label>Due date</Label>
-        {task.due_date ? (
-          <View style={{ gap: 6 }}>
-            <WhenPicker mode="date" value={new Date(`${task.due_date}T00:00`)} onChange={(d) => save({ due_date: dateValue(d) })} />
-            <Text style={{ color: C.muted }} onPress={() => save({ due_date: null })}>
-              Remove due date ({dueLabel(task.due_date)})
-            </Text>
-          </View>
-        ) : (
-          <GhostButton title="Add due date" onPress={() => save({ due_date: dateValue(new Date(Date.now() + 7 * 86400_000)) })} />
-        )}
-      </View>
-      <View>
-        <Label>Labels</Label>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 6 }}>
-          {task.labels.map((l) => (
-            <Pressable key={l} onPress={() => save({ labels: task.labels.filter((x) => x !== l) })} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove label ${l}`} style={{ backgroundColor: C.surface, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
-              <Text>{l} ✕</Text>
-            </Pressable>
-          ))}
-        </View>
-        <TextInput style={field} placeholder="Add a label" value={label} onChangeText={setLabel} onSubmitEditing={addLabel} autoCapitalize="none" />
-      </View>
+      <AssigneePicker project={project} value={task.assignee_ids} onChange={(assignee_ids) => save({ assignee_ids })} />
+      <DatesFields value={task} status={task.status} onSave={save} />
+      <Labels project={project} canManage={manage} value={task.labels} onChange={(labels) => save({ labels })} />
       <View>
         <Label>Description</Label>
-        <TextInput
-          style={[field, { minHeight: 100, textAlignVertical: "top" }]}
-          multiline
-          placeholder="Add a description"
-          value={description}
-          onChangeText={(v) => {
-            descDraft.current = v;
-            setDescription(v);
-          }}
-          onBlur={() => saveDescription()}
-        />
+        {/* Formatted until it is tapped; a draft that isn't saved yet stays open */}
+        {writing || !description.trim() || description.trim() !== task.description ? (
+          <TextInput
+            style={[field, { minHeight: 100, textAlignVertical: "top" }]}
+            multiline
+            autoFocus={writing}
+            maxLength={20000}
+            placeholder="Add a description. Markdown works here."
+            value={description}
+            onFocus={() => setWriting(true)}
+            onChangeText={(v) => {
+              descDraft.current = v;
+              setDescription(v);
+            }}
+            onBlur={() => {
+              setWriting(false);
+              saveDescription();
+            }}
+          />
+        ) : (
+          <View style={{ gap: 6 }}>
+            <Markdown text={task.description} />
+            {!readOnly && <TapText style={{ color: C.blue }} onPress={() => setWriting(true)}>Edit description</TapText>}
+          </View>
+        )}
       </View>
+      <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} reload={loadChecklists} readOnly={readOnly} />
       </View>
       <Text style={{ color: C.muted, fontSize: 12 }}>
         Reported by {task.reporter_id ? displayName(profiles[task.reporter_id]) : "someone"} · created {when(task.created_at)} · updated {when(task.updated_at)}
@@ -410,10 +404,11 @@ function History({ activity }: { activity: TaskActivity[] }) {
     if (field === "status") return statusLabel[v as TaskStatus] ?? v;
     if (field === "priority") return priorityOf(v as Task["priority"])?.label ?? v;
     if (field === "type") return typeOf(v as Task["type"])?.label ?? v;
-    if (field === "due_date") return dueLabel(v);
+    if (field === "due_date" || field === "start_date") return dayText(v, true);
+    if (field === "due_time") return new Date(v).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
     return v;
   };
-  const names: Record<string, string> = { status: "status", priority: "priority", type: "type", assignee: "assignee", title: "summary", due_date: "due date" };
+  const names: Record<string, string> = { status: "status", priority: "priority", type: "type", assignee: "assignee", title: "summary", due_date: "due date", due_time: "due time", start_date: "start date" };
   if (!activity.length) return <Text style={{ color: C.muted }}>No changes yet.</Text>;
   return (
     <View style={{ gap: 12 }}>
@@ -427,6 +422,10 @@ function History({ activity }: { activity: TaskActivity[] }) {
                 "created the task"
               ) : a.field === "blocked" ? (
                 a.new_value === "yes" ? "marked the task as blocked" : "marked the task as no longer blocked"
+              ) : a.field === "assignee" && !(a.old_value && a.new_value) ? (
+                <>
+                  {a.new_value ? "assigned" : "unassigned"} <Text style={{ fontWeight: "600", color: C.text }}>{show("assignee", a.new_value ?? a.old_value)}</Text>
+                </>
               ) : (
                 <>
                   changed the {names[a.field] ?? a.field} from <Text style={{ fontWeight: "600", color: C.text }}>{show(a.field, a.old_value)}</Text> to{" "}

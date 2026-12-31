@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { ScrollView, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { router, useLocalSearchParams } from "expo-router";
-import { supabase, displayName, type Message, type TaskPriority, type TaskStatus, type TaskType } from "@/lib/supabase";
+import { supabase, type Message, type TaskPriority, type TaskStatus, type TaskType } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { PRIORITIES, TYPES, dateValue, taskFromMessage, writableProjects } from "@/lib/tasks";
+import { PRIORITIES, TYPES, taskFromMessage, writableProjects, type TaskDates } from "@/lib/tasks";
 import Choice from "@/components/Choice";
-import WhenPicker from "@/components/WhenPicker";
-import { Button, GhostButton, Label, useColors, useField } from "@/components/ui";
+import { AssigneePicker, DatesFields } from "@/components/TaskDetails";
+import { Button, Label, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { taskError } from "@/lib/format";
 
@@ -23,8 +23,8 @@ export default function NewTask() {
   const [title, setTitle] = useState("");
   const [type, setType] = useState<TaskType>("task");
   const [priority, setPriority] = useState<TaskPriority>("medium");
-  const [assignee, setAssignee] = useState("");
-  const [due, setDue] = useState<Date | null>(null);
+  const [assignees, setAssignees] = useState<string[]>([]);
+  const [dates, setDates] = useState<TaskDates>({ start_date: null, due_date: null, due_at: null, remind_minutes: null });
   const [description, setDescription] = useState("");
   const [another, setAnother] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -60,8 +60,8 @@ export default function NewTask() {
         type,
         priority,
         status: params.s ?? "todo",
-        assignee_id: assignee && inProject(assignee) ? assignee : null,
-        due_date: due ? dateValue(due) : null,
+        assignee_ids: assignees.filter(inProject),
+        ...dates,
         description: description.trim(),
         ...(params.m ? { source_message_id: params.m } : {}),
       })
@@ -92,28 +92,9 @@ export default function NewTask() {
           <Choice value={priority} options={PRIORITIES.map((p) => ({ value: p.id, label: p.label, icon: <Icon name={p.icon} size={16} color={C[p.color] as string} /> }))} onChange={setPriority} />
         </View>
       </View>
-      <View>
-        <Label>Assignee</Label>
-        <Choice
-          value={assignee}
-          options={[{ value: "", label: "Unassigned" }, ...(project?.project_members ?? []).map((m) => ({ value: m.user_id, label: displayName(profiles[m.user_id]) }))]}
-          onChange={setAssignee}
-        />
-      </View>
-      <View>
-        <Label>Due date</Label>
-        {due ? (
-          <View style={{ gap: 6 }}>
-            <WhenPicker mode="date" value={due} onChange={setDue} />
-            <Text style={{ color: C.muted }} onPress={() => setDue(null)}>
-              Remove due date
-            </Text>
-          </View>
-        ) : (
-          <GhostButton title="Add due date" onPress={() => setDue(new Date(Date.now() + 7 * 86400_000))} />
-        )}
-      </View>
-      <TextInput style={[field, { minHeight: 90, textAlignVertical: "top" }]} multiline placeholder="Description (optional)" value={description} onChangeText={setDescription} />
+      <AssigneePicker project={project} value={assignees.filter(inProject)} onChange={setAssignees} />
+      <DatesFields value={dates} onSave={(patch) => setDates((d) => ({ ...d, ...patch }))} />
+      <TextInput style={[field, { minHeight: 90, textAlignVertical: "top" }]} multiline placeholder="Description (optional). Markdown works here." value={description} onChangeText={setDescription} />
       {params.m ? (
         <Text style={{ color: C.muted, fontSize: 12 }}>Everyone in the project can read this text. The task links back to the message.</Text>
       ) : (

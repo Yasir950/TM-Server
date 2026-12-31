@@ -20,12 +20,15 @@ type TaskAssigned = {
   priority: string;
   status: string;
   due_date: string | null;
+  due_time?: string | null;
   path: string;
   app_url: string;
 };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " ");
-const due = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+// time: "5:00 PM (Asia/Karachi)", in the workspace's time zone, for a task due at a time
+const due = (d: string, time?: string | null) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) + (time ? `, ${time}` : "");
 
 function taskAssigned(d: TaskAssigned) {
   const url = `${d.app_url}${d.path}`;
@@ -35,7 +38,7 @@ function taskAssigned(d: TaskAssigned) {
     ["Type", cap(d.type)],
     ["Priority", cap(d.priority)],
     ["Status", cap(d.status)],
-    ...(d.due_date ? ([["Due", due(d.due_date)]] as [string, string][]) : []),
+    ...(d.due_date ? ([["Due", due(d.due_date, d.due_time)]] as [string, string][]) : []),
   ];
   const text = [
     `Hi ${d.assignee || "there"},`,
@@ -60,7 +63,7 @@ function taskAssigned(d: TaskAssigned) {
 }
 
 // A rule in Task automation with "Also email": due soon, overdue, blocked or a status change (task_notify())
-type TaskNotice = { heading: string; name: string; key: string; title: string; project: string; company: string | null; status: string; priority: string; due_date: string | null; path: string; app_url: string };
+type TaskNotice = { heading: string; name: string; key: string; title: string; project: string; company: string | null; status: string; priority: string; due_date: string | null; due_time?: string | null; path: string; app_url: string };
 
 function taskNotice(d: TaskNotice) {
   const url = `${d.app_url}${d.path}`;
@@ -68,7 +71,7 @@ function taskNotice(d: TaskNotice) {
     ["Project", d.company ? `${d.project} · ${d.company}` : d.project],
     ["Status", cap(d.status)],
     ["Priority", cap(d.priority)],
-    ...(d.due_date ? ([["Due", due(d.due_date)]] as [string, string][]) : []),
+    ...(d.due_date ? ([["Due", due(d.due_date, d.due_time)]] as [string, string][]) : []),
   ];
   const footer = `You're getting this because of a task automation rule in ${APP_NAME}. Your workspace or project admin can change it.`;
   const text = [`Hi ${d.name || "there"},`, "", d.heading, d.title, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open the task: ${url}`, "", footer].join("\n");

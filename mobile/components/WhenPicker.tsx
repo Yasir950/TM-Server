@@ -3,17 +3,17 @@ import { Text } from "@/components/Text";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { useField, useColors } from "./ui";
 
-// Date and time: inline pickers on iOS, the system dialogs on Android
-export default function WhenPicker({ value, onChange, mode = "datetime" }: { value: Date; onChange: (d: Date) => void; mode?: "date" | "datetime" }) {
+// `past` allows days before today. Date and time: inline pickers on iOS, the system dialogs on Android
+export default function WhenPicker({ value, onChange, mode = "datetime", past }: { value: Date; onChange: (d: Date) => void; mode?: "date" | "datetime"; past?: boolean }) {
   const C = useColors();
   const field = useField();
   if (Platform.OS === "ios")
-    return <DateTimePicker value={value} mode={mode} display="compact" themeVariant={C.dark ? "dark" : "light"} minimumDate={new Date()} onChange={(_, d) => d && onChange(d)} style={{ alignSelf: "flex-start" }} />;
+    return <DateTimePicker value={value} mode={mode} display="compact" themeVariant={C.dark ? "dark" : "light"} minimumDate={past ? undefined : new Date()} onChange={(_, d) => d && onChange(d)} style={{ alignSelf: "flex-start" }} />;
   const open = (m: "date" | "time") =>
     DateTimePickerAndroid.open({
       value,
       mode: m,
-      minimumDate: m === "date" ? new Date() : undefined,
+      minimumDate: m === "date" && !past ? new Date() : undefined,
       onChange: (e, d) => {
         if (e.type !== "set" || !d) return;
         const next = new Date(value);

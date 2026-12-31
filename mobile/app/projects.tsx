@@ -24,7 +24,7 @@ export default function Projects() {
     const load = () =>
       supabase
         .from("tasks")
-        .select("project_id,status,assignee_id")
+        .select("project_id,status,assignee_ids")
         .in("project_id", ids.split(","))
         .then(({ data, error }) => {
           if (!alive || error) return;
@@ -34,7 +34,7 @@ export default function Projects() {
             if (t.status === "done") c.done++;
             else {
               c.open++;
-              if (t.assignee_id === uid) c.mine++;
+              if (t.assignee_ids.includes(uid)) c.mine++;
             }
           }
           setCounts(next);

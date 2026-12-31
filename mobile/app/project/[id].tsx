@@ -30,7 +30,7 @@ export default function ProjectBoard() {
   const shown = (tasks ?? []).filter(
     (t) =>
       (!needle || `${project.key}-${t.number} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(needle)) &&
-      (!people.length || people.includes(t.assignee_id ?? "none")) &&
+      (!people.length || (t.assignee_ids.length ? t.assignee_ids.some((a) => people.includes(a)) : people.includes("none"))) &&
       (!type || t.type === type),
   );
   const column = shown.filter((t) => t.status === status);

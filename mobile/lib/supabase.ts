@@ -231,7 +231,10 @@ export const meetingLive = (m: Meeting, now = Date.now()) => !m.cancelled_at && 
 
 // Projects and tasks (supabase/migrations/*_projects_tasks.sql)
 export type ProjectMember = { project_id: string; user_id: string; role: "admin" | "member"; added_at: string };
-export type Project = { id: string; company_id: string; key: string; name: string; description: string; lead_id: string | null; created_by: string | null; archived: boolean; created_at: string; project_members: ProjectMember[] };
+export type ProjectLabel = { project_id: string; name: string; color: string | null };
+export type ChecklistItem = { id: string; checklist_id: string; task_id: string; body: string; done: boolean; done_by: string | null; done_at: string | null; position: number };
+export type Checklist = { id: string; task_id: string; title: string; position: number; task_checklist_items: ChecklistItem[] };
+export type Project = { id: string; company_id: string; key: string; name: string; description: string; lead_id: string | null; created_by: string | null; archived: boolean; created_at: string; project_members: ProjectMember[]; project_labels: ProjectLabel[] };
 export type TaskStatus = "todo" | "in_progress" | "in_review" | "done";
 export type TaskPriority = "lowest" | "low" | "medium" | "high" | "highest";
 export type TaskType = "task" | "bug" | "story" | "epic";
@@ -244,9 +247,19 @@ export type Task = {
   type: TaskType;
   status: TaskStatus;
   priority: TaskPriority;
+  // Everyone assigned. assignee_id is the first of them, kept in step by the database for older app versions.
+  assignee_ids: string[];
   assignee_id: string | null;
   reporter_id: string | null;
+  start_date: string | null;
   due_date: string | null;
+  // The exact time, when one was given; due_date is then its day where it was set
+  due_at: string | null;
+  // How long before it is due to remind the assignees (null: no reminder)
+  remind_minutes: number | null;
+  // Counted by the database
+  checklist_total: number;
+  checklist_done: number;
   labels: string[];
   estimate: number | null;
   blocked: boolean;

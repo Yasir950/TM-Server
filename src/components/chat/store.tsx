@@ -1294,7 +1294,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const companyId = company?.id;
   const reloadProjects = useCallback(async () => {
     if (!companyId) return setProjects([]);
-    const { data } = await supabase.from("projects").select("*, project_members(*)").eq("company_id", companyId).order("name");
+    const { data } = await supabase.from("projects").select("*, project_members(*), project_labels(*)").eq("company_id", companyId).order("name");
     setProjects((data as Project[]) ?? []);
   }, [companyId]);
 
@@ -1307,6 +1307,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       .channel("projects")
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () => reloadProjects())
       .on("postgres_changes", { event: "*", schema: "public", table: "project_members" }, () => reloadProjects())
+      .on("postgres_changes", { event: "*", schema: "public", table: "project_labels" }, () => reloadProjects())
       .subscribe();
     const off = onResync(reloadProjects);
     return () => {

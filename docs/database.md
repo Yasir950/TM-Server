@@ -34,6 +34,7 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261231110000_task_automation](../supabase/migrations/20261231110000_task_automation.sql) | Blocked tasks, templates, repeating tasks and rules |
 | [20261231120000_project_analytics](../supabase/migrations/20261231120000_project_analytics.sql) | Reports, target dates, scheduled reports |
 | [20261231130000_integrations](../supabase/migrations/20261231130000_integrations.sql) | Google Calendar, Google Drive and GitHub |
+| [20261231140000_task_details](../supabase/migrations/20261231140000_task_details.sql) | Several assignees, start dates, due times, reminders, label colors, checklists |
 
 ## Tables by domain
 
@@ -67,7 +68,7 @@ Migration prefixes refer to the table above.
 | | `push_config` | App URL and shared secret used by pg_net calls | 20261103000000 | |
 | | `device_tokens` | Expo / VoIP tokens | 20261111000000 | [Mobile app](mobile-app.md) |
 | | `notifications` | In-app activity items | 20261104030000 | [Notifications](notifications.md) |
-| Projects | `projects`, `project_members`, `tasks`, `task_comments`, `task_activity` | Jira-style tracking | 20261104020000 | [Projects and tasks](projects-and-tasks.md) |
+| Projects | `projects`, `project_members`, `tasks`, `task_comments`, `task_activity`, `project_labels`, `task_checklists`, `task_checklist_items`, `task_reminders` | Jira-style tracking | 20261104020000, 20261231140000 | [Projects and tasks](projects-and-tasks.md) |
 | Tracking | `tracking_settings`, `tracked_members`, `screenshots` | Activity tracker | 20261217000000 | [Employee tracking](employee-tracking.md) |
 | Site | `reviews` | Public reviews | 20261214000000 | [Public website](public-website.md) |
 
@@ -158,6 +159,7 @@ Scheduled with pg_cron only if the extension is available (the migrations check 
 | `tm-tracking-daily` | `0 6 * * *` (daily 06:00) | `tracking_daily()` | 20261217000000 |
 | `tm-task-automation` | every 15 minutes | `run_task_automation()` | 20261231110000, 20261231120000 |
 | `tm-integrations` | every 5 minutes | `integrations_upkeep()` | 20261231130000 |
+| `tm-task-reminders` | every minute | `fire_task_reminders()` | 20261231140000 |
 
 ## Storage buckets
 
