@@ -286,6 +286,12 @@ export const meetingLive = (m: Meeting, now = Date.now()) => !m.cancelled_at && 
 export type ProjectMember = { project_id: string; user_id: string; role: "admin" | "member"; added_at: string };
 
 export type ProjectLabel = { project_id: string; name: string; color: string | null };
+// A field the project adds to its tasks. Options are for "select".
+export type FieldKind = "text" | "number" | "date" | "checkbox" | "select";
+export type FieldOption = { id: string; name: string; color: string | null };
+export type ProjectField = { id: string; project_id: string; name: string; kind: FieldKind; options: FieldOption[]; show_on_card: boolean; position: number };
+export type FieldValue = string | number | boolean;
+export type TaskAttachment = { id: string; task_id: string; uploaded_by: string; name: string; path: string; size: number; type: string; created_at: string };
 export type ChecklistItem = { id: string; checklist_id: string; task_id: string; body: string; done: boolean; done_by: string | null; done_at: string | null; position: number };
 export type Checklist = { id: string; task_id: string; title: string; position: number; task_checklist_items: ChecklistItem[] };
 
@@ -304,6 +310,7 @@ export type Project = {
   created_at: string;
   project_members: ProjectMember[];
   project_labels: ProjectLabel[];
+  project_fields: ProjectField[];
 };
 
 export type TaskStatus = "todo" | "in_progress" | "in_review" | "done";
@@ -332,6 +339,13 @@ export type Task = {
   // Counted by the database
   checklist_total: number;
   checklist_done: number;
+  // Custom field values by field id
+  fields: Record<string, FieldValue>;
+  // Counted by the database
+  attachment_count: number;
+  // Shown at the top of the card: one of the task's own images, or a color
+  cover_path: string | null;
+  cover_color: string | null;
   labels: string[];
   estimate: number | null;
   blocked: boolean;

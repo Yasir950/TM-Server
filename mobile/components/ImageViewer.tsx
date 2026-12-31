@@ -13,15 +13,15 @@ const WHITE = "rgba(255,255,255,0.85)";
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const spread = (t: readonly NativeTouchEvent[]) => (t.length > 1 ? Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY) || 1 : 1);
 
-async function download(path: string, name: string) {
-  const { data, error } = await supabase.storage.from("attachments").createSignedUrl(path, 60, { download: name });
+async function download(bucket: string, path: string, name: string) {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60, { download: name });
   if (error) return Alert.alert(`Couldn't download ${name}`, friendlyError(error));
   Linking.openURL(data.signedUrl).catch(() => Alert.alert(`Couldn't download ${name}`));
 }
 
 // An image over the conversation, as on the web: its name, Download and close above it. Pinch or tap to zoom, drag to
 // move around, tap beside it to close.
-export default function ImageViewer({ url, path, name, onError, onClose }: { url: string; path: string; name: string; onError: () => void; onClose: () => void }) {
+export default function ImageViewer({ url, path, name, bucket = "attachments", onError, onClose }: { url: string; path: string; name: string; bucket?: string; onError: () => void; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -91,7 +91,7 @@ export default function ImageViewer({ url, path, name, onError, onClose }: { url
           <Text style={s.name} numberOfLines={1}>
             {name}
           </Text>
-          <Pressable onPress={() => download(path, name)} style={s.button} accessibilityRole="button">
+          <Pressable onPress={() => download(bucket, path, name)} style={s.button} accessibilityRole="button">
             <Text style={{ color: WHITE }}>Download</Text>
           </Pressable>
           <Pressable onPress={onClose} style={s.button} accessibilityRole="button" accessibilityLabel="Close">

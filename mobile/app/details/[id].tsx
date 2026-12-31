@@ -9,6 +9,7 @@ import { useChat } from "@/lib/store";
 import { onResync } from "@/lib/resync";
 import { slug, timeOf } from "@/lib/format";
 import PeoplePicker from "@/components/PeoplePicker";
+import { SavingInput } from "@/components/TaskDetails";
 import { Avatar, Button, Empty, GhostButton, Label, Segmented, useColors, useField } from "@/components/ui";
 import { ChannelTitle } from "@/components/Icon";
 
@@ -219,14 +220,14 @@ export default function Details() {
             {!isDM && (
               <View>
                 <Label>Channel name</Label>
-                <TextInput style={field} value={name} onChangeText={setName} onBlur={() => saveField("name")} editable={!general && !!mem} autoCapitalize="none" />
+                <SavingInput style={field} value={name} onChangeText={setName} onBlur={() => saveField("name")} editable={!general && !!mem} autoCapitalize="none" />
                 {general && <Text style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>#general is the channel everyone is in. It can't be renamed, archived, deleted or left.</Text>}
               </View>
             )}
             {!isDM && (
               <View>
                 <Label>Topic</Label>
-                <TextInput style={field} value={topic} onChangeText={setTopic} onBlur={() => saveField("topic")} placeholder="Add a topic" />
+                <SavingInput style={field} value={topic} onChangeText={setTopic} onBlur={() => saveField("topic")} placeholder="Add a topic" />
               </View>
             )}
             <View>

@@ -541,7 +541,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
   const [projects, setProjects] = useState<Project[]>([]);
   const reloadProjects = useCallback(async () => {
     if (!companyId) return setProjects([]);
-    const { data, error } = await supabase.from("projects").select("*, project_members(*), project_labels(*)").eq("company_id", companyId).order("name");
+    const { data, error } = await supabase.from("projects").select("*, project_members(*), project_labels(*), project_fields(*)").eq("company_id", companyId).order("name");
     if (!error) setProjects((data as Project[]) ?? []);
   }, [companyId]);
   useEffect(() => {
@@ -551,6 +551,7 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () => reloadProjects())
       .on("postgres_changes", { event: "*", schema: "public", table: "project_members" }, () => reloadProjects())
       .on("postgres_changes", { event: "*", schema: "public", table: "project_labels" }, () => reloadProjects())
+      .on("postgres_changes", { event: "*", schema: "public", table: "project_fields" }, () => reloadProjects())
       .subscribe();
     const off = onResync(reloadProjects);
     return () => {

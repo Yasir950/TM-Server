@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { FlatList, Modal, Pressable, View } from "react-native";
+import { FlatList, Pressable, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
-import { KeyboardArea } from "@/lib/keyboard";
 import { COUNTRIES, joinPhone, phonePattern, splitPhone, type CountryCode } from "@/lib/phone";
 import { Icon } from "./Icon";
+import Sheet from "./Sheet";
 import { useColors, useField } from "./ui";
 
 // Port of src/components/chat/PhoneField.tsx: a country code picker beside the number. `value` is the whole number
@@ -56,33 +56,28 @@ export default function PhoneField({ value, onChange }: { value: string; onChang
         keyboardType="phone-pad"
         autoComplete="tel"
       />
-      <Modal visible={open} transparent animationType="slide" onRequestClose={close}>
-        <KeyboardArea>
-          <Pressable style={{ flex: 1, backgroundColor: C.scrim }} onPress={close} />
-          <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, height: "70%", padding: 12 }}>
-            <TextInput style={field} value={query} onChangeText={setQuery} placeholder="Search country or code" autoCorrect={false} />
-            <FlatList
-              data={found}
-              keyExtractor={(c) => c.code}
-              keyboardShouldPersistTaps="handled"
-              renderItem={({ item: c }) => (
-                <Pressable
-                  onPress={() => {
-                    // A number typed with another country's code keeps only its local part
-                    edit(c.code, parts.text.trim().startsWith("+") ? splitPhone(parts.text).text.replace(/^\+/, "") : parts.text);
-                    close();
-                  }}
-                  style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8, paddingVertical: 14 }, pressed && { backgroundColor: C.surface }]}
-                >
-                  <Text style={{ flex: 1, fontSize: 16, fontWeight: c.code === parts.country ? "800" : "400" }}>{c.name}</Text>
-                  <Text style={{ color: C.muted }}>{c.dial}</Text>
-                </Pressable>
-              )}
-              ListEmptyComponent={<Text style={{ color: C.muted, padding: 12 }}>No country found</Text>}
-            />
-          </View>
-        </KeyboardArea>
-      </Modal>
+      <Sheet visible={open} onClose={close} keyboard style={{ height: "70%", padding: 12, paddingBottom: 12 }}>
+        <TextInput style={field} value={query} onChangeText={setQuery} placeholder="Search country or code" autoCorrect={false} />
+        <FlatList
+          data={found}
+          keyExtractor={(c) => c.code}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item: c }) => (
+            <Pressable
+              onPress={() => {
+                // A number typed with another country's code keeps only its local part
+                edit(c.code, parts.text.trim().startsWith("+") ? splitPhone(parts.text).text.replace(/^\+/, "") : parts.text);
+                close();
+              }}
+              style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8, paddingVertical: 14 }, pressed && { backgroundColor: C.surface }]}
+            >
+              <Text style={{ flex: 1, fontSize: 16, fontWeight: c.code === parts.country ? "800" : "400" }}>{c.name}</Text>
+              <Text style={{ color: C.muted }}>{c.dial}</Text>
+            </Pressable>
+          )}
+          ListEmptyComponent={<Text style={{ color: C.muted, padding: 12 }}>No country found</Text>}
+        />
+      </Sheet>
     </View>
   );
 }

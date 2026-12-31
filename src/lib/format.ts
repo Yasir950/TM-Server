@@ -281,3 +281,20 @@ export const clock = (sec: number) => {
 
 /** "1 member", "3 members"; pass the plural when it isn't just word + "s" */
 export const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString()} ${n === 1 ? word : many}`;
+
+// Storage object keys only take a safe subset of ASCII, so "Résumé.pdf" or "報告.docx" was refused outright.
+// The key gets a transliterated, sanitized name; the attachment keeps the real one for display and download.
+export function storageName(name: string) {
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
+  const clean = (s: string) =>
+    s
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9._-]+/g, "_")
+      .replace(/_+/g, "_")
+      .replace(/^[_.]+|[_.]+$/g, "");
+  const safeExt = clean(ext).slice(0, 16);
+  const safeStem = clean(stem).slice(0, 100) || "file";
+  return safeExt ? `${safeStem}.${safeExt}` : safeStem;
+}

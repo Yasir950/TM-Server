@@ -1,4 +1,4 @@
-import type { Project, Task } from "@/lib/supabase";
+import type { FieldKind, FieldValue, Project, ProjectField, Task } from "@/lib/supabase";
 import { calendarDate, timeOf } from "@/lib/format";
 
 // Task details shared by the board, the list, the task dialog and reports. mobile/lib/tasks.ts has the same rules; keep
@@ -72,6 +72,45 @@ export const labelColor = (project: Pick<Project, "project_labels"> | null | und
   const color = project?.project_labels?.find((l) => l.name === name)?.color;
   return color ? LABEL_COLORS[color] : undefined;
 };
+
+// Custom fields ---------------------------------------------------------------------------------------------------
+
+export const FIELD_KINDS: { id: FieldKind; label: string }[] = [
+  { id: "text", label: "Text" },
+  { id: "number", label: "Number" },
+  { id: "date", label: "Date" },
+  { id: "checkbox", label: "Checkbox" },
+  { id: "select", label: "Dropdown" },
+];
+export const projectFields = (project?: Pick<Project, "project_fields"> | null) => [...(project?.project_fields ?? [])].sort((a, b) => a.position - b.position);
+// As shown on a card; an empty field has no text
+export const fieldText = (f: ProjectField, v: FieldValue | undefined) => {
+  if (v === undefined || v === false) return "";
+  if (f.kind === "checkbox") return "Yes";
+  if (f.kind === "select") return f.options.find((o) => o.id === v)?.name ?? "";
+  if (f.kind === "date") return calendarDate(String(v));
+  return String(v);
+};
+export const cardFields = (project: Pick<Project, "project_fields"> | null | undefined, task: Pick<Task, "fields">) =>
+  projectFields(project)
+    .filter((f) => f.show_on_card)
+    .map((f) => ({ field: f, text: fieldText(f, task.fields?.[f.id]), color: f.options.find((o) => o.id === task.fields?.[f.id])?.color ?? null }))
+    .filter((x) => x.text);
+// What was typed for a number field, or undefined when it isn't one. A decimal comma is accepted.
+export const parseNumber = (s: string) => {
+  const t = s.trim().replace(/^(-?\d+),(\d+)$/, "$1.$2");
+  const n = Number(t);
+  return t && Number.isFinite(n) && Math.abs(n) < 1e15 ? n : undefined;
+};
+
+// History of a custom field ("field:<name>") or an attachment, in words
+export const historyField = (field: string) => (field.startsWith("field:") ? field.slice(6) : null);
+
+// Covers ----------------------------------------------------------------------------------------------------------
+
+export const TASK_FILES = "task-files";
+// The images every browser and phone shows; the database accepts the same ones
+export const canCover = (type: string) => ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(type);
 
 // Markdown --------------------------------------------------------------------------------------------------------
 

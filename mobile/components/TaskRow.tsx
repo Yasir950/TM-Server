@@ -6,6 +6,8 @@ import { STATUSES, datesLabel, overdue, priorityOf, statusColor, statusLabel, ty
 import Choice from "./Choice";
 import { useColors } from "./ui";
 import { AssigneeStack, LabelChip } from "./TaskDetails";
+import { FieldChips } from "./TaskFields";
+import { TaskCover } from "./TaskFiles";
 import { Icon } from "./Icon";
 
 // A task in a board column, list or My tasks; the status chip moves it
@@ -13,8 +15,10 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
   const C = useColors();
   const [bg, fg] = statusColor(C)[task.status];
   return (
-    <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, backgroundColor: pressed ? C.surface : C.bg }]}>
+    <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, overflow: "hidden", backgroundColor: pressed ? C.surface : C.bg }]}>
+      <TaskCover task={task} height={110} style={{ marginHorizontal: -12, marginTop: -12 }} />
       <Text style={[{ fontSize: 15 }, task.status === "done" && { color: C.muted, textDecorationLine: "line-through" }]}>{task.title}</Text>
+      <FieldChips project={project} task={task} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <Icon name={typeOf(task.type).icon} size={14} color={C[typeOf(task.type).color] as string} />
         <Text style={{ color: C.muted, fontSize: 12, fontWeight: "600" }}>
@@ -42,6 +46,12 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
             <Text style={{ fontSize: 12, color: task.checklist_done === task.checklist_total ? C.greenText : C.muted }}>
               {task.checklist_done}/{task.checklist_total}
             </Text>
+          </View>
+        )}
+        {task.attachment_count > 0 && (
+          <View accessible accessibilityLabel={`${task.attachment_count} ${task.attachment_count === 1 ? "attachment" : "attachments"}`} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+            <Icon name="paperclip" size={12} color={C.muted} />
+            <Text style={{ fontSize: 12, color: C.muted }}>{task.attachment_count}</Text>
           </View>
         )}
         <View style={{ flex: 1 }} />

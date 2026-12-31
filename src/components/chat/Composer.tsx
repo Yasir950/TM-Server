@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, type Editor } from "@tiptap/react";
 import { supabase, companyHeaders, displayName, fmtBytes, isAdmin, type Attachment, type Message, type Profile } from "@/lib/supabase";
-import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
+import { clock, fileSize, storageName, toEditorHtml, toMrkdwn } from "@/lib/format";
 import { mentionText, nameMentions, resolveMentions } from "@/lib/mentions";
 import { ScheduleModal } from "./Schedule";
 import { Avatar, EmojiPopover } from "../ui";
@@ -28,23 +28,6 @@ type Props = {
 };
 
 const FORMAT_KEY = "tm:formatbar";
-
-// Storage object keys only take a safe subset of ASCII, so "Résumé.pdf" or "報告.docx" was refused outright.
-// The key gets a transliterated, sanitized name; the attachment keeps the real one for display and download.
-export function storageName(name: string) {
-  const dot = name.lastIndexOf(".");
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
-  const clean = (s: string) =>
-    s
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^A-Za-z0-9._-]+/g, "_")
-      .replace(/_+/g, "_")
-      .replace(/^[_.]+|[_.]+$/g, "");
-  const safeExt = clean(ext).slice(0, 16);
-  const safeStem = clean(stem).slice(0, 100) || "file";
-  return safeExt ? `${safeStem}.${safeExt}` : safeStem;
-}
 
 // Mirrors the modes in /api/ai/rewrite
 type RewriteMode = "improve" | "grammar" | "shorter" | "formal" | "friendly";

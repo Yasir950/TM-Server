@@ -514,8 +514,8 @@ const freshUrl = (key: string) => {
 
 // With download set, the link saves the file under that name (object keys only carry a sanitized one).
 // Returns the URL and `resign`, for an <img> or <video> whose URL failed to load (expired while the page was open).
-export function useSignedUrl(path: string, download?: string) {
-  const key = download ? `${path}\n${download}` : path;
+export function useSignedUrl(path: string, download?: string, bucket = "attachments") {
+  const key = `${bucket}/${path}${download ? `\n${download}` : ""}`;
   const [url, setUrl] = useState(() => freshUrl(key)?.url ?? null);
   const [attempt, setAttempt] = useState(0);
   const retried = useRef<string | null>(null);
@@ -535,7 +535,7 @@ export function useSignedUrl(path: string, download?: string) {
         return;
       }
       supabase.storage
-        .from("attachments")
+        .from(bucket)
         .createSignedUrl(path, SIGNED_TTL, download ? { download } : undefined)
         .then(({ data }) => {
           if (!live || !data) return;
@@ -550,7 +550,7 @@ export function useSignedUrl(path: string, download?: string) {
       live = false;
       clearTimeout(timer);
     };
-  }, [key, path, download, attempt]);
+  }, [key, path, download, bucket, attempt]);
   // One retry per URL, so a file that is really gone doesn't loop
   const resign = useCallback(() => {
     if (!url || retried.current === url) return;
@@ -563,11 +563,53 @@ export function useSignedUrl(path: string, download?: string) {
 
 // Saves an attachment without leaving the app: a fresh short-lived URL whose response says "attachment"
 // (a cross-origin <a download> is ignored by browsers and would open the file in this tab instead)
-export async function downloadAttachment(path: string, name: string) {
-  const { data, error } = await supabase.storage.from("attachments").createSignedUrl(path, 60, { download: name });
+export async function downloadAttachment(path: string, name: string, bucket = "attachments") {
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, 60, { download: name });
   if (error || !data) return showAlert(`Couldn't download ${name}: ${error?.message ?? "unknown error"}`);
   const a = Object.assign(document.createElement("a"), { href: data.signedUrl, rel: "noopener" });
   document.body.appendChild(a);
   a.click();
   a.remove();
+}
+
+// An image over the page. Esc closes only this, not the dialog it was opened from.
+export function ImageViewer({ url, path, name, bucket, onError, onClose }: { url: string; path: string; name: string; bucket?: string; onError: () => void; onClose: () => void }) {
+  const [zoom, setZoom] = useState(false);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [onClose]);
+  return (
+    <div role="dialog" aria-modal="true" aria-label={name} className="tm-fade fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm" onClick={onClose}>
+      <div className="flex items-center justify-between px-5 py-3 text-sm text-white/80" onClick={(e) => e.stopPropagation()}>
+        <span className="truncate">{name}</span>
+        <div className="flex gap-2">
+          <button onClick={() => downloadAttachment(path, name, bucket)} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
+            Download
+          </button>
+          <button onClick={onClose} aria-label="Close" autoFocus className="rounded-lg px-3 py-1 transition hover:bg-white/10">
+            ✕
+          </button>
+        </div>
+      </div>
+      <div className="flex flex-1 items-center justify-center overflow-auto p-6">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={name}
+          onError={onError}
+          onClick={(e) => {
+            e.stopPropagation();
+            setZoom(!zoom);
+          }}
+          className={`tm-pop rounded-lg transition-transform duration-300 ${zoom ? "max-w-none scale-150 cursor-zoom-out" : "max-h-full max-w-full cursor-zoom-in object-contain"}`}
+        />
+      </div>
+    </div>
+  );
 }

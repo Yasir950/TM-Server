@@ -1,16 +1,16 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
-import { Alert, Image, Linking, Modal, Pressable, StyleSheet, View } from "react-native";
+import { Alert, Image, Modal, Pressable, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import * as WebBrowser from "expo-web-browser";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { supabase, displayName, type Attachment, type Message, type Reaction, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { toggleSaved, useSavedIds } from "@/lib/saved";
 import { friendlyError } from "@/lib/errors";
+import { openFile } from "@/lib/files";
 import { showsPlans } from "@/lib/runtime";
 import { nameMentions, resolveMentions, timeOf } from "@/lib/format";
 import { useCustomEmoji } from "@/lib/emoji";
@@ -18,6 +18,7 @@ import Body from "./Body";
 import BlockKit, { Unfurl } from "./BlockKit";
 import EmojiPicker from "./EmojiPicker";
 import ImageViewer from "./ImageViewer";
+import Sheet, { COVER_SCREEN } from "./Sheet";
 import { Avatar, Button, useColors } from "./ui";
 import { Icon } from "./Icon";
 import { KeyboardArea } from "@/lib/keyboard";
@@ -191,31 +192,28 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
         )}
       </View>
 
-      <Modal visible={sheet} transparent animationType="slide" onRequestClose={() => setSheet(false)}>
-        <Pressable style={s.backdrop} onPress={() => setSheet(false)} />
-        <View style={s.sheet}>
-          <View style={s.quick}>
-            {QUICK.map((e) => (
-              <Pressable key={e} onPress={act(() => onReact(e))} style={s.quickBtn} accessibilityRole="button" accessibilityLabel={`React with ${e}`}>
-                <Text style={{ fontSize: 26 }}>{e}</Text>
-              </Pressable>
-            ))}
-            <Pressable onPress={act(() => setEmoji(true))} style={s.quickBtn} accessibilityRole="button" accessibilityLabel="More reactions">
-              <Icon name="plus" size={22} color={C.text} />
+      <Sheet visible={sheet} onClose={() => setSheet(false)}>
+        <View style={s.quick}>
+          {QUICK.map((e) => (
+            <Pressable key={e} onPress={act(() => onReact(e))} style={s.quickBtn} accessibilityRole="button" accessibilityLabel={`React with ${e}`}>
+              <Text style={{ fontSize: 26 }}>{e}</Text>
             </Pressable>
-          </View>
-          {!inThread && <Item text="Reply in thread" onPress={act(openThread)} />}
-          <Item text="Copy text" onPress={act(() => Clipboard.setStringAsync(msg.body))} />
-          <Item text="Copy link" onPress={act(link)} />
-          <Item text={saved ? "Remove from saved" : "Save for later"} onPress={act(() => toggleSaved(msg.id))} />
-          <Item text={msg.pinned_at ? "Unpin from conversation" : "Pin to conversation"} onPress={act(pin)} />
-          {!callLog && <Item text="Create task" onPress={act(() => router.push(`/new-task?m=${msg.id}`))} />}
-          {!inThread && <Item text="Mark unread" onPress={act(() => markUnread(msg))} />}
-          {!mine && !msg.bot_name && <Item text="Report message" danger onPress={act(() => router.push(`/report?m=${msg.id}`))} />}
-          {mine && <Item text="Edit message" onPress={act(() => !tooLate() && setEditing(true))} />}
-          {mine && <Item text="Delete message" danger onPress={act(remove)} />}
+          ))}
+          <Pressable onPress={act(() => setEmoji(true))} style={s.quickBtn} accessibilityRole="button" accessibilityLabel="More reactions">
+            <Icon name="plus" size={22} color={C.text} />
+          </Pressable>
         </View>
-      </Modal>
+        {!inThread && <Item text="Reply in thread" onPress={act(openThread)} />}
+        <Item text="Copy text" onPress={act(() => Clipboard.setStringAsync(msg.body))} />
+        <Item text="Copy link" onPress={act(link)} />
+        <Item text={saved ? "Remove from saved" : "Save for later"} onPress={act(() => toggleSaved(msg.id))} />
+        <Item text={msg.pinned_at ? "Unpin from conversation" : "Pin to conversation"} onPress={act(pin)} />
+        {!callLog && <Item text="Create task" onPress={act(() => router.push(`/new-task?m=${msg.id}`))} />}
+        {!inThread && <Item text="Mark unread" onPress={act(() => markUnread(msg))} />}
+        {!mine && !msg.bot_name && <Item text="Report message" danger onPress={act(() => router.push(`/report?m=${msg.id}`))} />}
+        {mine && <Item text="Edit message" onPress={act(() => !tooLate() && setEditing(true))} />}
+        {mine && <Item text="Delete message" danger onPress={act(remove)} />}
+      </Sheet>
       <EmojiPicker visible={emoji} onClose={() => setEmoji(false)} onPick={onReact} />
       {editing && <EditMessage msg={msg} onClose={() => setEditing(false)} />}
     </Pressable>
@@ -265,7 +263,7 @@ function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
     onClose();
   };
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible {...COVER_SCREEN} animationType="fade" onRequestClose={onClose}>
       {/* A Modal is its own window: keep the dialog centred in the space above the keyboard */}
       <KeyboardArea style={s.center}>
         <View style={s.dialog}>
@@ -278,18 +276,6 @@ function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
         </View>
       </KeyboardArea>
     </Modal>
-  );
-}
-
-// PDFs, documents, videos and other files open in the in-app browser, over the conversation, with a link signed at the
-// tap. iOS previews PDF and Office files there; Android shows PDFs, and downloads what the browser can't display.
-async function openFile(path: string, name: string) {
-  const { data, error } = await supabase.storage.from("attachments").createSignedUrl(path, 3600);
-  if (error) return Alert.alert(`Couldn't open ${name}`, friendlyError(error));
-  // createTask: false keeps it in this app on Android, so Back returns to the conversation
-  await WebBrowser.openBrowserAsync(data.signedUrl, { createTask: false, presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET }).catch(() =>
-    // A phone with no browser that can open inside an app
-    Linking.openURL(data.signedUrl).catch(() => Alert.alert(`Couldn't open ${name}`)),
   );
 }
 
@@ -369,8 +355,6 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   chipMine: { borderColor: C.blue, backgroundColor: C.blueLight },
   image: { width: 220, height: 160, borderRadius: 8, marginTop: 4, backgroundColor: C.surface },
   file: { marginTop: 4, padding: 8, borderWidth: 1, borderColor: C.line, borderRadius: 8 },
-  backdrop: { flex: 1, backgroundColor: C.scrim },
-  sheet: { backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 30 },
   quick: { flexDirection: "row", justifyContent: "space-around", padding: 12, borderBottomWidth: 1, borderColor: C.line },
   quickBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.surface, alignItems: "center", justifyContent: "center" },
   item: { paddingHorizontal: 20, paddingVertical: 14 },

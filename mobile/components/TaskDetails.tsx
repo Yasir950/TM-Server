@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { supabase, displayName, type Checklist, type ChecklistItem, type Project, type Task } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
@@ -7,6 +7,7 @@ import { taskError } from "@/lib/format";
 import { LABEL_COLORS, dateValue, dueColumns, dueDay, dueTime, labelColor, markdownBlocks, overdue, reminderOptions, reminderPassed, reminderWithoutTime, type TaskDates } from "@/lib/tasks";
 import Body from "./Body";
 import Choice from "./Choice";
+import Sheet from "./Sheet";
 import WhenPicker from "./WhenPicker";
 import { Avatar, GhostButton, Label, TapText, useColors, useField } from "./ui";
 import { Icon } from "./Icon";
@@ -38,17 +39,6 @@ export function Markdown({ text }: { text: string }) {
         ),
       )}
     </View>
-  );
-}
-
-// A bottom sheet, like Choice's
-function Sheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  const C = useColors();
-  return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel="Close" style={{ flex: 1, backgroundColor: C.scrim }} onPress={onClose} />
-      <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: "60%", paddingBottom: 30 }}>{children}</View>
-    </Modal>
   );
 }
 
@@ -88,7 +78,7 @@ export function AssigneePicker({ project, value, onChange }: { project?: Project
         <Icon name="chevron-down" size={14} />
       </Pressable>
       {open && (
-        <Sheet onClose={() => setOpen(false)}>
+        <Sheet onClose={() => setOpen(false)} style={{ maxHeight: "60%" }}>
           <ScrollView>
             {people.map((id) => {
               const on = value.includes(id);
@@ -271,7 +261,7 @@ export function Labels({ project, canManage, value, onChange }: { project: Proje
         </View>
       )}
       {open && (
-        <Sheet onClose={() => setEditing(null)}>
+        <Sheet onClose={() => setEditing(null)} style={{ maxHeight: "60%" }}>
           <View style={{ padding: 20, gap: 14 }}>
             <LabelChip project={project} name={open} size={16} />
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -390,11 +380,40 @@ export function Checklists({ taskId, lists, setLists, reload, readOnly }: { task
   );
 }
 
+// A field that saves when it is left. Going back with the cursor still in it removes the field without a blur, which
+// would lose what was typed, so onBlur runs then as well.
+export function SavingInput({ onFocus, onBlur, ...rest }: Omit<React.ComponentProps<typeof TextInput>, "onFocus" | "onBlur"> & { onFocus?: () => void; onBlur: () => void }) {
+  const focused = useRef(false);
+  const leave = useRef(onBlur);
+  useEffect(() => {
+    leave.current = onBlur;
+  });
+  useEffect(
+    () => () => {
+      if (focused.current) leave.current();
+    },
+    [],
+  );
+  return (
+    <TextInput
+      {...rest}
+      onFocus={() => {
+        focused.current = true;
+        onFocus?.();
+      }}
+      onBlur={() => {
+        focused.current = false;
+        onBlur();
+      }}
+    />
+  );
+}
+
 // Text edited in place, saved when leaving it. Follows other people's changes unless it is being typed in.
 function LineInput({ value, max, label, onSave, style }: { value: string; max: number; label: string; onSave: (v: string) => void; style: React.ComponentProps<typeof TextInput>["style"] }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <TextInput
+    <SavingInput
       style={style}
       multiline
       submitBehavior="blurAndSubmit"

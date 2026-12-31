@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView } from "react-native";
 import { Text } from "@/components/Text";
+import Sheet from "./Sheet";
 import { useField, useColors } from "./ui";
 import { Icon } from "./Icon";
 
@@ -19,27 +20,24 @@ export default function Choice<T extends string>({ value, options, onChange, pla
         <Text style={{ flex: compact ? undefined : 1, color: current ? C.text : C.muted }}>{current?.label ?? placeholder}</Text>
         <Icon name="chevron-down" size={14} />
       </Pressable>
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={{ flex: 1, backgroundColor: C.scrim }} onPress={() => setOpen(false)} />
-        <View style={{ backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: "60%", paddingBottom: 30 }}>
-          <ScrollView>
-            {options.map((o) => (
-              <Pressable
-                key={o.value}
-                onPress={() => {
-                  onChange(o.value);
-                  setOpen(false);
-                }}
-                style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingVertical: 14 }, pressed && { backgroundColor: C.surface }]}
-              >
-                {o.icon}
-                <Text style={{ flex: 1, fontSize: 16, fontWeight: o.value === value ? "800" : "400" }}>{o.label}</Text>
-                {o.value === value && <Icon name="check" size={16} color={C.blue} />}
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      </Modal>
+      <Sheet visible={open} onClose={() => setOpen(false)} style={{ maxHeight: "60%" }}>
+        <ScrollView>
+          {options.map((o) => (
+            <Pressable
+              key={o.value}
+              onPress={() => {
+                onChange(o.value);
+                setOpen(false);
+              }}
+              style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingVertical: 14 }, pressed && { backgroundColor: C.surface }]}
+            >
+              {o.icon}
+              <Text style={{ flex: 1, fontSize: 16, fontWeight: o.value === value ? "800" : "400" }}>{o.label}</Text>
+              {o.value === value && <Icon name="check" size={16} color={C.blue} />}
+            </Pressable>
+          ))}
+        </ScrollView>
+      </Sheet>
     </>
   );
 }

@@ -6,7 +6,7 @@ import { supabase, displayName, friendlyError, mentionsMe, type Attachment, type
 import { renderBody, timeOf, timeOrDay, fullDate, fileSize, toMrkdwn, callLength } from "@/lib/format";
 import { nameMentions, resolveMentions } from "@/lib/mentions";
 import BlockKit, { normalizeBlocks } from "./BlockKit";
-import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, mentionUsers, showAlert, useSignedUrl } from "../ui";
+import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, ImageViewer, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { ReportModal } from "./Safety";
@@ -763,43 +763,6 @@ function OnMediaError({ onError, children }: { onError: () => void; children: Re
   return (
     <div ref={ref} className="contents">
       {children}
-    </div>
-  );
-}
-
-function ImageViewer({ url, path, name, onError, onClose }: { url: string; path: string; name: string; onError: () => void; onClose: () => void }) {
-  const [zoom, setZoom] = useState(false);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-  return (
-    <div role="dialog" aria-modal="true" aria-label={name} className="tm-fade fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm" onClick={onClose}>
-      <div className="flex items-center justify-between px-5 py-3 text-sm text-white/80" onClick={(e) => e.stopPropagation()}>
-        <span className="truncate">{name}</span>
-        <div className="flex gap-2">
-          <button onClick={() => downloadAttachment(path, name)} className="rounded-lg px-3 py-1 transition hover:bg-white/10">
-            Download
-          </button>
-          <button onClick={onClose} aria-label="Close" autoFocus className="rounded-lg px-3 py-1 transition hover:bg-white/10">
-            ✕
-          </button>
-        </div>
-      </div>
-      <div className="flex flex-1 items-center justify-center overflow-auto p-6">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={url}
-          alt={name}
-          onError={onError}
-          onClick={(e) => {
-            e.stopPropagation();
-            setZoom(!zoom);
-          }}
-          className={`tm-pop rounded-lg transition-transform duration-300 ${zoom ? "max-w-none scale-150 cursor-zoom-out" : "max-h-full max-w-full cursor-zoom-in object-contain"}`}
-        />
-      </div>
     </div>
   );
 }

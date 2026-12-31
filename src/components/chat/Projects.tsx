@@ -7,6 +7,9 @@ import {
   isAdmin,
   type Message,
   type Checklist,
+  type FieldValue,
+  type ProjectField,
+  type TaskAttachment,
   type TaskLink,
   type Project,
   type Task,
@@ -23,8 +26,10 @@ import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
 import { appHref } from "@/lib/domains";
 import { suggestTask, taskFromMessage } from "@/lib/message-task";
-import { datesLabel, dueLabel, dueSort, overdue, type TaskDates } from "@/lib/tasks";
+import { datesLabel, dueLabel, dueSort, historyField, overdue, type TaskDates } from "@/lib/tasks";
 import { AssigneePicker, AssigneeStack, assigneeNames, ChecklistCount, Checklists, DatesFields, LabelChip, Labels, Markdown, MarkdownEditor } from "./TaskDetails";
+import { FieldChips, ProjectFields, TaskFields } from "./TaskFields";
+import { AttachmentCount, Attachments, CoverPicker, TaskCover } from "./TaskFiles";
 import { ProjectAutomation } from "./Automation";
 import { TaskLinks } from "./Integrations";
 
@@ -470,7 +475,7 @@ function useLiveTasks(load: () => PromiseLike<{ data: unknown }>, filter: string
 
 type Mode = "board" | "list";
 // A task, with its project when shown outside that project's board
-type TaskRow = Task & { projects?: Pick<Project, "key" | "name" | "archived" | "project_labels"> | null };
+type TaskRow = Task & { projects?: Pick<Project, "key" | "name" | "archived" | "project_labels" | "project_fields"> | null };
 // An archived project's tasks are read-only (the database refuses changes too: archived_project_guard)
 const locked = (t: TaskRow, project?: Project) => !!(project?.archived ?? t.projects?.archived);
 
@@ -779,8 +784,9 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
       }}
       onDragEnd={onDragEnd}
       onClick={() => openTask(task.id)}
-      className={`tm-raised block w-full rounded-xl bg-tm-card p-3 text-left transition hover:ring-2 hover:ring-tm-blue/20 ${dragging ? "opacity-40" : ""}`}
+      className={`tm-raised block w-full overflow-hidden rounded-xl bg-tm-card p-3 text-left transition hover:ring-2 hover:ring-tm-blue/20 ${dragging ? "opacity-40" : ""}`}
     >
+      <TaskCover task={task} className="-mx-3 -mt-3 mb-2.5 h-28" color="!h-8" />
       <div className={`line-clamp-3 text-sm ${task.status === "done" ? "text-zinc-500" : "text-zinc-900"}`}>{task.title}</div>
       {!project && task.projects && <div className="mt-0.5 truncate text-xs text-zinc-400">{task.projects.name}</div>}
       {task.labels.length > 0 && (
@@ -790,6 +796,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
           ))}
         </div>
       )}
+      <FieldChips project={project ?? task.projects} task={task} />
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <TypeIcon type={task.type} />
         <span className={`text-xs font-medium text-zinc-500 ${task.status === "done" ? "line-through" : ""}`}>
@@ -803,6 +810,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
           </span>
         )}
         <ChecklistCount task={task} />
+        <AttachmentCount task={task} />
         <span className="ml-auto flex items-center gap-1.5">
           <PriorityIcon priority={task.priority} />
           <AssigneeStack ids={task.assignee_ids} />
@@ -1192,6 +1200,7 @@ export function TaskDialog() {
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [links, setLinks] = useState<TaskLink[]>([]);
   const [checklists, setChecklists] = useState<Checklist[]>([]);
+  const [files, setFiles] = useState<TaskAttachment[]>([]);
   const [activity, setActivity] = useState<TaskActivity[]>([]);
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const [copied, setCopied] = useState(false);
@@ -1206,12 +1215,22 @@ export function TaskDialog() {
         .then(({ data, error }) => !error && setChecklists((data as Checklist[]) ?? [])),
     [id],
   );
+  const loadFiles = useCallback(
+    () =>
+      supabase
+        .from("task_attachments")
+        .select("*")
+        .eq("task_id", id)
+        .order("created_at", { ascending: false })
+        .then(({ data, error }) => !error && setFiles((data as TaskAttachment[]) ?? [])),
+    [id],
+  );
 
   useEffect(() => {
     const loadTask = () =>
       supabase
         .from("tasks")
-        .select("*, projects(*, project_members(*), project_labels(*))")
+        .select("*, projects(*, project_members(*), project_labels(*), project_fields(*))")
         .eq("id", id)
         .maybeSingle()
         .then(({ data }) => setTask((data as TaskWithProject) ?? null));
@@ -1241,9 +1260,10 @@ export function TaskDialog() {
     loadActivity();
     loadLinks();
     loadChecklists();
+    loadFiles();
     const ch = supabase
       .channel(`task:${id}`)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => (loadTask(), loadChecklists()))
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => (loadTask(), loadChecklists(), loadFiles()))
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "tasks" }, ({ old }) => (old as Task).id === id && setTask(null))
       .on("postgres_changes", { event: "*", schema: "public", table: "task_comments", filter: `task_id=eq.${id}` }, () => loadComments())
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "task_activity", filter: `task_id=eq.${id}` }, () => loadActivity())
@@ -1252,7 +1272,7 @@ export function TaskDialog() {
     return () => {
       supabase.removeChannel(ch);
     };
-  }, [id, loadChecklists]);
+  }, [id, loadChecklists, loadFiles]);
 
   const close = () => openTask(null);
   // The store's copy follows label colors and people live; the task's own covers a project not loaded there
@@ -1287,6 +1307,23 @@ export function TaskDialog() {
       showAlert(taskError(error.message));
     }
     return !error;
+  };
+  // One custom field at a time (set_task_field), so people filling in different ones don't undo each other
+  const saveField = async (f: ProjectField, value: FieldValue | null) => {
+    const put = (v: FieldValue | null | undefined) =>
+      setTask((t) => {
+        if (!t) return t;
+        const fields = { ...t.fields };
+        if (v === null || v === undefined) delete fields[f.id];
+        else fields[f.id] = v;
+        return { ...t, fields };
+      });
+    const before = task.fields?.[f.id];
+    put(value);
+    const { error } = await supabase.rpc("set_task_field", { p_task: task.id, p_field: f.id, p_value: value });
+    if (!error) return;
+    put(before);
+    showAlert(taskError(error.message));
   };
   // Unless forced, refuses when the stored description is no longer the one the edit started from (someone else
   // saved meanwhile), so their text isn't replaced without the editor knowing
@@ -1342,6 +1379,7 @@ export function TaskDialog() {
         </span>
       }
     >
+      <TaskCover task={task} className="mb-4 h-40 rounded-xl" color="!h-12" />
       <div className="grid gap-6 md:grid-cols-[1fr_15rem]">
         <div className="min-w-0 space-y-4">
           {readOnly && <p className="rounded-xl bg-tm-surface px-3 py-2 text-sm text-zinc-500">This project is archived, so this task is read-only.</p>}
@@ -1354,6 +1392,7 @@ export function TaskDialog() {
           )}
           <EditableDescription value={task.description} readOnly={readOnly} onSave={saveDescription} />
           <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} reload={loadChecklists} readOnly={readOnly} />
+          <Attachments task={task} files={files} reload={loadFiles} canManage={canManage} readOnly={readOnly} onCover={(cover_path) => save(cover_path ? { cover_path, cover_color: null } : { cover_path })} />
           <TaskLinks links={links} />
           <div>
             <Tabs
@@ -1448,6 +1487,10 @@ export function TaskDialog() {
             <Field label="Labels">
               <Labels project={project} canManage={canManage} readOnly={readOnly} value={task.labels} onChange={(labels) => save({ labels })} />
             </Field>
+            <Field label="Cover">
+              <CoverPicker task={task} onChange={save} />
+            </Field>
+            <TaskFields project={project} task={task} onSet={saveField} />
           </fieldset>
           <div className="space-y-0.5 border-t border-tm-line pt-3 text-xs text-zinc-400">
             <div>Created {when(task.created_at)}</div>
@@ -1716,6 +1759,7 @@ function History({ activity }: { activity: TaskActivity[] }) {
     // Always with the year: a change log is read long after, when "Mar 5" no longer says which March
     if (field === "due_date" || field === "start_date") return calendarDate(v, true);
     if (field === "due_time") return fullDate(v);
+    if (historyField(field) && /^\d{4}-\d{2}-\d{2}$/.test(v)) return calendarDate(v, true);
     return v;
   };
   const names: Record<string, string> = { status: "status", priority: "priority", type: "type", assignee: "assignee", title: "summary", due_date: "due date", due_time: "due time", start_date: "start date" };
@@ -1731,13 +1775,17 @@ function History({ activity }: { activity: TaskActivity[] }) {
               "created the task"
             ) : a.field === "blocked" ? (
               a.new_value === "yes" ? "marked the task as blocked" : "marked the task as no longer blocked"
+            ) : a.field === "attachment" ? (
+              <>
+                {a.new_value ? "attached" : "deleted the attachment"} <span className="font-medium text-zinc-800">{a.new_value ?? a.old_value}</span>
+              </>
             ) : a.field === "assignee" && !(a.old_value && a.new_value) ? (
               <>
                 {a.new_value ? "assigned" : "unassigned"} <span className="font-medium text-zinc-800">{show("assignee", a.new_value ?? a.old_value)}</span>
               </>
             ) : (
               <>
-                changed the {names[a.field] ?? a.field} from <span className="font-medium text-zinc-800">{show(a.field, a.old_value)}</span> to{" "}
+                changed {historyField(a.field) ?? `the ${names[a.field] ?? a.field}`} from <span className="font-medium text-zinc-800">{show(a.field, a.old_value)}</span> to{" "}
                 <span className="font-medium text-zinc-800">{show(a.field, a.new_value)}</span>
               </>
             )}
@@ -1756,7 +1804,7 @@ function History({ activity }: { activity: TaskActivity[] }) {
 function ProjectSettings({ project, onClose }: { project: Project; onClose: () => void }) {
   const { me, profiles, reloadProjects, openProject } = useChat();
   const canManage = useCanManage(project);
-  const [tab, setTab] = useState<"people" | "details" | "automation">("people");
+  const [tab, setTab] = useState<"people" | "details" | "fields" | "automation">("people");
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [lead, setLead] = useState(project.lead_id ?? "");
@@ -1831,6 +1879,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
         tabs={[
           ["people", `People (${memberIds.length})`],
           ["details", "Details"],
+          ["fields", "Fields"],
           ["automation", "Automation"],
         ]}
         value={tab}
@@ -1881,6 +1930,8 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
             ))}
           </div>
         </div>
+      ) : tab === "fields" ? (
+        <ProjectFields project={project} canManage={canManage} />
       ) : tab === "automation" ? (
         <ProjectAutomation project={project} canManage={canManage} />
       ) : (

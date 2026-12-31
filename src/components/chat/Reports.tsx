@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase, displayName, friendlyError, isAdmin, type Profile, type Project, type TaskStatus } from "@/lib/supabase";
 import { calendarDate, dayLabel, plural, timeOf } from "@/lib/format";
 import { Avatar, CardSkeleton, btnGhost } from "../ui";
+import { historyField } from "@/lib/tasks";
 import { Icon } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
@@ -387,7 +388,8 @@ function describe(a: Activity, profiles: Record<string, Profile>) {
   if (a.field === "status") return `moved to ${STATUSES.find(([s]) => s === a.new_value)?.[1] ?? a.new_value}:`;
   if (a.field === "assignee") return a.new_value ? `assigned to ${displayName(profiles[a.new_value])}:` : `unassigned ${a.old_value ? displayName(profiles[a.old_value]) : "someone"} from`;
   if (a.field === "blocked") return a.new_value === "yes" ? "marked as blocked:" : "unblocked";
-  return `changed the ${{ title: "summary", due_date: "due date", due_time: "due time", start_date: "start date" }[a.field] ?? a.field} of`;
+  if (a.field === "attachment") return a.new_value ? `attached ${a.new_value} to` : `deleted ${a.old_value} from`;
+  return `changed the ${{ title: "summary", due_date: "due date", due_time: "due time", start_date: "start date" }[a.field] ?? historyField(a.field) ?? a.field} of`;
 }
 
 const Bar = ({ share }: { share: number }) => (

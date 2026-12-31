@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMemo } from "react";
 import { type Palette } from "@/lib/theme";
-import { ActionSheetIOS, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
@@ -15,7 +15,9 @@ import { mentionText, resolveMentions } from "@/lib/format";
 import { CHANNEL_ONLY, COMMANDS, runCommand } from "@/lib/commands";
 import { draftKey as draftKeyFor, writeDraft } from "@/lib/drafts";
 import { friendlyError } from "@/lib/errors";
+import { readFile, storageName } from "@/lib/files";
 import { Avatar, Button, useColors } from "./ui";
+import Sheet from "./Sheet";
 import WhenPicker from "./WhenPicker";
 import { Icon } from "./Icon";
 
@@ -203,7 +205,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
       }
       const attachments: Attachment[] = [];
       for (const f of sentFiles) {
-        const data = await (await fetch(f.uri)).arrayBuffer();
+        const data = await readFile(f.uri);
         const size = f.size || data.byteLength;
         if (plan?.max_file_bytes && size > plan.max_file_bytes)
           throw new Error(`${f.name} is ${fmtBytes(size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(plan.max_file_bytes)}.`);
@@ -349,25 +351,19 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
           </Pressable>
         )}
       </View>
-      <Modal visible={!!sendAt} transparent animationType="slide" onRequestClose={() => setSendAt(null)}>
-        <Pressable style={s.backdrop} onPress={() => setSendAt(null)} accessibilityLabel="Cancel" />
-        <View style={[s.sheet, { paddingHorizontal: 20, gap: 12 }]}>
-          <Text style={{ fontSize: 17, fontWeight: "800", paddingTop: 8 }}>Schedule message</Text>
-          {sendAt && <WhenPicker value={sendAt} onChange={setSendAt} />}
-          <Button title="Schedule" onPress={saveScheduled} />
-        </View>
-      </Modal>
-      <Modal visible={attachSheet} transparent animationType="slide" onRequestClose={() => setAttachSheet(false)}>
-        <Pressable style={s.backdrop} onPress={() => setAttachSheet(false)} accessibilityLabel="Cancel" />
-        <View style={s.sheet}>
-          <Text style={s.sheetTitle}>Attach</Text>
-          {ATTACH_OPTIONS.map((text, i) => (
-            <Pressable key={text} style={s.sheetItem} accessibilityRole="button" onPress={() => { setAttachSheet(false); pick(i); }}>
-              <Text style={{ fontSize: 16, color: C.text }}>{text}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </Modal>
+      <Sheet visible={!!sendAt} onClose={() => setSendAt(null)} style={{ paddingTop: 8, paddingHorizontal: 20, gap: 12 }}>
+        <Text style={{ fontSize: 17, fontWeight: "800", paddingTop: 8 }}>Schedule message</Text>
+        {sendAt && <WhenPicker value={sendAt} onChange={setSendAt} />}
+        <Button title="Schedule" onPress={saveScheduled} />
+      </Sheet>
+      <Sheet visible={attachSheet} onClose={() => setAttachSheet(false)} style={{ paddingTop: 8 }}>
+        <Text style={s.sheetTitle}>Attach</Text>
+        {ATTACH_OPTIONS.map((text, i) => (
+          <Pressable key={text} style={s.sheetItem} accessibilityRole="button" onPress={() => { setAttachSheet(false); pick(i); }}>
+            <Text style={{ fontSize: 16, color: C.text }}>{text}</Text>
+          </Pressable>
+        ))}
+      </Sheet>
     </View>
   );
 }
@@ -385,8 +381,6 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   also: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
   notice: { backgroundColor: C.blueLight, borderRadius: 8, padding: 10, marginBottom: 8 },
   error: { backgroundColor: C.redBg, borderRadius: 8, padding: 10, marginBottom: 8 },
-  backdrop: { flex: 1, backgroundColor: C.scrim },
-  sheet: { backgroundColor: C.bg, borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 30, paddingTop: 8 },
   sheetTitle: { fontSize: 13, fontWeight: "700", color: C.muted, paddingHorizontal: 20, paddingVertical: 10 },
   sheetItem: { paddingHorizontal: 20, paddingVertical: 14 },
 });
@@ -394,20 +388,3 @@ const useStyles = () => {
   const C = useColors();
   return useMemo(() => makeStyles(C), [C]);
 };
-
-// Storage object keys only take a safe subset of ASCII, so names like "Résumé.pdf" or "報告.docx" were refused.
-// The key gets a sanitized name; the attachment keeps the real one for display and download (same as the web app).
-function storageName(name: string) {
-  const dot = name.lastIndexOf(".");
-  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot + 1)] : [name, ""];
-  const clean = (s: string) =>
-    s
-      .normalize("NFKD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^A-Za-z0-9._-]+/g, "_")
-      .replace(/_+/g, "_")
-      .replace(/^[_.]+|[_.]+$/g, "");
-  const safeExt = clean(ext).slice(0, 16);
-  const safeStem = clean(stem).slice(0, 100) || "file";
-  return safeExt ? `${safeStem}.${safeExt}` : safeStem;
-}

@@ -35,6 +35,7 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261231120000_project_analytics](../supabase/migrations/20261231120000_project_analytics.sql) | Reports, target dates, scheduled reports |
 | [20261231130000_integrations](../supabase/migrations/20261231130000_integrations.sql) | Google Calendar, Google Drive and GitHub |
 | [20261231140000_task_details](../supabase/migrations/20261231140000_task_details.sql) | Several assignees, start dates, due times, reminders, label colors, checklists |
+| [20261231150000_task_fields_files](../supabase/migrations/20261231150000_task_fields_files.sql) | Custom fields, attachments and covers on tasks |
 
 ## Tables by domain
 
@@ -68,7 +69,7 @@ Migration prefixes refer to the table above.
 | | `push_config` | App URL and shared secret used by pg_net calls | 20261103000000 | |
 | | `device_tokens` | Expo / VoIP tokens | 20261111000000 | [Mobile app](mobile-app.md) |
 | | `notifications` | In-app activity items | 20261104030000 | [Notifications](notifications.md) |
-| Projects | `projects`, `project_members`, `tasks`, `task_comments`, `task_activity`, `project_labels`, `task_checklists`, `task_checklist_items`, `task_reminders` | Jira-style tracking | 20261104020000, 20261231140000 | [Projects and tasks](projects-and-tasks.md) |
+| Projects | `projects`, `project_members`, `tasks`, `task_comments`, `task_activity`, `project_labels`, `task_checklists`, `task_checklist_items`, `task_reminders`, `project_fields`, `task_attachments` | Jira-style tracking | 20261104020000, 20261231140000, 20261231150000 | [Projects and tasks](projects-and-tasks.md) |
 | Tracking | `tracking_settings`, `tracked_members`, `screenshots` | Activity tracker | 20261217000000 | [Employee tracking](employee-tracking.md) |
 | Site | `reviews` | Public reviews | 20261214000000 | [Public website](public-website.md) |
 
@@ -166,12 +167,13 @@ Scheduled with pg_cron only if the extension is available (the migrations check 
 | Bucket | Public | Size limit | Types | Migration |
 | --- | --- | --- | --- | --- |
 | `attachments` | no | 50 MB, raised to 1 GB | any | 20261102000000, 20261104010000. Paths are `<channel id>/<uuid>/<name>` |
+| `task-files` | no | 1 GB | any | 20261231150000. Paths are `<project id>/<task id>/<uuid>/<name>` |
 | `avatars` | yes | 5 MB | jpeg, png, webp | 20261102050000 |
 | `screenshots` | no | 3 MB | jpeg | 20261217000000 |
 
 ## Realtime publication
 
-Tables added to `supabase_realtime`: `messages`, `reactions`, `channel_members`, `channels` (20261102000000); `profiles` (20261102010000); `canvases` (20261102040000); `company_members`, `join_requests` (20261102050000); `meetings`, `meeting_invitees` (20261102060000); `projects`, `project_members`, `tasks`, `task_comments`, `task_activity` (20261104020000); `notifications` (20261104030000). Clients receive only rows their RLS policies allow.
+Tables added to `supabase_realtime`: `messages`, `reactions`, `channel_members`, `channels` (20261102000000); `profiles` (20261102010000); `canvases` (20261102040000); `company_members`, `join_requests` (20261102050000); `meetings`, `meeting_invitees` (20261102060000); `projects`, `project_members`, `tasks`, `task_comments`, `task_activity` (20261104020000); `notifications` (20261104030000); `project_fields` (20261231150000). Clients receive only rows their RLS policies allow.
 
 ## Extensions
 

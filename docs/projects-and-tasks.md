@@ -83,7 +83,9 @@ The status is "To do", or the column the modal was opened from. A user who is in
 - **Header**: the project name (click it to open the board), the type icon and the key, on one line: a long project name is cut short (full name on hover) and the key never wraps. "Archived" is shown for an archived project's task, which is read-only.
 - **Title**: edited inline. Enter or blur saves, Esc reverts, and an empty title is not saved. A title someone else saves while you are typing doesn't overwrite your draft; otherwise it follows their change.
 - **Description**: [Markdown](#descriptions), shown formatted; click it or **Edit** to change it, then Save or Cancel. On Save the stored description is re-read; if someone else changed it since editing began, an amber warning appears ("Someone else changed this description while you were editing…") with **Save anyway** (replaces theirs) or **use theirs** (discards the draft).
+- **Cover**: the task's [cover](#covers), above everything else.
 - **Checklists**: see [Checklists](#checklists).
+- **Attachments**: see [Attachments](#attachments).
 - **Sidebar**:
   - Status dropdown.
   - Assignees: one or more project members, added from a list and removed with the "x". An "Assign to me" shortcut appears when the user is in the project and not assigned.
@@ -92,6 +94,7 @@ The status is "To do", or the column the modal was opened from. A user who is in
   - Start date, due date, due time and reminder. Dates and times are saved on blur, Enter or when the dialog closes, not on every keystroke, and only when whole and valid (year 1900 or later); a half-typed one is reverted. Red when overdue.
   - Story points (a number of 0 or more, step 0.5, saved on blur).
   - Labels: Enter or comma adds a label, up to 30 characters, lowercased and de-duplicated; the project's other labels are suggested. Click a label to change its [color](#label-colors) or remove it.
+  - Cover color, and the project's [custom fields](#custom-fields).
   - Created / Updated / Done timestamps.
   - **Copy link**, which copies `/?task=<id>` resolved to the app domain.
   - **Delete**, shown only to the reporter and to managers. It asks for confirmation, and the task's comments and history are deleted with it.
@@ -165,6 +168,22 @@ A label's color belongs to the project (`project_labels`) and shows on every tas
 
 A task can have several checklists, each with a name, a progress bar and items to tick, edit and delete. Enter adds an item and waits for the next; on the web, pasting several lines adds one item for each. Cards show the total ("3/7"). The database counts it (`checklist_total`, `checklist_done`), and every change to a checklist also updates its task, which is how open boards and dialogs follow it live. Items can't be reordered, and have no assignee or due date of their own. Checklist changes aren't in the History.
 
+### Custom fields
+
+A project can add up to 30 fields of its own to its tasks: text, number, date, checkbox or dropdown (up to 50 options, each with an optional color). Project managers set them up on the web in **Project settings > Fields**: add, rename, reorder, delete, and choose whether a field shows on cards. A field's type can't be changed afterwards. Deleting a field, or a dropdown option, removes it from every task that had it.
+
+Everyone who can edit tasks fills them in, in the task on the web and on mobile. A field that is empty doesn't show on the card. The values are in `tasks.fields` as `{"<field id>": value}`; `clean_task_fields()` checks each one, and the apps save one field at a time through `set_task_field`, so two people filling in different fields don't undo each other. Changes are in the History. Custom fields can't be used in filters, templates, rules or reports, and aren't in the create form.
+
+### Attachments
+
+Files of any type, up to 100 for each task. On the web, use **Attach files**, drop files on the list or paste a picture; on mobile, pick a photo, take one or pick a file. Images open in the app's image viewer; on mobile, other files open in the in-app browser. The uploader and project managers can delete a file, which can't be undone. Cards show how many there are, and the History shows files added and deleted.
+
+Files are in the private bucket `task-files`, at `<project id>/<task id>/<uuid>/<name>`, readable only by people in the project. They count in the workspace's storage and follow its plan's file size limit, like files in conversations. The app uploads the file, then adds the `task_attachments` row; the database takes the size and type from the stored file, and refuses a file that this person didn't upload for this task. Deleting a task or project deletes its files.
+
+### Covers
+
+A color, or one of the task's own JPEG, PNG, GIF or WebP images (**Make cover** beside the attachment), shown at the top of the card and the task. A task has one or the other: choosing one replaces the other. Deleting the image removes the cover.
+
 ### From a chat message
 
 *More actions > Create task* on a message (web), or *Create task* after holding it (mobile), opens the form with the message's first sentence as the title and its text as the description ([message-task.ts](../src/lib/message-task.ts), ported to `mobile/lib/tasks.ts`). On Pro, the web form also offers **Write with AI** ([AI features](ai-features.md)). Everything can be edited before saving.
@@ -232,7 +251,7 @@ Opening a task, however it was opened, marks that task's unread notifications as
 - On DELETE (unfiltered, because Supabase can't filter deletes), it drops the task by id.
 - My tasks subscribes **unfiltered**, so a task reassigned away from the user also drops out.
 
-The task dialog subscribes to its own channel `task:<id>`. It re-loads on task UPDATE, task_comments `*` and task_activity INSERT, and closes to "Task not found" on DELETE.
+The task dialog subscribes to its own channel `task:<id>`. It re-loads on task UPDATE (which checklist and attachment changes also cause), task_comments `*` and task_activity INSERT, and closes to "Task not found" on DELETE.
 
 ### Writes
 
@@ -309,6 +328,9 @@ All tables and functions below are defined in [20261104020000_projects_tasks.sql
 | `assignee_ids`, `assignee_id` | everyone assigned, and the first of them; each must be a project member (checked when added) |
 | `start_date`, `due_at`, `remind_minutes` | see [Dates and reminders](#dates-and-reminders) |
 | `checklist_total`, `checklist_done` | counted by `tasks_before`; client values are ignored |
+| `fields` | [custom field](#custom-fields) values, `{"<field id>": value}`, checked by `clean_task_fields` |
+| `attachment_count` | counted by `tasks_extras_before`; client values are ignored |
+| `cover_path`, `cover_color` | see [Covers](#covers) |
 | `reporter_id` | set to `auth.uid()` on insert |
 | `due_date` | `date` |
 | `labels` | `text[]`, normalised to distinct, lowercased, trimmed, non-empty |
@@ -321,7 +343,11 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 
 **`task_comments`**: `task_id`, `user_id` (default `auth.uid()`), `body` (1-10,000 chars), `edited_at`, `created_at`.
 
-**`task_activity`**: one row per field change. Columns: `task_id`, `user_id`, `field`, `old_value`, `new_value`, `created_at`. It is written only by the trigger; there is no client insert policy.
+**`project_fields`**: `project_id`, `name` (1-60 chars, unique in the project), `kind` (`text`, `number`, `date`, `checkbox`, `select`; fixed), `options` (`[{id, name, color}]`, for `select`), `show_on_card`, `position`.
+
+**`task_attachments`**: `task_id`, `uploaded_by`, `name`, `path` (in the bucket `task-files`), `size`, `type`, `created_at`. Rows are added and deleted, never changed.
+
+**`task_activity`**: one row per field change. Columns: `task_id`, `user_id`, `field` (`field:<name>` for a custom field), `old_value`, `new_value`, `created_at`. It is written only by the trigger; there is no client insert policy.
 
 **`notifications`**, defined in [20261104030000_task_notifications.sql](../supabase/migrations/20261104030000_task_notifications.sql):
 
@@ -357,6 +383,8 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
   - Refuses to remove the last project admin unless that person is a company admin.
   - Deletes the membership and unassigns the user's non-done tasks in the project.
 
+- `set_task_field(p_task, p_field, p_value)`: sets one custom field, or clears it with null. Runs with the caller's own rights.
+
 ### Triggers
 
 | Trigger | Table | Does |
@@ -364,6 +392,9 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 | `tasks_before` | tasks (before insert/update) | Numbers new tasks, sets the reporter, pins `number`/`project_id`/`created_at` on update, bumps `updated_at`, checks that the assignee is a project member, maintains `completed_at` (set on entering `done`, cleared on leaving, otherwise the stored value is kept so clients can't forge it; redefined in [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql)), normalises labels |
 | `project_members_keep_admin` | project_members (before update) | Refuses to demote the project's last admin unless the caller is a company admin; locks the project row so concurrent demotions serialise. [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql) |
 | `tasks_after` | tasks (after insert/update) | Writes `task_activity` (created, or one row per changed `status`, `priority`, `type`, `assignee`, `title`, `due_date`). On a new assignee, inserts a `notifications` row, calls `push_to` (unless DND) and `email_to`. Replaced in `20261104030000_task_notifications.sql` |
+| `tasks_extras_before`, `tasks_fields_after` | tasks | Check custom field values and the cover, count attachments; write custom field changes to `task_activity` |
+| `project_fields_before`, `project_fields_after` | project_fields | Check the options and the limit; remove a deleted field or option from the tasks |
+| `task_attachments_before`, `task_attachments_after` | task_attachments | Check the file and take its size and type; delete the file with its row, and write the history |
 | `task_comments_after` | task_comments (after insert) | Pushes to the assignee and reporter |
 | `tasks_archived_guard`, `task_comments_archived_guard` (`archived_project_guard`) | tasks, task_comments (before insert/update/delete) | Refuse a client's writes while the project is archived. Security invoker and limited to the `authenticated`/`anon` roles, so security definer RPCs (`remove_project_member`, `remove_member`) and cascades from deleting the project still work. [20261224050000_p3_projects.sql](../supabase/migrations/20261224050000_p3_projects.sql) |
 | `task_comments_before_update` | task_comments | Pins `task_id`/`user_id`/`created_at`, stamps `edited_at` |
@@ -381,6 +412,8 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 | tasks | `can_access_project` | `can_access_project` | `can_access_project` | manager, or reporter with access |
 | task_comments | access to the task's project | own `user_id`, with access | own comment | own comment, or project manager |
 | task_activity | access to the task's project | trigger only | none | cascade only |
+| project_fields | access to the project | managers | managers | managers |
+| task_attachments | access to the task's project | access to the task's project | none | the uploader and managers |
 | notifications | own | trigger only | own (`read_at` only) | own |
 
 `remove_member` in [20261104040000_remove_users.sql](../supabase/migrations/20261104040000_remove_users.sql) also deletes the removed user's `project_members` rows for that company.
@@ -424,7 +457,8 @@ Projects and tasks are included on every plan; [src/lib/plans.ts](../src/lib/pla
 | Dates | Date and time inputs, saved on blur/Enter/close | `WhenPicker` (native pickers), saved as they are picked |
 | Labels | Lowercased; spaces kept | Lowercased; spaces replaced by `-` |
 | Story points | Number input, min 0 (DB check) | Decimal pad; negative or invalid values are clamped to 0 |
-| Project settings | People and Details tabs; Details visible but disabled for non-managers | Details tab only shown to managers; delete requires typing the key into a field |
+| Custom fields | Filled in on tasks; set up in Project settings | Filled in on tasks only |
+| Project settings | People, Details, Fields and Automation tabs; Details visible but disabled for non-managers | Details tab only shown to managers; delete requires typing the key into a field |
 | Errors on board/list moves | `taskError` hint via `showAlert` | Raw `alert(error.message)` (no hint) on the board and My tasks; `taskError` in the task screen and new-task form |
 | New project | Key needs ≥ 2 chars to enable Create | Create is enabled with any non-empty key (the DB still enforces 2-10) |
 
@@ -443,6 +477,7 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql): server-owned `completed_at` in `tasks_before`, the `project_members_keep_admin` trigger.
 - [Automation.tsx](../src/components/chat/Automation.tsx), [Reports.tsx](../src/components/chat/Reports.tsx): rules, templates and reports.
 - [20261231140000_task_details.sql](../supabase/migrations/20261231140000_task_details.sql): several assignees, start date, due time, reminders, label colors and checklists. Shared parts of the UI are in [TaskDetails.tsx](../src/components/chat/TaskDetails.tsx) and [mobile/components/TaskDetails.tsx](../mobile/components/TaskDetails.tsx)
+- [20261231150000_task_fields_files.sql](../supabase/migrations/20261231150000_task_fields_files.sql): custom fields, attachments and covers. The UI is in [TaskFields.tsx](../src/components/chat/TaskFields.tsx) and [TaskFiles.tsx](../src/components/chat/TaskFiles.tsx), and in the files of the same names in [mobile/components](../mobile/components).
 - [20261231100000_message_tasks.sql](../supabase/migrations/20261231100000_message_tasks.sql), [20261231110000_task_automation.sql](../supabase/migrations/20261231110000_task_automation.sql), [20261231120000_project_analytics.sql](../supabase/migrations/20261231120000_project_analytics.sql): tasks from messages, automation, reports.
 - [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.
 - [mobile/app/projects.tsx](../mobile/app/projects.tsx): the project list.
@@ -459,13 +494,13 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 
 ## Limitations and notes
 
-- **History covers status, priority, type, assignees, title, start date, due date and time, and blocked only.** Changes to the description, labels, checklists, reminder, story points and position are not recorded.
+- **History covers status, priority, type, assignees, title, start date, due date and time, blocked, custom fields and attachments only.** Changes to the description, labels, checklists, cover, reminder, story points and position are not recorded.
 - **Comments are not saved under Activity** and are not emailed; they only push to the assignee and reporter.
-- **Templates, rules and reports are managed on the web and desktop only.** Their notifications arrive on mobile too.
+- **Templates, rules, reports and custom fields are managed on the web and desktop only.** Their notifications arrive on mobile too.
 - **Assignment emails ignore Do Not Disturb**, and there is no per-user email opt-out. Only the push is DND-gated.
 - **`reporter_id` is not pinned on update.** `tasks_before` protects `number`, `project_id` and `created_at`, but any project member could change `reporter_id` through the API. Because the reporter may delete a task, that could let a member gain delete rights on a task they didn't create.
 - Two people changing a task's assignees or labels at the same moment: the last one to save wins.
-- Comments are plain text. Mentions and attachments are not supported in descriptions or comments.
+- Comments are plain text. Mentions and attachments are not supported in descriptions or comments; files are attached to the task itself.
 - Type is a label only; there is no epic → story hierarchy, no sprints and no custom statuses.
 - Project list counts (`ProjectList`, mobile `projects.tsx`) fetch every task row of every visible project with no limit (and the web list refetches them on every task change). Large companies could hit the PostgREST row cap, and the counts would then be incomplete.
 - My tasks shows at most 500 tasks per tab.

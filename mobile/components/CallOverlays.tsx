@@ -6,6 +6,7 @@ import { useChat } from "@/lib/store";
 import { useCall } from "@/lib/calls";
 import { Avatar, useColors } from "./ui";
 import { Icon } from "./Icon";
+import { COVER_SCREEN, useBarBelow } from "./Sheet";
 
 // Incoming call sheet (rings that arrive over realtime while the app is open) and the "in a call" bar
 export default function CallOverlays() {
@@ -15,13 +16,14 @@ export default function CallOverlays() {
   const path = usePathname();
   const onCallScreen = path.startsWith("/call/");
   const r = call.ring;
+  const bar = useBarBelow();
 
   return (
     <>
-      <Modal visible={!!r && !onCallScreen} transparent animationType="slide" onRequestClose={() => call.dismissRing(true)}>
+      <Modal visible={!!r && !onCallScreen} {...COVER_SCREEN} animationType="slide" onRequestClose={() => call.dismissRing(true)}>
         <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.5)" }}>
           {r && (
-            <View style={{ backgroundColor: "#111", borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 44, alignItems: "center", gap: 10 }}>
+            <View style={{ backgroundColor: "#111", borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 24, paddingBottom: 44 + bar, alignItems: "center", gap: 10 }}>
               <Avatar p={profiles[r.from]} size={72} />
               <Text style={{ color: "#fff", fontSize: 20, fontWeight: "800" }}>{r.meeting ? `${r.title} is starting` : `${displayName(profiles[r.from])} is calling`}</Text>
               <Text style={{ color: "#aaa" }}>{r.meeting ? `Organized by ${displayName(profiles[r.from])}` : `in ${r.title}`}</Text>
