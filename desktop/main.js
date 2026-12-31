@@ -321,10 +321,13 @@ const SAMPLE_EVERY = 15_000;
 const IDLE_AFTER = 60;
 // The web app re-confirms every 5 minutes; if it stops (signed out, crashed, page gone), so does tracking
 const TRACKER_STALE = 20 * 60_000;
-const tracker = { on: false, intervalMs: 0, sampler: null, shooter: null, first: null, active: 0, idle: 0, confirmedAt: 0, company: null };
+const tracker = { on: false, intervalMs: 0, sampler: null, shooter: null, first: null, retry: null, active: 0, idle: 0, confirmedAt: 0, company: null };
 // After a restart (update, reboot, quit and reopen) the first capture comes when the last one is an interval old,
 // but at least a minute after starting, so restarts don't leave gaps
 const FIRST_AFTER = 60_000;
+// Now and then the system hands back no screen image: try again shortly instead of losing the whole interval
+const RETRY_AFTER = 15_000;
+const MAX_RETRIES = 4;
 const trackerStateFile = () => path.join(app.getPath("userData"), "tracker-state.json");
 
 // What the tracker did, newest last, in <userData>/tracker.log (%APPDATA%\Workchime on Windows), kept under ~200 KB
@@ -366,7 +369,7 @@ function startTracker(intervalMs, company) {
   tracker.first = setTimeout(() => {
     tracker.first = null;
     takeScreenshot();
-    tracker.shooter = setInterval(takeScreenshot, intervalMs);
+    tracker.shooter = setInterval(() => takeScreenshot(), intervalMs);
   }, wait);
   noticeTracking(intervalMs / 60_000, company);
   applyBadge();
@@ -377,8 +380,9 @@ function stopTracker() {
   clearInterval(tracker.sampler);
   clearInterval(tracker.shooter);
   clearTimeout(tracker.first);
+  clearTimeout(tracker.retry);
   const wasOn = tracker.on;
-  Object.assign(tracker, { on: false, intervalMs: 0, sampler: null, shooter: null, first: null, active: 0, idle: 0, company: null });
+  Object.assign(tracker, { on: false, intervalMs: 0, sampler: null, shooter: null, first: null, retry: null, active: 0, idle: 0, company: null });
   if (wasOn) {
     applyBadge();
     refreshTrayMenu();
@@ -396,7 +400,10 @@ function sampleActivity() {
   else tracker.idle += secs;
 }
 
-async function takeScreenshot() {
+async function takeScreenshot(attempt = 0) {
+  clearTimeout(tracker.retry);
+  // Identifies this run: a workspace switch during the capture stops it and may start another
+  const run = tracker.sampler;
   const active = Math.round(tracker.active);
   const idle = Math.round(tracker.idle);
   tracker.active = tracker.idle = 0;
@@ -405,6 +412,15 @@ async function takeScreenshot() {
   if (powerMonitor.getSystemIdleState(IDLE_AFTER) === "locked") return trackerLog("skipped: screen locked");
   // macOS: "not-determined" still captures, which is what brings up the permission prompt
   if (["denied", "restricted"].includes(screenPermission())) return trackerLog("skipped: no screen recording permission");
+  const retry = (why) => {
+    if (!tracker.on || tracker.sampler !== run) return;
+    if (attempt >= MAX_RETRIES) return trackerLog(`skipped: ${why}`);
+    trackerLog(`${why}, trying again in ${RETRY_AFTER / 1000}s`);
+    // The time counted so far belongs to the capture that is still to come
+    tracker.active += active;
+    tracker.idle += idle;
+    tracker.retry = setTimeout(() => takeScreenshot(attempt + 1), RETRY_AFTER);
+  };
   try {
     // Scaled to fit 1600x1000 (aspect kept): readable, and about 100-300 KB as JPEG
     const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 1600, height: 1000 } });
@@ -412,15 +428,15 @@ async function takeScreenshot() {
       .filter((s) => !s.thumbnail.isEmpty())
       .slice(0, 6)
       .map((s) => s.thumbnail.toJPEG(60));
-    if (!images.length) return trackerLog("skipped: no screen image");
-    if (!tracker.on) return;
+    if (!images.length) return retry(`no screen image (${sources.length} source(s))`);
+    if (!tracker.on || tracker.sampler !== run) return;
     win.webContents.send("tracker-shot", { images, active, idle });
     trackerLog(`captured ${images.length} screen(s), ${active}s active, ${idle}s idle`);
     try {
       fs.writeFileSync(trackerStateFile(), JSON.stringify({ at: Date.now() }));
     } catch {}
   } catch (e) {
-    trackerLog(`capture failed: ${e?.message ?? e}`);
+    retry(`capture failed: ${e?.message ?? e}`);
   }
 }
 

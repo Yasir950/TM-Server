@@ -119,6 +119,7 @@ calls from the app's own window (`fromApp`).
 | Stale stop | If the web app has not called `configure` for 20 minutes (`TRACKER_STALE`), tracking stops (covers sign-out, crash, page gone). |
 | First capture | After a restart, when the last capture (from `tracker-state.json`) is one interval old, but at least 60 s after start and at most one interval. |
 | Skips | No window; under 30 s active in the interval; screen locked; macOS Screen Recording `denied`/`restricted`. On macOS `not-determined` still captures, which triggers the OS prompt. |
+| Retries | When the system returns no screen image or the capture fails: again after 15 s, up to 4 times, keeping the active time counted so far. Then it waits for the next interval. |
 | Capture | `desktopCapturer.getSources({ types: ["screen"] })` with thumbnails scaled to fit 1600x1000, up to 6 displays, JPEG quality 60 (code comment: about 100-300 KB each). |
 | Log | `<userData>/tracker.log` (`%APPDATA%\Workchime` on Windows), rotated to `tracker.log.old` past about 200 KB. Includes `tracker:` console messages from the web app. |
 
