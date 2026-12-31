@@ -18,11 +18,11 @@ const CHIP = "display:inline-flex;align-items:center;gap:4px;padding:1px 6px 1px
 const AVATAR = "display:inline-flex;flex:none;align-items:center;justify-content:center;width:20px;height:20px;max-width:20px;border-radius:50%;object-fit:cover;color:#fff;font-size:10px;font-weight:600;line-height:1";
 
 const mentionChip = (handle: string, u: MentionUser) =>
-  `<span class="tm-mention${u.self ? " tm-mention-me" : ""}" style="${CHIP}" title="${esc(u.name)}">` +
+  `<span class="tm-mention${u.self ? " tm-mention-me" : ""}" style="${CHIP}" title="@${handle}">` +
   (u.avatar
     ? `<img src="${esc(u.avatar)}" alt="" style="${AVATAR}" />`
     : `<span style="${AVATAR};background:${esc(u.color)}">${esc(u.name.charAt(0).toUpperCase())}</span>`) +
-  `@${handle}</span>`;
+  `@${esc(u.name)}</span>`;
 
 // _italic_. An underscore inside the text ("/me renames snake_case") doesn't end it: italic closes at the first
 // underscore that isn't followed by a letter or digit, as in Slack, so "_a_ and _b_" is still two
@@ -48,15 +48,15 @@ function inline(s: string, usernames: MentionUsers, channels: Set<string>, edito
     .replace(ITALIC, "$1<em>$2</em>")
     .replace(/(^|[\s(>*_~\u0002])~([^~\n]+)~/g, "$1<s>$2</s>")
     .replace(/(^|\s)@([a-z0-9_.-]+)/gi, (m, pre, token: string) => {
-      // Read the way the notifications are (resolveMentions, the @channel/@here check in the database): a trailing
-      // "." or "-" is punctuation unless it is part of a real username, and @channel/@here end at a word boundary
+      // Read the way the notifications are (resolveMentions, the @everyone/@here check in the database): a trailing
+      // "." or "-" is punctuation unless it is part of a real username, and @everyone/@here end at a word boundary
       let name = token;
       while (name && !usernames.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
       const u = name ? usernames.get(name.toLowerCase()) : undefined;
-      if (!u) name = /^(channel|here)(?![a-z0-9_])/i.exec(token)?.[1] ?? "";
-      if (!u && name !== "channel" && name !== "here") return m;
+      if (!u) name = /^(everyone|channel|here)(?![a-z0-9_])/i.exec(token)?.[1] ?? "";
+      if (!u && !name) return m;
       const rest = token.slice(name.length);
-      if (u && !editor) return pre + mentionChip(name, u) + rest;
+      if (u && !editor) return pre + keep(mentionChip(name, u)) + rest;
       return `${pre}<span class="tm-mention">@${name}</span>${rest}`;
     })
     .replace(/(^|\s)#([a-z0-9_-]+)/gi, (m, pre, name) =>

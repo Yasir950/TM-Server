@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { supabase, friendlyError } from "@/lib/supabase";
+import { supabase, friendlyError, withMentionNames } from "@/lib/supabase";
 import { fullDate, plainText } from "@/lib/format";
 import { resolveMentions } from "@/lib/mentions";
 import { Modal, btn, btnGhost, input } from "../ui";
@@ -44,7 +44,7 @@ type Row = { id: string; channel_id: string; body: string; send_at: string; erro
 
 // In Reminders: what is waiting to be sent in this workspace, and what couldn't be
 export function ScheduledList() {
-  const { channels, channelTitle } = useChat();
+  const { channels, channelTitle, profiles } = useChat();
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState("");
   const load = useCallback(() => void supabase.from("scheduled_messages").select("id, channel_id, body, send_at, error").order("send_at").then(({ data }) => setRows((data as Row[]) ?? [])), []);
@@ -67,7 +67,7 @@ export function ScheduledList() {
       {shown.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-tm-line bg-tm-card p-4">
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px]">{plainText(r.body)}</div>
+            <div className="truncate text-[15px]">{withMentionNames(plainText(r.body), profiles)}</div>
             <div className={`text-xs ${r.error ? "text-red-600" : "text-zinc-400"}`}>
               {channelTitle(channels[r.channel_id])} · {r.error ? `Not sent: ${r.error}` : fullDate(r.send_at)}
             </div>

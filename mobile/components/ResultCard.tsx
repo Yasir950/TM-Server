@@ -13,7 +13,7 @@ export const openMessage = (m: Message) =>
 export const ago = (iso: string) => (dayLabel(iso) === "Today" ? timeOf(iso) : dayLabel(iso));
 
 // A message in a list (search, saved, threads, activity), with where it was posted
-export default function ResultCard({ m, label, count, onPress, names, muted }: { m: Message; label?: string; count?: number; onPress?: () => void; names?: boolean; muted?: boolean }) {
+export default function ResultCard({ m, label, count, onPress, muted }: { m: Message; label?: string; count?: number; onPress?: () => void; muted?: boolean }) {
   const C = useColors();
   const { profiles, channels, channelTitle, blocked } = useChat();
   const hidden = blocked.has(m.user_id) && !m.bot_name && !m.deleted_at;
@@ -30,7 +30,7 @@ export default function ResultCard({ m, label, count, onPress, names, muted }: {
         <Text style={{ fontWeight: "700" }}>{m.bot_name ?? displayName(profiles[m.user_id])}</Text>
         <Text numberOfLines={3} style={{ color: C.text }}>
           {/* A deleted message has an empty body, which read as "Attachment" (seen in Saved) */}
-          {m.deleted_at || hidden ? <Text style={{ fontStyle: "italic", color: C.muted }}>{hidden ? "Message from someone you blocked." : "This message was deleted."}</Text> : (names ? withMentionNames(plainText(m.body), profiles) : plainText(m.body)) || "Attachment"}
+          {m.deleted_at || hidden ? <Text style={{ fontStyle: "italic", color: C.muted }}>{hidden ? "Message from someone you blocked." : "This message was deleted."}</Text> : withMentionNames(plainText(m.body), profiles) || "Attachment"}
         </Text>
       </View>
       {!!count && <Badge n={count} />}

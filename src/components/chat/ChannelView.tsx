@@ -1,7 +1,7 @@
 "use client";
 
 import { Component, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { supabase, displayName, meetingLive, type Channel, type Message, type Reaction } from "@/lib/supabase";
+import { supabase, displayName, withMentionNames, meetingLive, type Channel, type Message, type Reaction } from "@/lib/supabase";
 import { dayLabel, plainText, plural } from "@/lib/format";
 import { UpgradeNote } from "./Upgrade";
 import { useChat } from "./store";
@@ -461,7 +461,7 @@ export function MessageList({ messages: all, reactions, loading, hasMore, loadOl
       const m = fresh[fresh.length - 1];
       if (m) {
         const who = m.bot_name ?? displayName(profiles[m.user_id]);
-        setAnnounce(fresh.length > 1 ? `${plural(fresh.length, "new message")}, the latest from ${who}` : `${who}: ${plainText(m.body) || "sent an attachment"}`);
+        setAnnounce(fresh.length > 1 ? `${plural(fresh.length, "new message")}, the latest from ${who}` : `${who}: ${withMentionNames(plainText(m.body), profiles) || "sent an attachment"}`);
       }
     }
     // profiles only names the announcement; a profile change must not re-run the scroll keeper
@@ -789,7 +789,7 @@ function PinnedBar({ channelId }: { channelId: string }) {
         <Icon name="pin" size={15} className="text-zinc-500" />
         <span className="shrink-0 font-semibold text-zinc-700">{pins.length > 1 ? `Pinned ${i + 1} of ${pins.length}` : "Pinned"}</span>
         <span className="min-w-0 truncate text-zinc-600">
-          <span className="font-medium">{cur.bot_name ?? displayName(profiles[cur.user_id])}:</span> {plainText(cur.body) || "Attachment"}
+          <span className="font-medium">{cur.bot_name ?? displayName(profiles[cur.user_id])}:</span> {withMentionNames(plainText(cur.body), profiles) || "Attachment"}
         </span>
       </button>
       <button onClick={unpin} title="Unpin this message" className="shrink-0 rounded-md p-1 text-zinc-400 opacity-0 transition group-hover:opacity-100 hover:bg-tm-card hover:text-zinc-700">

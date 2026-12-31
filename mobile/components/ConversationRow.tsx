@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import { useChat } from "@/lib/store";
 import { plainText, timeOf } from "@/lib/format";
 import { useDraftChannels } from "@/lib/drafts";
-import { displayName, type Channel } from "@/lib/supabase";
+import { displayName, withMentionNames, type Channel } from "@/lib/supabase";
 import { Avatar, Badge, useColors } from "./ui";
 import { Icon, channelIcon } from "./Icon";
 
@@ -46,7 +46,7 @@ export default function ConversationRow({ c, preview }: { c: Channel; preview?: 
         {preview && p && (
           <Text style={s.preview} numberOfLines={1}>
             {self && !p.bot_name ? "" : `${p.bot_name ?? (p.user_id === uid ? "You" : displayName(profiles[p.user_id]))}: `}
-            {plainText(p.body) || "Sent an attachment"}
+            {withMentionNames(plainText(p.body), profiles) || "Sent an attachment"}
           </Text>
         )}
         {preview && !p && self && (

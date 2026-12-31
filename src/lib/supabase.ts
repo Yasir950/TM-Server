@@ -420,14 +420,15 @@ export type Workflow = {
   created_at: string;
 };
 
-export const mentionsMe = (m: Message, uid: string) => m.mentions.includes(uid) || /(^|\s)@(channel|here)\b/.test(m.body);
+// @channel is the old name of @everyone: messages already sent, and older mobile apps, still use it
+export const mentionsMe = (m: Message, uid: string) => m.mentions.includes(uid) || /(^|\s)@(everyone|channel|here)\b/i.test(m.body);
 
 export type Reaction = { message_id: string; user_id: string; emoji: string; channel_id: string; created_at?: string };
 
 export const displayName = (p?: Profile) => (p ? p.full_name || p.username : "Unknown");
 
 // Plain text with each @username swapped for that person's name, for toasts and the Activity list ("@368yasirtest1"
-// read as noise there). Unknown handles and @channel/@here stay as written.
+// read as noise there). Unknown handles and @everyone/@here stay as written.
 export function withMentionNames(text: string, profiles: Record<string, Profile>) {
   const byHandle = new Map(Object.values(profiles).map((p) => [p.username?.toLowerCase(), p]));
   return text.replace(/(^|[^\w@.])@([\w.-]+)/g, (m, pre: string, handle: string) => {

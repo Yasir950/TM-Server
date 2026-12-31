@@ -5,13 +5,14 @@ import { Alert, Image, Linking, Modal, Pressable, StyleSheet, View } from "react
 import { Text, TextInput } from "@/components/Text";
 import { router } from "expo-router";
 import * as Clipboard from "expo-clipboard";
+import * as WebBrowser from "expo-web-browser";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { supabase, displayName, type Attachment, type Message, type Reaction, webAppUrl } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { toggleSaved, useSavedIds } from "@/lib/saved";
 import { friendlyError } from "@/lib/errors";
 import { showsPlans } from "@/lib/runtime";
-import { timeOf } from "@/lib/format";
+import { nameMentions, resolveMentions, timeOf } from "@/lib/format";
 import { useCustomEmoji } from "@/lib/emoji";
 import Body from "./Body";
 import BlockKit, { Unfurl } from "./BlockKit";
@@ -154,7 +155,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
                 <View key={a.path}>
                   <AttachmentView a={a} />
                   {a.versions?.map((v, j) => (
-                    <Text key={v.path} style={[s.time, { color: C.blue, paddingVertical: 4 }]} accessibilityRole="button" onPress={() => openFile(v.path)}>
+                    <Text key={v.path} style={[s.time, { color: C.blue, paddingVertical: 4 }]} accessibilityRole="button" onPress={() => openFile(v.path, v.name)}>
                       Version {a.versions!.length - j}: {v.name}
                     </Text>
                   ))}
@@ -242,10 +243,11 @@ const Item = ({ text, onPress, danger }: { text: string; onPress: () => void; da
 function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
   const s = useStyles();
   const C = useColors();
-  const [text, setText] = useState(msg.body);
+  const { profiles } = useChat();
+  const [text, setText] = useState(() => nameMentions(msg.body, Object.values(profiles)));
   const hasFiles = (msg.attachments?.length ?? 0) > 0;
   const save = async () => {
-    const body = text.trim();
+    const { body } = resolveMentions(text.trim(), Object.values(profiles));
     // Saving an emptied message used to do nothing at all. One with files keeps them and loses its text; one without
     // is offered deletion instead.
     if (!body && !hasFiles) {
@@ -278,12 +280,20 @@ function EditMessage({ msg, onClose }: { msg: Message; onClose: () => void }) {
   );
 }
 
-async function openFile(path: string) {
-  const { data } = await supabase.storage.from("attachments").createSignedUrl(path, 3600);
-  if (data?.signedUrl) Linking.openURL(data.signedUrl);
+// PDFs, documents, videos and other files open in the in-app browser, over the conversation, with a link signed at the
+// tap. iOS previews PDF and Office files there; Android shows PDFs, and downloads what the browser can't display.
+async function openFile(path: string, name: string) {
+  const { data, error } = await supabase.storage.from("attachments").createSignedUrl(path, 3600);
+  if (error) return Alert.alert(`Couldn't open ${name}`, friendlyError(error));
+  // createTask: false keeps it in this app on Android, so Back returns to the conversation
+  await WebBrowser.openBrowserAsync(data.signedUrl, { createTask: false, presentationStyle: WebBrowser.WebBrowserPresentationStyle.PAGE_SHEET }).catch(() =>
+    // A phone with no browser that can open inside an app
+    Linking.openURL(data.signedUrl).catch(() => Alert.alert(`Couldn't open ${name}`)),
+  );
 }
 
-// Images show inline and open over the conversation; other files open in the browser. Both go through a short-lived signed URL (private bucket).
+// Images show inline and open over the conversation, voice clips play inline, other files open with openFile. All go
+// through a short-lived signed URL (private bucket).
 function AttachmentView({ a }: { a: Attachment }) {
   const s = useStyles();
   const C = useColors();
@@ -312,7 +322,7 @@ function AttachmentView({ a }: { a: Attachment }) {
     );
   if (a.type.startsWith("audio/") && url) return <AudioClip url={url} a={a} />;
   return (
-    <Pressable onPress={() => url && Linking.openURL(url)} style={[s.file, { flexDirection: "row", alignItems: "center", gap: 6 }]}>
+    <Pressable onPress={() => openFile(a.path, a.name)} accessibilityRole="button" accessibilityLabel={`Open ${a.name}`} style={[s.file, { flexDirection: "row", alignItems: "center", gap: 6 }]}>
       <Icon name={a.type.startsWith("video/") ? "film" : "paperclip"} size={15} color={C.blue} />
       <Text style={{ color: C.blue, flexShrink: 1 }} numberOfLines={1}>
         {a.name}

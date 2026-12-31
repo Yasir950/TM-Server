@@ -165,7 +165,7 @@ Lists every non-archived DM you haven't closed, newest activity first. Each row 
 
 A single timeline, newest first, that merges two sources:
 
-- Messages that mention you directly, or contain `@channel` or `@here`. The query returns the latest 50, not deleted, not your own, and only those in conversations you are a member of.
+- Messages that mention you directly, or contain `@everyone` or `@here`. The query returns the latest 50, not deleted, not your own, and only those in conversations you are a member of.
 - Saved notifications such as task assignments (see [Notifications](notifications.md)).
 
 The list refetches whenever the total mention count changes. **Mark all read** marks the notifications read. Mention rows are not marked.
@@ -210,7 +210,7 @@ Each `channel_members` row has `last_read_at`. A message counts as unread for a 
 - it is newer than `last_read_at`;
 - it is not the user's own message (bot messages always count, even when posted under the user's id, such as reminders and webhook posts).
 
-`unread_counts()` returns, per conversation the caller is in, `unread` (all such messages) and `mentions`. A message counts as a mention when it is in a DM, mentions the caller in `messages.mentions`, or contains `@channel` / `@here`.
+`unread_counts()` returns, per conversation the caller is in, `unread` (all such messages) and `mentions`. A message counts as a mention when it is in a DM, mentions the caller in `messages.mentions`, or contains `@everyone` / `@here`.
 
 ### Marking read
 
@@ -242,7 +242,7 @@ Mobile `lib/store.tsx` does the same, minus notifications. It also reloads when 
 
 ### Thread unreads
 
-A thread is *followed* by its author, everyone who replied in it, and everyone mentioned in it (`follows_thread`). `thread_unreads()` returns per followed thread in the current workspace:
+A thread is *followed* by its author, everyone who replied in it, everyone mentioned in it, and all channel members once a reply says `@everyone` (`follows_thread`). `thread_unreads()` returns per followed thread in the current workspace:
 
 - the replies newer than your `thread_reads.last_read_at`. Without a thread cursor, it falls back to your own last post in the thread;
 - how many of those replies mention you.
@@ -336,4 +336,4 @@ There are no insert or delete policies on `channels`. Channels are created only 
 - **The `/topic` command reports success for non-members.** A super admin viewing a channel they are not in gets "Topic updated" even though RLS updated no rows.
 - **Super admins see more.** `can_read` lets them read every conversation of the current company. The client loads all of that company's channels for them, but the sidebar only lists conversations they are a member of. Opening one they are not in shows a read-only banner.
 - **Group DM size is checked differently.** The web picker has no client-side cap. Selecting more than 8 other people fails on the server with `group DMs are limited to 9 people`.
-- **Mobile's realtime mention counter differs from the web.** It only increments `mentions` for direct and @channel/@here mentions, not for DMs. The next `reload()` corrects it from `unread_counts()`.
+- **Mobile's realtime mention counter differs from the web.** It only increments `mentions` for direct and @everyone/@here mentions, not for DMs. The next `reload()` corrects it from `unread_counts()`.

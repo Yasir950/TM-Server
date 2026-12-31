@@ -1,6 +1,6 @@
 // Mentions in a message body: @username, or @Full Name as people often type it without picking from the list.
 // Full names are rewritten to @username so the stored body renders as a mention everywhere.
-// Keep in step with mobile/lib/format.ts (resolveMentions).
+// Keep in step with mobile/lib/format.ts (resolveMentions, mentionText, nameMentions).
 
 type Person = { id: string; username: string; full_name?: string | null };
 
@@ -41,4 +41,26 @@ export function resolveMentions(body: string, people: Person[]): { body: string;
     }
   }
   return { body: out + body.slice(last), ids: [...ids] };
+}
+
+// What a mention of this person says in a message box: their full name, or their username when the name wouldn't lead
+// back to them on send (no name, or one that someone else has too)
+export function mentionText(p: Person, people: Person[]): string {
+  const name = p.full_name?.trim().replace(/\s+/g, " ");
+  if (!name || people.some((o) => o.id !== p.id && norm(o.full_name ?? "") === norm(name))) return p.username;
+  const { ids } = resolveMentions(`@${name} `, people);
+  return ids.length === 1 && ids[0] === p.id ? name : p.username;
+}
+
+// The reverse of resolveMentions, for editing a stored body: @username becomes @Full Name. Unchanged if the names
+// wouldn't turn back into exactly the same body.
+export function nameMentions(body: string, people: Person[]): string {
+  const byUsername = new Map(people.map((p) => [p.username.toLowerCase(), p]));
+  const named = body.replace(/(^|\s)@([\w.-]+)/g, (m, pre: string, token: string) => {
+    let name = token;
+    while (name && !byUsername.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
+    const p = byUsername.get(name.toLowerCase());
+    return p ? `${pre}@${mentionText(p, people)}${token.slice(name.length)}` : m;
+  });
+  return resolveMentions(named, people).body === body ? named : body;
 }

@@ -11,7 +11,7 @@ import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, use
 import { showsPlans } from "@/lib/runtime";
 import { supabase, displayName, fmtBytes, type Attachment, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { resolveMentions } from "@/lib/format";
+import { mentionText, resolveMentions } from "@/lib/format";
 import { CHANNEL_ONLY, COMMANDS, runCommand } from "@/lib/commands";
 import { draftKey as draftKeyFor, writeDraft } from "@/lib/drafts";
 import { friendlyError } from "@/lib/errors";
@@ -78,12 +78,19 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
   const before = text.slice(0, caret);
   const m = /(^|\s)@([\w.-]*)$/.exec(before);
   const q = m?.[2].toLowerCase() ?? "";
+  // Picking a person writes their name (sending turns it into the username). The username shows only when it is needed
+  // to tell apart people with the same name.
+  const people = Object.values(profiles);
   const suggestions = m
     ? [
-        ...(c?.kind === "dm" ? [] : [{ username: "channel", label: "Notify everyone in this channel", id: "" }]).filter((g) => g.username.startsWith(q)),
-        ...Object.values(profiles)
+        ...(c?.kind === "dm" ? [] : [{ username: "everyone", label: "Notify everyone in this channel", id: "", insert: "everyone", handle: true }]).filter((g) => g.username.startsWith(q)),
+        ...people
           .filter((p) => `${p.username} ${p.full_name}`.toLowerCase().includes(q))
-          .map((p) => ({ username: p.username, label: displayName(p), id: p.id })),
+          .slice(0, 6)
+          .map((p) => {
+            const insert = mentionText(p, people);
+            return { username: p.username, label: displayName(p), id: p.id, insert, handle: !!p.full_name?.trim() && insert === p.username };
+          }),
       ].slice(0, 6)
     : [];
   // Channel-only commands aren't offered in DMs; the list stays closed for text a command just failed on
@@ -92,11 +99,11 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
   // Summaries are a paid feature: say so in the list rather than fail after it is picked
   const aiLocked = plan?.ai_summaries === false;
 
-  const pickMention = (username: string) => {
+  const pickMention = (name: string) => {
     const start = before.length - q.length;
-    const next = `${text.slice(0, start)}${username} ${text.slice(caret)}`;
+    const next = `${text.slice(0, start)}${name} ${text.slice(caret)}`;
     setText(next);
-    setCaret(start + username.length + 1);
+    setCaret(start + name.length + 1);
   };
 
   // Files that can't be sent are refused as they're added, not after the rest of the message is written: anything over
@@ -265,7 +272,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
       {(suggestions.length > 0 || commands.length > 0) && (
         <View style={s.popup}>
           {suggestions.map((x) => (
-            <Pressable key={x.username} onPress={() => pickMention(x.username)} style={s.option} accessibilityRole="button" accessibilityLabel={`Mention ${x.label}`}>
+            <Pressable key={x.username} onPress={() => pickMention(x.insert)} style={s.option} accessibilityRole="button" accessibilityLabel={`Mention ${x.label}`}>
               {x.id ? (
                 <Avatar p={profiles[x.id]} size={24} />
               ) : (
@@ -274,7 +281,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
                 </View>
               )}
               <Text style={{ fontWeight: "700" }}>{x.label}</Text>
-              <Text style={{ color: C.muted }}>@{x.username}</Text>
+              {x.handle && <Text style={{ color: C.muted }}>@{x.username}</Text>}
             </Pressable>
           ))}
           {commands.map(([cmd, hint]) => (

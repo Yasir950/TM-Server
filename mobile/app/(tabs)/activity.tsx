@@ -40,14 +40,14 @@ function ActivityList() {
       .eq("channels.company_id", me.current_company_id ?? "00000000-0000-0000-0000-000000000000")
       .is("deleted_at", null)
       .neq("user_id", uid)
-      // Same test as notifications (`(^|\s)@(channel|here)\M`), so "me@channel.io" or "@channels" isn't a mention
-      .or(`mentions.cs.{${uid}},body.match."(^|[[:space:]])@(channel|here)([^[:alnum:]_]|$)"`)
+      // Same test as notifications (`(^|\s)@(everyone|channel|here)\M`), so "me@everyone.io" or "@everyones" isn't a mention (@channel is the old name of @everyone)
+      .or(`mentions.cs.{${uid}},body.imatch."(^|[[:space:]])@(everyone|channel|here)([^[:alnum:]_]|$)"`)
       .order("created_at", { ascending: false })
       .limit(50)
       .then(({ data, error }) => !error && setItems((data as Message[]) ?? []));
   }, [uid, me.current_company_id, mentionKey, tick]);
 
-  // @channel/@here only mean something in channels
+  // @everyone/@here only mean something in channels
   const shown = items?.filter((m) => memberships[m.channel_id] && (m.mentions.includes(uid) || (channels[m.channel_id]?.kind !== "dm" && mentionsMe(m, uid))));
 
   type Row = { at: string; m: Message | null; n: AppNotification | null };
@@ -73,7 +73,7 @@ function ActivityList() {
         ListEmptyComponent={feed ? <Empty icon="bell" text="Nothing yet. Mentions and tasks assigned to you show up here." /> : undefined}
         renderItem={({ item: { m, n } }) =>
           m ? (
-            <ResultCard m={m} label={m.parent_id ? "Thread in " : "Mention in "} names muted={memberships[m.channel_id]?.muted} />
+            <ResultCard m={m} label={m.parent_id ? "Thread in " : "Mention in "} muted={memberships[m.channel_id]?.muted} />
           ) : (
             <Pressable
               onPress={() => {

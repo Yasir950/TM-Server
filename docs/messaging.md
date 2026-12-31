@@ -24,13 +24,13 @@ Stored text uses these rules ([format.ts](../src/lib/format.ts), mirrored native
 | `> text` | Quote |
 | `- item`, `1. item` (indent to nest) | Bulleted / numbered lists |
 | `[text](https://...)`, bare `http(s)://` URLs | Links (open in a new tab) |
-| `@username`, `@channel`, `@here` | Mention chip with avatar for known users |
+| `@username`, `@everyone`, `@here` | Mention chip with avatar and full name for known users (hover shows the username) |
 | `#channel-name` | Channel reference, only for channels the viewer knows |
 
 All input is HTML-escaped before markup is added, so the rendered HTML is safe to inject. Messages that carry Block Kit `blocks` (posted by webhooks) render the blocks instead of the text. See [Integrations](integrations.md).
 
 ### Mentions
-- Typing `@` opens suggestions: `@channel` ("Notify everyone in this channel", not offered in DMs) and then up to 6 people whose **username or full name** contains the query. Picking one inserts the username.
+- Typing `@` opens suggestions: `@everyone` ("Notify everyone in this channel", not offered in DMs) and then up to 6 people whose **username or full name** contains the query. Picking one inserts the full name, which sending turns back into `@username`. If two people have the same name, the list shows usernames and inserts the username instead (`mentionText`). Editing a message shows names too (`nameMentions`). `@channel` is the old name of `@everyone`: it is no longer suggested but still works.
 - People often type a full name without picking it from the list. Before sending, `resolveMentions` rewrites `@Full Name` (case-insensitive, at a word boundary, longest name first) to `@username`, and collects the mentioned user ids into `messages.mentions` (your own id is excluded). A trailing `.` or `-` is treated as punctuation unless it is part of a real username.
 - If a mentioned person is not a member of the channel, the sender sees a private notice: "X isn't in #name, so they weren't notified."
 - Mentions drive notifications and thread following ([Notifications](notifications.md)).

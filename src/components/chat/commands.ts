@@ -1,4 +1,5 @@
 import { supabase, type Channel, type Profile } from "@/lib/supabase";
+import { resolveMentions } from "@/lib/mentions";
 import { fetchSummary } from "./Summarize";
 
 export type CommandCtx = {
@@ -138,7 +139,8 @@ export async function runCommand(input: string, ctx: CommandCtx): Promise<Comman
     }
     case "invite": {
       const c = room();
-      const names = [...arg.matchAll(/@?([\w.-]+)/g)].map((x) => x[1].toLowerCase());
+      // The message box writes people's names: back to usernames first
+      const names = [...resolveMentions(arg, Object.values(ctx.profiles)).body.matchAll(/@?([\w.-]+)/g)].map((x) => x[1].toLowerCase());
       if (!names.length) fail("Usage: /invite @user [@user…]");
       const found = Object.values(ctx.profiles).filter((p) => names.includes(p.username.toLowerCase()));
       // Names that match no one are listed instead of silently dropped

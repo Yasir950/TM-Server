@@ -194,7 +194,7 @@ export default function Chat() {
   );
 }
 
-// In-app notification cards for new DMs, mentions (including @channel) and thread replies.
+// In-app notification cards for new DMs, mentions (including @everyone) and thread replies.
 // Top right, under the header: at the bottom they sat over the message box's Send button. The region stays mounted
 // (empty) so screen readers announce cards as they arrive; a live region added with its content is often skipped.
 function Toasts() {
@@ -849,7 +849,7 @@ function DmList({ onNew }: { onNew: () => void }) {
   );
 }
 
-// Mentions of me (direct, @channel, @here) across conversations I'm in, plus task assignments
+// Mentions of me (direct, @everyone, @here) across conversations I'm in, plus task assignments
 function ActivityList() {
   const { me, profiles, channels, memberships, channelTitle, unread, threadUnread, setActive, setThread, notifications, markNotificationsRead, openTask } = useChat();
   const [items, setItems] = useState<Message[] | null>(null);
@@ -865,14 +865,14 @@ function ActivityList() {
       .eq("channels.company_id", me.current_company_id ?? "00000000-0000-0000-0000-000000000000")
       .is("deleted_at", null)
       .neq("user_id", me.id)
-      // Same test as notifications (`(^|\s)@(channel|here)\M`), so "me@channel.io" or "@channels" isn't a mention
-      .or(`mentions.cs.{${me.id}},body.match."(^|[[:space:]])@(channel|here)([^[:alnum:]_]|$)"`)
+      // Same test as notifications (`(^|\s)@(everyone|channel|here)\M`), so "me@everyone.io" or "@everyones" isn't a mention (@channel is the old name of @everyone)
+      .or(`mentions.cs.{${me.id}},body.imatch."(^|[[:space:]])@(everyone|channel|here)([^[:alnum:]_]|$)"`)
       .order("created_at", { ascending: false })
       .limit(50)
       .then(({ data }) => setItems((data as Message[]) ?? []));
   }, [me.id, me.current_company_id, mentionKey]);
 
-  // @channel/@here only mean something in channels; the picker doesn't offer them in DMs
+  // @everyone/@here only mean something in channels; the picker doesn't offer them in DMs
   const shown = items?.filter((m) => memberships[m.channel_id] && (m.mentions.includes(me.id) || (channels[m.channel_id]?.kind !== "dm" && mentionsMe(m, me.id))));
   const open = (m: Message) => {
     setActive(m.channel_id, m.parent_id && !m.also_in_channel ? null : m.id);

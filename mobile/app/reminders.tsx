@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
-import { supabase, type Reminder } from "@/lib/supabase";
+import { supabase, withMentionNames, type Reminder } from "@/lib/supabase";
 import { dayLabel, plainText, timeOf } from "@/lib/format";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
@@ -39,7 +39,7 @@ function reminderTime(iso: string) {
 export default function Reminders() {
   const C = useColors();
   const field = useField();
-  const { plan, channels, channelTitle } = useChat();
+  const { plan, channels, channelTitle, profiles } = useChat();
   const [waiting, setWaiting] = useState<Scheduled[]>([]);
   const scheduled = waiting.filter((r) => channels[r.channel_id]);
   const changeScheduled = async (q: PromiseLike<{ error: { message: string } | null }>) => {
@@ -131,7 +131,7 @@ export default function Reminders() {
       {scheduled.length > 0 && <Label>Scheduled messages</Label>}
       {scheduled.map((r) => (
         <View key={r.id} style={{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 4 }}>
-          <Text style={{ fontSize: 15 }} numberOfLines={2}>{plainText(r.body)}</Text>
+          <Text style={{ fontSize: 15 }} numberOfLines={2}>{withMentionNames(plainText(r.body), profiles)}</Text>
           <Text style={{ color: r.error ? C.red : C.muted, fontSize: 12 }}>
             {channelTitle(channels[r.channel_id])} · {r.error ? "Not sent. Try again, or delete it." : reminderTime(r.send_at)}
           </Text>

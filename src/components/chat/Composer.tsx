@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, type Editor } from "@tiptap/react";
 import { supabase, companyHeaders, displayName, fmtBytes, isAdmin, type Attachment, type Message, type Profile } from "@/lib/supabase";
 import { clock, fileSize, toEditorHtml, toMrkdwn } from "@/lib/format";
-import { resolveMentions } from "@/lib/mentions";
+import { mentionText, nameMentions, resolveMentions } from "@/lib/mentions";
 import { ScheduleModal } from "./Schedule";
 import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
@@ -56,7 +56,7 @@ const REWRITES: [RewriteMode, string, string][] = [
 ];
 
 // @here is still understood when typed; the picker offers the one name for it
-const GROUP_MENTIONS = [{ username: "channel", hint: "Notify everyone in this channel" }];
+const GROUP_MENTIONS = [{ username: "everyone", hint: "Notify everyone in this channel" }];
 
 export default function Composer(props: Props) {
   const { plan } = useChat();
@@ -130,12 +130,16 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
   useEffect(() => writeDraft(draftKey, text), [text, draftKey]);
 
   // Whole-channel mentions first (not in DMs), then people
-  const suggestions: { username: string; profile?: Profile; hint: string }[] = mention
+  // Picking a person writes their name (sending turns it into the username). The username shows only when it is needed
+  // to tell apart people with the same name.
+  const people = Object.values(profiles);
+  const suggestions: { username: string; profile?: Profile; hint?: string }[] = mention
     ? [
         ...(channels[channelId]?.kind === "dm" ? [] : GROUP_MENTIONS).filter((g) => g.username.startsWith(mention.q.toLowerCase())),
-        ...Object.values(profiles)
+        ...people
           .filter((p) => (p.username + " " + p.full_name).toLowerCase().includes(mention.q.toLowerCase()))
-          .map((p) => ({ username: p.username, profile: p, hint: `@${p.username}` })),
+          .slice(0, 6)
+          .map((p) => ({ username: p.username, profile: p, hint: p.full_name?.trim() && mentionText(p, people) === p.username ? `@${p.username}` : undefined })),
       ].slice(0, 6)
     : [];
   // Channel-only commands aren't offered in DMs, where they would only fail. Esc hides the list until the text changes.
@@ -150,9 +154,9 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
     setMention(m ? { q: m[2], from: $from.pos - m[2].length, to: $from.pos } : null);
   }
 
-  function pickMention(username: string) {
+  function pickMention({ username, profile }: { username: string; profile?: Profile }) {
     if (!mention || !editor) return;
-    editor.chain().focus().insertContentAt({ from: mention.from, to: mention.to }, { type: "text", text: `${username} ` }).run();
+    editor.chain().focus().insertContentAt({ from: mention.from, to: mention.to }, { type: "text", text: `${profile ? mentionText(profile, people) : username} ` }).run();
     setMention(null);
   }
 
@@ -180,11 +184,11 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
       const res = await fetch("/api/ai/rewrite", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.session?.access_token}`, ...companyHeaders() },
-        body: JSON.stringify({ channelId, text: original, mode }),
+        body: JSON.stringify({ channelId, text: resolveMentions(original, people).body, mode }),
       });
       const out = await res.json().catch(() => ({}));
       if (!out.text) throw new Error(out.error ?? "Rewrite failed");
-      setDraft(out.text);
+      setDraft(nameMentions(out.text, people));
       setUndo(original);
     } catch (e) {
       setError((e as Error).message === "Failed to fetch" ? "Could not reach the server. Check your connection." : (e as Error).message);
@@ -298,7 +302,7 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
-        pickMention(suggestions[sel].username);
+        pickMention(suggestions[sel]);
         return true;
       }
       if (e.key === "Escape") {
@@ -374,7 +378,7 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
                 tabIndex={-1}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  pickMention(s.username);
+                  pickMention(s);
                 }}
                 onMouseEnter={() => setSel(i)}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition ${i === sel ? "bg-tm-blue text-tm-on-blue" : ""}`}
@@ -387,7 +391,7 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
                   </span>
                 )}
                 <span className="min-w-0 truncate font-semibold">{s.profile ? displayName(s.profile) : `@${s.username}`}</span>
-                <span className={`ml-auto max-w-[45%] shrink-0 truncate pl-2 text-xs ${i === sel ? "text-white/80" : "text-zinc-500"}`}>{s.hint}</span>
+                {s.hint && <span className={`ml-auto max-w-[45%] shrink-0 truncate pl-2 text-xs ${i === sel ? "text-white/80" : "text-zinc-500"}`}>{s.hint}</span>}
               </button>
             </li>
           ))}

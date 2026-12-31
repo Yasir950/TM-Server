@@ -263,7 +263,7 @@ export type AppNotification = { id: string; user_id: string; company_id: string 
 export const displayName = (p?: Profile) => (p ? p.full_name || p.username : "Unknown");
 
 // Plain text with each @username swapped for that person's name, for notification and Activity text ("@368yasirtest1"
-// read as noise there). Unknown handles and @channel/@here stay as written. Port of withMentionNames on the web.
+// read as noise there). Unknown handles and @everyone/@here stay as written. Port of withMentionNames on the web.
 export function withMentionNames(text: string, profiles: Record<string, Profile>) {
   const byHandle = new Map(Object.values(profiles).map((p) => [p.username?.toLowerCase(), p]));
   return text.replace(/(^|[^\w@.])@([\w.-]+)/g, (m, pre: string, handle: string) => {
@@ -275,4 +275,5 @@ export function withMentionNames(text: string, profiles: Record<string, Profile>
 
 // The company-wide channel every member is put in; it can't be left or renamed (the database refuses both)
 export const isGeneral = (c?: Channel) => c?.kind === "public" && c.name?.toLowerCase() === "general";
-export const mentionsMe = (m: Message, uid: string) => m.mentions.includes(uid) || /(^|\s)@(channel|here)\b/.test(m.body);
+// @channel is the old name of @everyone: messages already sent, and older mobile apps, still use it
+export const mentionsMe = (m: Message, uid: string) => m.mentions.includes(uid) || /(^|\s)@(everyone|channel|here)\b/i.test(m.body);

@@ -4,6 +4,7 @@ import { Image, Linking, StyleSheet, View } from "react-native";
 import { useCustomEmoji } from "@/lib/emoji";
 import { Text, MONO } from "@/components/Text";
 import { useChat } from "@/lib/store";
+import { displayName } from "@/lib/supabase";
 
 // Native rendering of Slack-style mrkdwn, same rules as src/lib/format.ts renderBody:
 // *bold* _italic_ ~strike~ `code` ```block``` > quote, - / 1. lists, [text](url), bare links, @mentions, #channels
@@ -12,7 +13,7 @@ export default function Body({ text }: { text: string }) {
   const C = useColors();
   const st = useMemo(() => makeInline(C), [C]);
   const { profiles, channels } = useChat();
-  const users = new Set(Object.values(profiles).map((p) => p.username.toLowerCase()));
+  const users = new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), displayName(p)]));
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
   const emoji = useCustomEmoji();
   const fmt = (s: string, k: string) => withEmoji(inline(s, k, users, chans, st), emoji);
@@ -81,7 +82,7 @@ const LIST = /^( *)(?:[-•]|(\d+)\.) (.*)$/;
 // A bare url stops before "<", ">" or '"', as on the web ("<https://x.com>" links just the address)
 const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])|(?<=^|[\s(])\*([^*\n]+)\*|(?<=^|[\s(])_([^\s_](?:[^\n]*?[^\s_])??)_(?![a-z0-9_])|(?<=^|[\s(])~([^~\n]+)~|(?<=^|\s)@([a-z0-9_.-]+)|(?<=^|\s)#([a-z0-9_-]+)/gi;
 
-function inline(s: string, key: string, users: Set<string>, chans: Set<string>, st: ReturnType<typeof makeInline>): Node[] {
+function inline(s: string, key: string, users: Map<string, string>, chans: Set<string>, st: ReturnType<typeof makeInline>): Node[] {
   const out: Node[] = [];
   let last = 0;
   let n = 0;
@@ -98,14 +99,14 @@ function inline(s: string, key: string, users: Set<string>, chans: Set<string>, 
     else if (strike) out.push(<Text key={k} style={{ textDecorationLine: "line-through" }}>{inline(strike, k, users, chans, st)}</Text>);
     else if (at) {
       // Read the way notifications are: a trailing "." or "-" is punctuation unless it is part of a real username,
-      // and @channel / @here end at a word boundary ("@channel," and "@here." still mention)
+      // and @everyone / @here end at a word boundary ("@everyone," and "@here." still mention)
       let name = at;
       while (name && !users.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
-      if (!name || !users.has(name.toLowerCase())) name = /^(channel|here)(?![a-z0-9_])/i.exec(at)?.[1] ?? "";
-      if (name && (users.has(name.toLowerCase()) || /^(channel|here)$/i.test(name))) {
+      if (!name || !users.has(name.toLowerCase())) name = /^(everyone|channel|here)(?![a-z0-9_])/i.exec(at)?.[1] ?? "";
+      if (name && (users.has(name.toLowerCase()) || /^(everyone|channel|here)$/i.test(name))) {
         out.push(
           <Fragment key={k}>
-            <Text style={st.mention}>@{name}</Text>
+            <Text style={st.mention}>@{users.get(name.toLowerCase()) ?? name}</Text>
             {at.slice(name.length)}
           </Fragment>,
         );

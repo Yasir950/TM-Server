@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { supabase, displayName, friendlyError, mentionsMe, type Attachment, type Message, type Reaction } from "@/lib/supabase";
 import { renderBody, timeOf, timeOrDay, fullDate, fileSize, toMrkdwn, callLength } from "@/lib/format";
+import { nameMentions, resolveMentions } from "@/lib/mentions";
 import BlockKit, { normalizeBlocks } from "./BlockKit";
 import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment, mentionUsers, showAlert, useSignedUrl } from "../ui";
 import { Icon, type IconName } from "../icons";
@@ -490,9 +491,10 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
 }
 
 function EditBox({ msg, hasFiles, onClose, onDelete }: { msg: Message; hasFiles: boolean; onClose: () => void; onDelete: () => Promise<boolean> }) {
+  const { profiles } = useChat();
   const [empty, setEmpty] = useState(!msg.body.trim());
   const editor = useRichEditor({
-    initial: msg.body,
+    initial: nameMentions(msg.body, Object.values(profiles)),
     label: "Edit message",
     autoFocus: true,
     onChange: (md) => setEmpty(!md),
@@ -514,7 +516,7 @@ function EditBox({ msg, hasFiles, onClose, onDelete }: { msg: Message; hasFiles:
   // nothing left offers to delete it (cancelling goes back to editing).
   async function save() {
     if (!editor) return;
-    const body = toMrkdwn(editor.getJSON());
+    const { body } = resolveMentions(toMrkdwn(editor.getJSON()), Object.values(profiles));
     if (!body && !hasFiles) {
       if (await onDelete()) onClose();
       else if (!editor.isDestroyed) editor.commands.focus();
