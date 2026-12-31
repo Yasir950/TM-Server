@@ -2,7 +2,7 @@
 
 The Admin console is the company-level settings page for owners and admins. It shows the company's plan and
 usage, activity analytics, the member list with role controls, message retention, activity tracking settings, and
-the platform tools: Workflow Builder, data loss prevention (DLP), the outgoing Events API and the audit log. It exists on the web/desktop app ([Admin.tsx](../src/components/chat/Admin.tsx),
+the platform tools: Workflow Builder, data loss prevention (DLP) and the outgoing Events API. It exists on the web/desktop app ([Admin.tsx](../src/components/chat/Admin.tsx),
 [AdminPlatform.tsx](../src/components/chat/AdminPlatform.tsx)) and as a port in the mobile app
 ([mobile/app/admin.tsx](../mobile/app/admin.tsx)).
 
@@ -37,7 +37,6 @@ policies based on `is_admin()` / `is_company_admin()`), so a non-admin who reach
    documented in [Employee tracking](employee-tracking.md)).
 6. **Workflow Builder**.
 7. **Data loss prevention** and **Events API** side by side (Pro only).
-8. **Audit log** (plans with `audit_log`; a locked card otherwise).
 
 Results of every action are shown in a single notice (the `notice` state) floating at the bottom of the window, so
 it is visible wherever the page is scrolled; it fades after a few seconds.
@@ -175,15 +174,9 @@ Payload shapes, signing and delivery are documented in [Integrations](integratio
 
 ### Audit log
 
-Shown to the company's owners and admins when the plan has `audit_log` (Pro, as the pricing page
-says); other plans see a locked card. The query is filtered to the company being viewed, since super admins pass the
-`audit_log` select policy for every company. The mobile app still shows it to super admins only.
-
-- Shows 50 entries at a time, newest first; "Load older" pages by `created_at`.
-- Filter by action prefix: `channel`, `member`, `role`, `message`, `settings`, `workflows`, `dlp_rules`,
-  `event_subscriptions`, `channel_webhooks`.
-- **Export** downloads the loaded rows as `audit-log.jsonl` (web) or opens the share sheet with the JSON lines
-  (mobile). Only rows already loaded are exported.
+Not shown in the app: the Admin card was removed from web, desktop and mobile. The database still records the actions
+below in `audit_log`, and its select policy still lets owners and admins on a plan with `audit_log` read their own
+company's rows.
 
 Logged actions (from the `audit()` trigger function, last defined in
 [20261104010000_plans.sql](../supabase/migrations/20261104010000_plans.sql)):
@@ -330,7 +323,6 @@ Both are enabled by the migrations only if they are available in the Supabase pr
 | Activity tracking card | yes | no |
 | Usage meters refresh on `tm-usage-changed` | yes | no (loaded once) |
 | Workflow add/delete updates usage meters | yes | no |
-| Audit log export | downloads `audit-log.jsonl` | system share sheet |
 | Events API hint | mentions "Requires pg_net" | does not |
 | Pro price on upgrade button | `PRO_PRICE` from [src/lib/plans.ts](../src/lib/plans.ts) | hard-coded `PRO_PRICE = 5` |
 
@@ -339,7 +331,7 @@ The desktop app loads the web app, so it behaves like web (see [Desktop app](des
 ## Code map
 
 - [src/components/chat/Admin.tsx](../src/components/chat/Admin.tsx) — Admin view: analytics, members, retention; composes the other cards.
-- [src/components/chat/AdminPlatform.tsx](../src/components/chat/AdminPlatform.tsx) — Workflow Builder, DLP, Events API, audit log.
+- [src/components/chat/AdminPlatform.tsx](../src/components/chat/AdminPlatform.tsx) — Workflow Builder, DLP, Events API.
 - [src/components/chat/Plan.tsx](../src/components/chat/Plan.tsx) — Plan card, `Locked` card, `usageChanged()`.
 - [src/components/chat/Tracking.tsx](../src/components/chat/Tracking.tsx) — `TrackingSettingsCard`.
 - [src/components/chat/Chat.tsx](../src/components/chat/Chat.tsx) — rail button and view routing.
@@ -358,9 +350,7 @@ The desktop app loads the web app, so it behaves like web (see [Desktop app](des
 
 - **`role.changed` audit entries are no longer produced for company role changes.** The `profiles_audit` trigger
   watches `profiles.role`, but `set_member_role` updates `company_members.role` and there is no audit trigger on
-  `company_members`. The "role" filter therefore only shows legacy entries.
-- **Audit log on mobile.** The web app shows the audit log to company admins on plans with `audit_log` (what RLS
-  allows); the mobile port still renders it for super admins only.
+  `company_members`.
 - **Workflows are not admin-only in the database.** RLS lets any member of a channel create, edit or delete that
   channel's workflows; the UI just happens to live in the Admin console. The Admin list only shows workflows in
   channels the viewer has joined.

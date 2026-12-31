@@ -22,7 +22,7 @@ It talks straight to the same Supabase project as the web app, and its calls int
   labels, due date, estimate, comments, history), project settings (people, roles, lead, archive, delete), My tasks
 - **Company**: people directory, invite by email, invite links, join requests, join settings, email domains,
   company profile and logo, leave/delete; member admin tools (role, title, deactivate, transfer ownership, remove)
-- **Admin**: plan and usage, upgrade request, analytics, member roles, retention, workflows, DLP, Events API, audit log
+- **Admin**: plan and usage, upgrade request, analytics, member roles, retention, workflows, DLP, Events API
 - **Super admin**: platform stats, companies (plan, open, conversations, delete), users, requests
 - **Push notifications** for messages, mentions, thread replies, task assignments and incoming calls; app icon badge
 

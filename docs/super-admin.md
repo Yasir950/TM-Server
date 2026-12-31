@@ -37,8 +37,6 @@ Elsewhere in the app, super admin status also unlocks:
 - The **Integrations** tab (incoming webhooks) in a channel's details. Since
   [20261112020000_webhooks_super_admin.sql](../supabase/migrations/20261112020000_webhooks_super_admin.sql), only super
   admins who are members of the channel can see, add or remove webhooks. See [Integrations](integrations.md).
-- The **Audit log** in Admin, shown only to super admins (and only when the company's plan includes it). See
-  [Admin console](admin-console.md).
 - A **Find** tab in the "Create or join a company" dialog (Onboarding, and the workspace picker), to search a company by handle and send a join request.
 
 ### Acting as owner
@@ -219,7 +217,6 @@ The desktop app has no separate console; it loads the web app (see [Desktop app]
 - [store.tsx](../src/components/chat/store.tsx): loads `superAdmin`, gives super admins all channels of the current company and the owner role.
 - [Company.tsx](../src/components/chat/Company.tsx): "Find" tab for super admins in onboarding.
 - [Modals.tsx](../src/components/chat/Modals.tsx): channel Integrations tab for super admins.
-- [AdminPlatform.tsx](../src/components/chat/AdminPlatform.tsx): audit log shown to super admins only.
 - [announce/route.ts](../src/app/api/announce/route.ts) and [campaigns.ts](../src/lib/campaigns.ts): email campaigns.
 - [reviews/route.ts](../src/app/api/reviews/route.ts): review form and cache refresh.
 - [mobile/app/super-admin.tsx](../mobile/app/super-admin.tsx), [mobile/lib/store.tsx](../mobile/lib/store.tsx), [mobile/app/(tabs)/you.tsx](../mobile/app/(tabs)/you.tsx): mobile port and entry.

@@ -1,16 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, displayName, type Workflow } from "@/lib/supabase";
-import { timeOf, dayLabel } from "@/lib/format";
-import { btn, btnGhost, input, inputBase } from "../ui";
+import { supabase, type Workflow } from "@/lib/supabase";
+import { btn, input, inputBase } from "../ui";
 import { useChat } from "./store";
 import { usageChanged } from "./Plan";
 import { Locked } from "./Locked";
 
 type DlpRule = { id: string; name: string; pattern: string; action: "block" | "redact"; enabled: boolean };
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
-type Audit = { id: number; actor: string | null; action: string; target: string | null; details: Record<string, unknown>; created_at: string };
 
 const EVENTS = ["message.posted", "channel.created", "member.joined"];
 const select = "rounded-lg border border-tm-line bg-tm-card px-2 py-2 text-sm";
@@ -24,8 +22,8 @@ const Card = ({ title, hint, children }: { title: string; hint?: string; childre
   </section>
 );
 
-// Phase 3 admin cards: Workflow Builder, DLP, Events API, audit log
-// DLP, Events API and the audit log need a plan that includes them (Admin > Plan)
+// Phase 3 admin cards: Workflow Builder, DLP, Events API
+// DLP and the Events API need a plan that includes them (Admin > Plan)
 export default function AdminPlatform({ notify }: { notify: (s: string, error?: boolean) => void }) {
   const { plan } = useChat();
   return (
@@ -39,9 +37,6 @@ export default function AdminPlatform({ notify }: { notify: (s: string, error?: 
           <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>
         )}
       </div>
-      {/* Company owners and admins on a plan with the audit log (Pro and up) read their own company's record: RLS
-          "admins read audit" allows exactly that (is_company_admin + has_feature 'audit_log') */}
-      {plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>}
     </>
   );
 }
@@ -215,67 +210,6 @@ function Events({ notify }: { notify: (s: string, error?: boolean) => void }) {
           Subscribe
         </button>
       </div>
-    </Card>
-  );
-}
-
-function AuditLog() {
-  const { profiles, company } = useChat();
-  const companyId = company?.id;
-  const [rows, setRows] = useState<Audit[]>([]);
-  const [filter, setFilter] = useState("");
-  const [before, setBefore] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!companyId) return;
-    // Super admins pass RLS for every company, so the query names the one being viewed
-    let q = supabase.from("audit_log").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(50);
-    if (filter) q = q.like("action", `${filter}%`);
-    if (before) q = q.lt("created_at", before);
-    q.then(({ data }) => setRows((r) => (before ? [...r, ...(data ?? [])] : (data ?? []))));
-  }, [filter, before, companyId]);
-
-  const download = () => {
-    const blob = new Blob([rows.map((r) => JSON.stringify(r)).join("\n")], { type: "application/x-ndjson" });
-    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: "audit-log.jsonl" });
-    a.click();
-  };
-
-  return (
-    <Card title="Audit log" hint="Channel, membership, role, settings, integration and message-deletion changes.">
-      <div className="mb-2 flex gap-2">
-        <select className={select} value={filter} onChange={(e) => (setBefore(null), setFilter(e.target.value))}>
-          <option value="">All actions</option>
-          {["channel", "member", "role", "message", "settings", "data", "workflows", "dlp_rules", "event_subscriptions", "channel_webhooks"].map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-        <button className={btnGhost} onClick={download} disabled={!rows.length}>
-          Export
-        </button>
-      </div>
-      <ul className="divide-y divide-tm-line text-sm">
-        {rows.map((r) => (
-          <li key={r.id} className="flex gap-3 py-1.5">
-            <span className="w-28 shrink-0 text-xs text-zinc-400">
-              {dayLabel(r.created_at)} {timeOf(r.created_at)}
-            </span>
-            <span className="min-w-0 flex-1 truncate">
-              <span className="font-medium">{r.actor ? displayName(profiles[r.actor]) : "System"}</span> <code className="text-xs text-tm-blue">{r.action}</code>{" "}
-              <span className="text-zinc-500">{r.target}</span>{" "}
-              {Object.keys(r.details).length > 0 && <span className="text-xs text-zinc-400">{JSON.stringify(r.details)}</span>}
-            </span>
-          </li>
-        ))}
-        {!rows.length && <li className="py-2 text-zinc-400">Nothing logged yet</li>}
-      </ul>
-      {rows.length >= 50 && (
-        <button className="mt-2 text-xs text-tm-blue hover:underline" onClick={() => setBefore(rows[rows.length - 1].created_at)}>
-          Load older
-        </button>
-      )}
     </Card>
   );
 }

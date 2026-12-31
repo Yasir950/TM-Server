@@ -28,7 +28,7 @@ Summarised from [mobile/README.md](../mobile/README.md) and the screens below:
 | [Meetings](meetings.md) | Yes | |
 | [Projects and tasks](projects-and-tasks.md) | Yes | Board shows one status column at a time. No automation settings, reports or development links; [integrations](integrations.md) are connected on the web |
 | [Companies and members](companies-and-members.md) | Yes | Invite links shared from the phone |
-| [Admin console](admin-console.md) | Yes | Plan and usage, analytics, roles, retention, workflows, DLP, Events API, audit log; upgrade request via `${WEB_URL}/api/contact` |
+| [Admin console](admin-console.md) | Yes | Plan and usage, analytics, roles, retention, workflows, DLP, Events API; upgrade request via `${WEB_URL}/api/contact` |
 | [Super admin](super-admin.md) | Yes | |
 | [AI features](ai-features.md) | `/summarize` only | Admin toggle for AI summaries is shown |
 | [Employee tracking](employee-tracking.md) | No | No tracking code in `mobile/` |

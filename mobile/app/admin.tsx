@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, Share, Switch, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, Switch, View } from "react-native";
 import { Text, TextInput, MONO } from "@/components/Text";
 import { supabase, displayName, can, OWNER_ONLY, fmtBytes, WEB_URL, type Plan, type Profile, companyHeaders } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
-import { dayLabel, timeOf } from "@/lib/format";
 import { showsPlans } from "@/lib/runtime";
 import Choice from "@/components/Choice";
 import Reports from "@/components/Reports";
@@ -17,7 +16,6 @@ type Usage = { members: number; channels: number; storage_bytes: number; webhook
 type Workflow = { id: string; channel_id: string; name: string; trigger: "member_joined" | "keyword"; keyword: string | null; reply: string; enabled: boolean };
 type DlpRule = { id: string; name: string; pattern: string; action: "block" | "redact"; enabled: boolean };
 type Sub = { id: string; url: string; events: string[]; secret: string; enabled: boolean };
-type Audit = { id: number; actor: string | null; action: string; target: string | null; details: Record<string, unknown>; created_at: string };
 
 const PRO_PRICE = 5; // per user per month, as on the web (src/lib/plans.ts)
 const FEATURES: [keyof Plan, string][] = [
@@ -29,7 +27,6 @@ const FEATURES: [keyof Plan, string][] = [
   ["ai_summaries", "AI summaries and writing help"],
   ["events_api", "Events API"],
   ["dlp", "Data loss prevention"],
-  ["audit_log", "Audit log"],
   ["custom_retention", "Custom message retention"],
   ["employee_tracking", "Employee tracker"],
 ];
@@ -84,8 +81,6 @@ export default function Admin() {
       <Workflows notify={setNotice} />
       {plan?.dlp ? <Dlp notify={setNotice} /> : <Locked title="Data loss prevention">Block or redact sensitive content like card numbers before it's posted.</Locked>}
       {plan?.events_api ? <Events notify={setNotice} /> : <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>}
-      {/* Company admins on a plan with the audit log (Pro and up) read their own company's record */}
-      {plan?.audit_log ? <AuditLog /> : <Locked title="Audit log">See who changed channels, members, roles, settings and integrations, and export the record.</Locked>}
     </ScrollView>
     <Toast notice={notice} onDone={clearNotice} />
     </View>
@@ -527,50 +522,6 @@ function Events({ notify }: { notify: Notify }) {
         </Pressable>
       ))}
       <Button title="Subscribe" disabled={!/^https:\/\//.test(url.trim()) || !events.length} onPress={add} />
-    </Card>
-  );
-}
-
-function AuditLog() {
-  const C = useColors();
-  const { profiles, company } = useChat();
-  const companyId = company?.id;
-  const [rows, setRows] = useState<Audit[]>([]);
-  const [filter, setFilter] = useState("");
-  const [before, setBefore] = useState<string | null>(null);
-  useEffect(() => {
-    if (!companyId) return;
-    // Super admins pass RLS for every company, so the query names the one being viewed
-    let q = supabase.from("audit_log").select("*").eq("company_id", companyId).order("created_at", { ascending: false }).limit(50);
-    if (filter) q = q.like("action", `${filter}%`);
-    if (before) q = q.lt("created_at", before);
-    q.then(({ data }) => setRows((r) => (before ? [...r, ...(data ?? [])] : (data ?? []))));
-  }, [filter, before, companyId]);
-  return (
-    <Card title="Audit log" hint="Channel, membership, role, settings, integration and message-deletion changes.">
-      <Choice
-        value={filter}
-        options={[{ value: "", label: "All actions" }, ...["channel", "member", "role", "message", "settings", "workflows", "dlp_rules", "event_subscriptions", "channel_webhooks"].map((a) => ({ value: a, label: a }))]}
-        onChange={(v) => (setBefore(null), setFilter(v))}
-      />
-      <GhostButton title="Export (share as JSON lines)" onPress={() => Share.share({ message: rows.map((r) => JSON.stringify(r)).join("\n") })} />
-      {rows.map((r) => (
-        <View key={r.id}>
-          <Text style={{ color: C.muted, fontSize: 11 }}>
-            {dayLabel(r.created_at)} {timeOf(r.created_at)}
-          </Text>
-          <Text style={{ fontSize: 13 }}>
-            <Text style={{ fontWeight: "700" }}>{r.actor ? displayName(profiles[r.actor]) : "System"}</Text> <Text style={{ fontFamily: MONO, color: C.blue }}>{r.action}</Text>{" "}
-            <Text style={{ color: C.muted }}>{r.target}</Text> {Object.keys(r.details).length > 0 && <Text style={{ color: C.faint, fontSize: 11 }}>{JSON.stringify(r.details)}</Text>}
-          </Text>
-        </View>
-      ))}
-      {!rows.length && <Text style={{ color: C.muted }}>Nothing logged yet</Text>}
-      {rows.length >= 50 && (
-        <Text style={{ color: C.blue }} onPress={() => setBefore(rows[rows.length - 1].created_at)}>
-          Load older
-        </Text>
-      )}
     </Card>
   );
 }

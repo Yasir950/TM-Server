@@ -33,7 +33,6 @@ const features: [keyof Plan, string][] = [
   ["ai_summaries", "AI summaries and writing help"],
   ["events_api", "Events API"],
   ["dlp", "Data loss prevention"],
-  ["audit_log", "Audit log"],
   ["custom_retention", "Custom message retention"],
   ["employee_tracking", "Employee tracker"],
 ];
