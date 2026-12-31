@@ -132,7 +132,7 @@ export type Role = "owner" | "admin" | "member" | "guest";
 export const isAdmin = (p?: Profile) => p?.role === "owner" || p?.role === "admin";
 // The same rule as role_can() in the database, so nobody is shown a button that will be refused. A Free workspace has no
 // roles or permissions to set: everyone but the owner is a member there, and channels are open to all members.
-const NEEDS = { create_channels: "member", remove_members: "admin", change_settings: "admin" };
+const NEEDS = { create_channels: "member", remove_members: "admin", change_settings: "admin", remove_from_channels: "member", remove_owner: "owner" };
 export function can(p: Profile, c: Company | null | undefined, what: keyof typeof NEEDS) {
   const need = (c?.plan !== "free" && c?.permissions?.[what]) || NEEDS[what];
   return p.role === "owner" || (p.role === "admin" && need !== "owner") || (p.role === "member" && need === "member");
@@ -161,7 +161,7 @@ export type Company = {
   retention_days: number | null;
   file_retention_days: number | null;
   // The lowest role that may do each thing (role_can() in the database); missing ones have their default
-  permissions: { create_channels?: string; remove_members?: string; change_settings?: string };
+  permissions: { create_channels?: string; remove_members?: string; change_settings?: string; remove_from_channels?: string; remove_owner?: string };
   require_2fa: boolean;
   require_sso: "google" | "azure" | null;
   brand_color: string | null;

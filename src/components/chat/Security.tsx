@@ -203,6 +203,8 @@ function Permissions({ company, owner, save }: { company: Company; owner: boolea
       {row("Create channels", p.create_channels ?? "member", [["member", "Everyone except guests"], ...admins], set("create_channels"))}
       {row("Invite people", company.members_can_invite ? "member" : "admin", [["member", "Everyone except guests"], admins[0]], (v) => save({ members_can_invite: v === "member" }))}
       {row("Remove and deactivate members", p.remove_members ?? "admin", admins, set("remove_members"))}
+      {row("Remove people from channels", p.remove_from_channels ?? "member", [["member", "Channel creator, owner and admins"], admins[0]], set("remove_from_channels"))}
+      {row("Remove the owner from public channels", p.remove_owner ?? "owner", [["owner", "Not allowed"], ["member", "Anyone who can remove people"]], set("remove_owner"))}
       {row("Change workspace settings", p.change_settings ?? "admin", admins, set("change_settings"))}
     </Card>
   );

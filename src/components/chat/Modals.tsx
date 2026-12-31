@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, displayName, friendlyError, isAdmin, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
+import { supabase, displayName, friendlyError, can, isAdmin, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
 import { timeOf, fileSize, plural } from "@/lib/format";
 import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input, showAlert } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -270,7 +270,7 @@ export function NewDM({ onClose }: { onClose: () => void }) {
 type Tab = DetailsTab | "pinned" | "files" | "integrations";
 
 export function ChannelDetails({ channel, initialTab = "about", onClose }: { channel: Channel; initialTab?: DetailsTab; onClose: () => void }) {
-  const { me, profiles, online, away, memberships, reload, setActive, updateMembership, channelTitle, showMember, superAdmin } = useChat();
+  const { me, company, profiles, online, away, memberships, reload, setActive, updateMembership, channelTitle, showMember, superAdmin } = useChat();
   const closeDm = useCloseDm();
   const [tab, setTab] = useState<Tab>(initialTab);
   const [members, setMembers] = useState<string[]>([]);
@@ -349,9 +349,10 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     await reload();
     onClose();
   }
-  // The channel's creator while in it, and the owner and admins (remove_channel_member() checks too)
-  const manages = isAdmin(me) || (!!mem && channel.created_by === me.id && me.role === "member");
-  const canRemove = (id: string) => !isDM && !general && manages && id !== me.id && profiles[id]?.role !== "owner";
+  // The channel's creator while in it, unless the owner turned that off, and the owner and admins. The owner can only be
+  // removed from public channels, if they allowed it (remove_channel_member() checks all of it too).
+  const manages = isAdmin(me) || (!!mem && channel.created_by === me.id && me.role === "member" && can(me, company, "remove_from_channels"));
+  const canRemove = (id: string) => !isDM && !general && manages && id !== me.id && (profiles[id]?.role !== "owner" || (channel.kind === "public" && can(me, company, "remove_owner")));
   async function removePerson(id: string) {
     const who = displayName(profiles[id]);
     const after = channel.kind === "private" ? "They'll lose access to it and its history until a member adds them back." : "The channel is public, so they can join it again.";

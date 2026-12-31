@@ -3,7 +3,7 @@ import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, fmtBytes, isAdmin, isGeneral, WEB_URL, type Membership, type Message } from "@/lib/supabase";
+import { supabase, displayName, fmtBytes, can, isAdmin, isGeneral, WEB_URL, type Membership, type Message } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
 import { onResync } from "@/lib/resync";
@@ -21,7 +21,7 @@ export default function Details() {
   const field = useField();
   // add=1 (the channel header's Add people button) opens straight on the people picker
   const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
-  const { me, uid, channels, memberships, profiles, online, reload, updateMembership, closeDm, channelTitle, superAdmin } = useChat();
+  const { me, uid, company, channels, memberships, profiles, online, reload, updateMembership, closeDm, channelTitle, superAdmin } = useChat();
   const channel = channels[id];
   const [tab, setTab] = useState<Tab>(add ? "members" : "about");
   const [members, setMembers] = useState<string[]>([]);
@@ -114,9 +114,10 @@ export default function Details() {
         },
       },
     ]);
-  // The channel's creator while in it, and the owner and admins (remove_channel_member() checks too)
-  const manages = isAdmin(me) || (!!mem && channel.created_by === uid && me?.role === "member");
-  const canRemove = (m: string) => !isDM && !general && manages && m !== uid && profiles[m]?.role !== "owner";
+  // The channel's creator while in it, unless the owner turned that off, and the owner and admins. The owner can only be
+  // removed from public channels, if they allowed it (remove_channel_member() checks all of it too).
+  const manages = isAdmin(me) || (!!mem && channel.created_by === uid && me.role === "member" && can(me, company, "remove_from_channels"));
+  const canRemove = (m: string) => !isDM && !general && manages && m !== uid && (profiles[m]?.role !== "owner" || (channel.kind === "public" && can(me, company, "remove_owner")));
   const removePerson = (m: string) =>
     Alert.alert(
       `Remove ${displayName(profiles[m])} from #${channel.name}?`,
