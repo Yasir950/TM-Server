@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: `How ${APP_NAME} collects, uses and protects your information across the web, desktop, Android and iOS apps.`,
 };
 
-const UPDATED = "December 24, 2026";
+const UPDATED = "December 31, 2026";
 
 function H2({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
@@ -136,7 +136,7 @@ export default function Privacy() {
         <H2>Who can see your information</H2>
         <P>
           <B>Your workspace.</B> Members of your company can see your profile and the content you post in conversations they belong to.
-          Company owners and admins can manage members, change message retention, review the audit log, view activity tracking screenshots
+          Company owners and admins can manage members, change message retention, view activity tracking screenshots
           of the members they track, and use the other admin tools for their company.
         </P>
         <P>

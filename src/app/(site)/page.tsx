@@ -20,7 +20,6 @@ const admin: [IconName, string, string][] = [
   ["wrench", "SCIM provisioning", "Create and deactivate accounts automatically from your identity provider."],
   ["clock", "Retention policies", "Set how long messages are kept. Pinned messages stay put."],
   ["eyeOff", "Data loss prevention", "Rules that catch sensitive content before it's posted."],
-  ["list", "Audit log", "See who changed what across the workspace, and when."],
 ];
 
 function Row({

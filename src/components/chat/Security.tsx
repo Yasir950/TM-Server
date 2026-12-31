@@ -329,7 +329,7 @@ function EmojiCard({ notify }: { notify: Notify }) {
 function ExportCard({ notify }: { notify: Notify }) {
   const [status, setStatus] = useState<string | null>(null);
   return (
-    <Card title="Data export" hint="A ZIP with the members, channels and messages as JSON, and a list of files with download links that work for 7 days. Direct messages are left out, except your own. Every export is written to the audit log.">
+    <Card title="Data export" hint="A ZIP with the members, channels and messages as JSON, and a list of files with download links that work for 7 days. Direct messages are left out, except your own. Every export is recorded.">
       <button
         className={btn}
         disabled={status !== null}

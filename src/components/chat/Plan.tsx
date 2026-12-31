@@ -247,7 +247,7 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
       {asking && (
         <div className="tm-fade mt-4 rounded-xl bg-tm-surface p-4">
           <p className="text-sm text-zinc-600">
-            Pro for {company.name}: unlimited members, channels and message history, 100 GB of storage per member, bigger group calls with no time limit, roles, guests, scheduling, reminders, AI summaries and writing help, the audit log and custom retention.
+            Pro for {company.name}: unlimited members, channels and message history, 100 GB of storage per member, bigger group calls with no time limit, roles, guests, scheduling, reminders, AI summaries and writing help, and custom retention.
           </p>
           <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Billing period">
             {([["month", `Monthly · $${PRO_PRICE}/user`], ["year", `Yearly · $${PRO_PRICE_YEARLY}/user (two months free)`]] as const).map(([id, label]) => (

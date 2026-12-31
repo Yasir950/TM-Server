@@ -123,8 +123,7 @@ const groups: Group[] = [
       ["wrench", "SCIM 2.0 provisioning", "Create, update and deactivate users automatically from your identity provider."],
       ["eyeOff", "Data loss prevention", "Pattern rules that block or redact sensitive content before it's saved."],
       ["clock", "Message retention", "Set a retention window for each workspace. Pinned messages are kept."],
-      ["list", "Audit log", "A record of administrative changes across the workspace."],
-      ["settings", "Admin on any device", "Manage members, your plan, retention, workflows, DLP and the audit log from the web, desktop or mobile app."],
+      ["settings", "Admin on any device", "Manage members, your plan, retention, workflows and DLP from the web, desktop or mobile app."],
     ],
   },
 ];
