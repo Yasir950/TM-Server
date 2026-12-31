@@ -23,7 +23,7 @@ Super admins can also read every conversation of the company they are viewing, i
 - Guests cannot create channels: the RPC raises `guests cannot create channels`.
 - A name is required. The web modal disables **Create** until the name has a non-space character, the RPC raises `channel name is required`, and the `channels_name_not_blank` check constraint keeps every non-DM channel's trimmed name non-empty (also for renames) ([p2_channels_search](../supabase/migrations/20261223010000_p2_channels_search.sql)).
 - If the name is taken in the company, the unique index `channels_name_key` fails and the UI shows "That name is already taken."
-- When a person joins a company (anyone except a guest), `add_company_member` puts them in that company's `#general` (the public channel named `general`), creating `#general` if it does not exist yet. `#general` can't be left, renamed, made private or archived: the `leave` policy and the `channels_guard_general` trigger refuse it, and the web hides those controls.
+- When a person joins a company (anyone except a guest), `add_company_member` puts them in that company's `#general` (the public channel named `general`), creating `#general` if it does not exist yet. `#general` can't be left, renamed, made private, archived or deleted: the `leave` policy, the `channels_guard_general` trigger and `delete_channel` refuse it, and the web hides those controls.
 
 ### Browsing and joining channels
 
@@ -53,7 +53,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
 
 | Tab | Contents |
 | --- | --- |
-| About | Channel name and topic (channels only; saved on blur; the name follows the same rules as creating a channel), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), **Close conversation** (DMs, web), Archive/Unarchive and Leave (channels only). On web the per-member controls (notifications, star, mute, close, archive, leave) and editing name and topic are only offered to members, not to a super admin viewing a conversation they aren't in. Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
+| About | Channel name and topic (channels only; saved on blur; the name follows the same rules as creating a channel), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), **Close conversation** (DMs, web), Archive/Unarchive and Leave (channels only), and **Delete channel** (channels only, owner and admins). On web the per-member controls (notifications, star, mute, close, archive, leave) and editing name and topic are only offered to members, not to a super admin viewing a conversation they aren't in. Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
 | Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link appears for every non-DM channel you are in, and a failed add keeps the picker open with the error; on mobile it appears for every non-DM channel, and the channel header has a button that opens the picker directly. |
 | Pinned | Pinned messages, newest pin first. Click one to jump to it. |
 | Files | Attachments from the last 100 messages that have files. Click one to jump to its message. |
@@ -68,7 +68,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
   - disappears from the sidebar and the quick switcher, and moves to Browse's **Show archived channels** list;
   - keeps its history readable;
   - refuses new messages: the composer is replaced by "This channel is archived…" and the "members post" RLS policy rejects inserts. Webhook posts raise `channel_archived`.
-- Channels cannot be deleted from the UI. The audit trigger still records `channel.deleted` if a row is deleted in SQL.
+- **Delete channel** permanently removes a channel for everyone, with its messages, files, canvas, meetings and webhooks. It is offered to the workspace owner and admins (only the owner on Free), not for `#general` or DMs, and also works on archived channels. Web asks you to type the channel name; mobile shows a confirmation. It calls `delete_channel(p_id)`, the only way to delete a channel through the API, and the audit log records `channel.deleted`. Anyone with the channel open sees "This conversation isn't available".
 
 ### Leaving
 
@@ -229,6 +229,7 @@ The `global` realtime channel then keeps this state current:
 - **messages INSERT**: updates the preview. For other people's messages in a conversation that is not the visible active one, it increments `unread` (and `mentions` for DMs and mentions of you) and may raise a toast or system notification according to mute, `notify` and DND. Thread replies go to `onThreadReply`.
 - **messages UPDATE**: refreshes the preview text when the previewed message is edited. When it is deleted, it refetches `channel_previews`.
 - **channel_members** (your rows) and **company_members** changes trigger a full `reload()`.
+- **channels DELETE** reloads the lists when the deleted channel was one of yours.
 - **channels UPDATE** (rename, topic, archive) and **profiles** changes are merged in place.
 
 Mobile `lib/store.tsx` does the same, minus notifications. It also reloads when the app returns to the foreground.
@@ -323,8 +324,8 @@ There are no insert or delete policies on `channels`. Channels are created only 
 
 ## Limitations and notes
 
-- **Channel permissions are flat.** Any channel member can rename, re-topic, archive or unarchive a channel. Any member can add others to a private channel. There is no channel owner role.
-- **No delete or kick.** There is no UI to delete a channel or remove another member. Company removal (`remove_member`) removes a user from all the company's non-DM channels.
+- **Channel permissions are flat.** Any channel member can rename, re-topic, archive or unarchive a channel. Any member can add others to a private channel. There is no channel owner role. Only deleting is limited to the workspace owner and admins.
+- **No kick.** There is no UI to remove another member from a channel. Company removal (`remove_member`) removes a user from all the company's non-DM channels.
 - **Section collapse is not persisted** on web, and the order within sections is fixed (by name for channels, by recency for DMs).
 - **The `/topic` command reports success for non-members.** A super admin viewing a channel they are not in gets "Topic updated" even though RLS updated no rows.
 - **Super admins see more.** `can_read` lets them read every conversation of the current company. The client loads all of that company's channels for them, but the sidebar only lists conversations they are a member of. Opening one they are not in shows a read-only banner.

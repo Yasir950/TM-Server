@@ -400,6 +400,10 @@ export function ChatProvider({ uid, children, fallback }: { uid: string; childre
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "channels" }, ({ new: c }) =>
         setChannels((cs) => (cs[(c as Channel).id] ? { ...cs, [(c as Channel).id]: c as Channel } : cs)),
       )
+      // Deleted by an admin. Every deletion arrives here with only its id, so others' channels are ignored.
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "channels" }, ({ old: c }) => {
+        if (mems.current[(c as Channel).id]) reload();
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, ({ new: p }) =>
         setProfiles((ps) => {
           const id = (p as Profile).id;

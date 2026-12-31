@@ -3,7 +3,7 @@ import { Alert, Pressable, ScrollView, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, fmtBytes, isGeneral, WEB_URL, type Membership, type Message } from "@/lib/supabase";
+import { supabase, displayName, fmtBytes, isAdmin, isGeneral, WEB_URL, type Membership, type Message } from "@/lib/supabase";
 import { friendlyError } from "@/lib/errors";
 import { useChat } from "@/lib/store";
 import { onResync } from "@/lib/resync";
@@ -21,7 +21,7 @@ export default function Details() {
   const field = useField();
   // add=1 (the channel header's Add people button) opens straight on the people picker
   const { id, add } = useLocalSearchParams<{ id: string; add?: string }>();
-  const { uid, channels, memberships, profiles, online, reload, updateMembership, closeDm, channelTitle, superAdmin } = useChat();
+  const { me, uid, channels, memberships, profiles, online, reload, updateMembership, closeDm, channelTitle, superAdmin } = useChat();
   const channel = channels[id];
   const [tab, setTab] = useState<Tab>(add ? "members" : "about");
   const [members, setMembers] = useState<string[]>([]);
@@ -127,6 +127,22 @@ export default function Details() {
         },
       },
     ]);
+  // Owner and admins (delete_channel() checks too)
+  const remove = () =>
+    Alert.alert(`Delete #${channel.name}?`, "This permanently deletes the channel for everyone, with every message and file in it. This can't be undone. Archive it instead to keep the history.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          setError("");
+          const { error } = await supabase.rpc("delete_channel", { p_id: id });
+          if (error) return setError(friendlyError(error));
+          router.dismissAll();
+          await reload();
+        },
+      },
+    ]);
   // One way only: making a private channel public would open its history to the whole company
   const makePrivate = () =>
     Alert.alert(`Make #${channel.name} private?`, "Only its current members will see it and its history, and new people have to be added by a member. You can't make it public again.", [
@@ -183,7 +199,7 @@ export default function Details() {
               <View>
                 <Label>Channel name</Label>
                 <TextInput style={field} value={name} onChangeText={setName} onBlur={() => saveField("name")} editable={!general && !!mem} autoCapitalize="none" />
-                {general && <Text style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>#general is the channel everyone is in. It can't be renamed, archived or left.</Text>}
+                {general && <Text style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>#general is the channel everyone is in. It can't be renamed, archived, deleted or left.</Text>}
               </View>
             )}
             {!isDM && (
@@ -222,6 +238,7 @@ export default function Details() {
             {channel.kind === "public" && !general && mem && <GhostButton icon="lock" title="Make private" onPress={makePrivate} />}
             {!isDM && !general && <GhostButton icon="archive" title={channel.archived ? "Unarchive" : "Archive"} onPress={archive} />}
             {!isDM && !general && mem && <GhostButton title="Leave channel" danger onPress={leave} />}
+            {!isDM && !general && isAdmin(me) && <GhostButton icon="trash-2" title="Delete channel" danger onPress={remove} />}
           </>
         )}
         {tab === "members" && (

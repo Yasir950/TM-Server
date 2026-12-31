@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, displayName, friendlyError, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
+import { supabase, displayName, friendlyError, isAdmin, type Channel, type Membership, type Message, type Webhook } from "@/lib/supabase";
 import { timeOf, fileSize, plural } from "@/lib/format";
 import { Avatar, askConfirm, askText, Modal, RowSkeleton, SidePanel, StatusBadge, Tabs, btn, btnGhost, input } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -355,6 +355,22 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     if (error) return setError(error.message);
     onClose();
   }
+  // Owner and admins (delete_channel() checks too). Typed to confirm: unlike archiving, nothing is left to bring back.
+  async function remove() {
+    const typed = await askText("Delete channel", `This permanently deletes #${channel.name} for everyone, with every message and file in it. This can't be undone; archive it instead to keep the history. Type the channel name "${channel.name}" to confirm.`, channel.name ?? "", {
+      confirmLabel: "Delete channel",
+      danger: true,
+      expect: channel.name ?? "",
+    });
+    if (typed === null) return;
+    setError("");
+    const { error } = await supabase.rpc("delete_channel", { p_id: channel.id });
+    if (error) return setError(friendlyError(error));
+    setActive(null);
+    await reload();
+    usageChanged();
+    onClose();
+  }
   // One way only: making a private channel public would open its history to the whole company
   async function makePrivate() {
     if (!(await askConfirm(`Make #${channel.name} private? Only its current members will see it and its history, and new people have to be added by a member. You can't make it public again.`, { title: "Make channel private?", confirmLabel: "Make private" }))) return;
@@ -414,7 +430,7 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
                   }}
                   onBlur={() => saveField("name")}
                 />
-                {general && <span className="mt-1 block text-xs font-normal text-zinc-400">#general is the channel everyone is in. It can&apos;t be renamed, archived or left.</span>}
+                {general && <span className="mt-1 block text-xs font-normal text-zinc-400">#general is the channel everyone is in. It can&apos;t be renamed, archived, deleted or left.</span>}
                 {nameDropped && (
                   <span role="status" className="mt-1 block text-xs font-normal text-zinc-500">
                     {NAME_RULES}
@@ -504,6 +520,15 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
                   </>
                 )}
               </div>
+            )}
+            {/* Not only for members: a super admin can open any channel */}
+            {!isDM && !general && isAdmin(me) && (
+              <button className={`${btnGhost} text-red-600`} onClick={remove}>
+                <span className="inline-flex items-center gap-1.5">
+                  <Icon name="trash" size={15} />
+                  Delete channel
+                </span>
+              </button>
             )}
           </div>
         )}
