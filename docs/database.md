@@ -111,7 +111,7 @@ Typical patterns: channel-scoped tables use `can_read` / `is_member`; company-sc
 | `create_company`, `switch_company`, `find_company`, `request_join`, `review_join`, `leave_company`, `delete_company` | Company lifecycle |
 | `invite_members`, `create_invite_link`, `accept_invite`, `invite_info`, `revoke_invite`, `pending_invites`, `claim_invite_emails` | Invitations |
 | `set_member_role`, `set_member_status`, `remove_member`, `transfer_ownership`, `company_directory` | Member management |
-| `create_channel`, `delete_channel` (20261231050000), `remove_channel_member` (20261231060000), `get_or_create_dm`, `convert_dm_to_channel`, `toggle_pin` | Channels and messages |
+| `create_channel`, `delete_channel` (20261231050000), `remove_channel_member` (20261231070000), `get_or_create_dm`, `convert_dm_to_channel`, `toggle_pin` | Channels and messages |
 | `unread_counts`, `channel_previews`, `my_threads`, `thread_unreads`, `follows_thread` | Sidebar and threads |
 | `fire_reminders`, `apply_retention`, `fire_meetings` | Background jobs (also callable by clients for their own data) |
 | `schedule_meeting`, `respond_meeting`, `cancel_meeting` | Meetings |

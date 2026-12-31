@@ -185,7 +185,7 @@ export type Member = {
 };
 export const fmtBytes = (n: number) =>
   n >= 1024 ** 3 ? `${+(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${Math.round(n / 1024 ** 2)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-export type Channel = { id: string; name: string | null; topic: string; kind: "public" | "private" | "dm"; archived: boolean; company_id: string; created_at: string };
+export type Channel = { id: string; name: string | null; topic: string; kind: "public" | "private" | "dm"; created_by: string | null; archived: boolean; company_id: string; created_at: string };
 export type Membership = { channel_id: string; user_id: string; last_read_at: string; muted: boolean; starred: boolean; notify: "default" | "all" | "mentions" | "nothing"; hidden_at?: string | null };
 // Recorded clips also carry their length in seconds
 // versions: earlier versions of a replaced file. expired: deleted by the workspace's file retention (no path)

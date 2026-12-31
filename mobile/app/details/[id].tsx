@@ -114,8 +114,9 @@ export default function Details() {
         },
       },
     ]);
-  // Owner and admins (remove_channel_member() checks too)
-  const canRemove = (m: string) => !isDM && !general && isAdmin(me) && m !== uid && profiles[m]?.role !== "owner";
+  // The channel's creator while in it, and the owner and admins (remove_channel_member() checks too)
+  const manages = isAdmin(me) || (!!mem && channel.created_by === uid && me?.role === "member");
+  const canRemove = (m: string) => !isDM && !general && manages && m !== uid && profiles[m]?.role !== "owner";
   const removePerson = (m: string) =>
     Alert.alert(
       `Remove ${displayName(profiles[m])} from #${channel.name}?`,

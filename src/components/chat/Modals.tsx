@@ -349,8 +349,9 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     await reload();
     onClose();
   }
-  // Owner and admins (remove_channel_member() checks too)
-  const canRemove = (id: string) => !isDM && !general && isAdmin(me) && id !== me.id && profiles[id]?.role !== "owner";
+  // The channel's creator while in it, and the owner and admins (remove_channel_member() checks too)
+  const manages = isAdmin(me) || (!!mem && channel.created_by === me.id && me.role === "member");
+  const canRemove = (id: string) => !isDM && !general && manages && id !== me.id && profiles[id]?.role !== "owner";
   async function removePerson(id: string) {
     const who = displayName(profiles[id]);
     const after = channel.kind === "private" ? "They'll lose access to it and its history until a member adds them back." : "The channel is public, so they can join it again.";
