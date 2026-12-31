@@ -508,6 +508,12 @@ html:has(.tm-screen) {
   padding: 0 2px;
   font-weight: 500;
 }
+.tm-mention[data-user] {
+  cursor: pointer;
+}
+.tm-mention[data-user]:hover {
+  text-decoration: underline;
+}
 .tm-mention-me {
   color: var(--tm-mention-me-fg);
   background: var(--tm-mention-me-bg);

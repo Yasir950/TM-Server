@@ -29,7 +29,7 @@ import { isAdminLocation } from "@/lib/domains";
 import { setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 
 export default function Chat() {
-  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, tab, setTab } = useChat();
+  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, showMember, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, tab, setTab } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [adminWorkspace, setAdminWorkspace] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -82,6 +82,26 @@ export default function Chat() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [setActive]);
+
+  // A mentioned name opens that person's profile. Messages and canvases are rendered as HTML, so the clicks are caught here.
+  useEffect(() => {
+    const open = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent && e.key !== "Enter" && e.key !== " ") return;
+      const id = (e.target as Element | null)?.closest?.<HTMLElement>(".tm-mention[data-user]")?.dataset.user;
+      if (!id || !members[id]) return;
+      // Dragging across a name to select it isn't a click on it
+      if (e.type === "click" && window.getSelection()?.isCollapsed === false) return;
+      // Space would scroll, and a click in a canvas checklist would also tick its box
+      e.preventDefault();
+      showMember(id);
+    };
+    document.addEventListener("click", open);
+    document.addEventListener("keydown", open);
+    return () => {
+      document.removeEventListener("click", open);
+      document.removeEventListener("keydown", open);
+    };
+  }, [members, showMember]);
 
   if (isAdminHost && !superAdmin)
     return <div className="flex h-full items-center justify-center bg-tm-card p-6 text-center text-sm text-red-600">Super-admin access is required for this domain.</div>;

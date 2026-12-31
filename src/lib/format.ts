@@ -10,15 +10,17 @@ const esc = (s: string) =>
 const linkAttrs = 'target="_blank" rel="noopener noreferrer" class="tm-link"';
 
 // What a rendered @mention shows: keyed by lowercased username
-export type MentionUser = { name: string; avatar?: string | null; color: string; self?: boolean };
+export type MentionUser = { id: string; name: string; avatar?: string | null; color: string; self?: boolean };
 export type MentionUsers = ReadonlyMap<string, MentionUser>;
 
 // Sized inline so the chip can't inherit image/layout rules from wherever the HTML lands
 const CHIP = "display:inline-flex;align-items:center;gap:4px;padding:1px 6px 1px 2px;border-radius:999px;vertical-align:middle;white-space:nowrap;line-height:20px";
 const AVATAR = "display:inline-flex;flex:none;align-items:center;justify-content:center;width:20px;height:20px;max-width:20px;border-radius:50%;object-fit:cover;color:#fff;font-size:10px;font-weight:600;line-height:1";
 
+// Clicking one opens the person's profile (Chat.tsx listens for data-user). Not a <button>, whose text some browsers
+// leave out when a message is selected and copied.
 const mentionChip = (handle: string, u: MentionUser) =>
-  `<span class="tm-mention${u.self ? " tm-mention-me" : ""}" style="${CHIP}" title="@${handle}">` +
+  `<span class="tm-mention${u.self ? " tm-mention-me" : ""}" style="${CHIP}" title="@${handle}" data-user="${esc(u.id)}" role="button" tabindex="0">` +
   (u.avatar
     ? `<img src="${esc(u.avatar)}" alt="" style="${AVATAR}" />`
     : `<span style="${AVATAR};background:${esc(u.color)}">${esc(u.name.charAt(0).toUpperCase())}</span>`) +

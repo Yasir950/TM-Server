@@ -1,10 +1,11 @@
 import { Fragment, useMemo, type ReactElement, type ReactNode } from "react";
 import { useColors, type Palette } from "@/lib/theme";
+import { router } from "expo-router";
 import { Image, Linking, StyleSheet, View } from "react-native";
 import { useCustomEmoji } from "@/lib/emoji";
 import { Text, MONO } from "@/components/Text";
 import { useChat } from "@/lib/store";
-import { displayName } from "@/lib/supabase";
+import { displayName, type Profile } from "@/lib/supabase";
 
 // Native rendering of Slack-style mrkdwn, same rules as src/lib/format.ts renderBody:
 // *bold* _italic_ ~strike~ `code` ```block``` > quote, - / 1. lists, [text](url), bare links, @mentions, #channels
@@ -13,7 +14,7 @@ export default function Body({ text }: { text: string }) {
   const C = useColors();
   const st = useMemo(() => makeInline(C), [C]);
   const { profiles, channels } = useChat();
-  const users = new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), displayName(p)]));
+  const users = new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), p]));
   const chans = new Set(Object.values(channels).map((c) => (c.name ?? "").toLowerCase()));
   const emoji = useCustomEmoji();
   const fmt = (s: string, k: string) => withEmoji(inline(s, k, users, chans, st), emoji);
@@ -82,7 +83,7 @@ const LIST = /^( *)(?:[-•]|(\d+)\.) (.*)$/;
 // A bare url stops before "<", ">" or '"', as on the web ("<https://x.com>" links just the address)
 const TOKEN = /`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)])|(?<=^|[\s(])\*([^*\n]+)\*|(?<=^|[\s(])_([^\s_](?:[^\n]*?[^\s_])??)_(?![a-z0-9_])|(?<=^|[\s(])~([^~\n]+)~|(?<=^|\s)@([a-z0-9_.-]+)|(?<=^|\s)#([a-z0-9_-]+)/gi;
 
-function inline(s: string, key: string, users: Map<string, string>, chans: Set<string>, st: ReturnType<typeof makeInline>): Node[] {
+function inline(s: string, key: string, users: Map<string, Profile>, chans: Set<string>, st: ReturnType<typeof makeInline>): Node[] {
   const out: Node[] = [];
   let last = 0;
   let n = 0;
@@ -104,9 +105,14 @@ function inline(s: string, key: string, users: Map<string, string>, chans: Set<s
       while (name && !users.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
       if (!name || !users.has(name.toLowerCase())) name = /^(everyone|channel|here)(?![a-z0-9_])/i.exec(at)?.[1] ?? "";
       if (name && (users.has(name.toLowerCase()) || /^(everyone|channel|here)$/i.test(name))) {
+        const p = users.get(name.toLowerCase());
         out.push(
           <Fragment key={k}>
-            <Text style={st.mention}>@{users.get(name.toLowerCase()) ?? name}</Text>
+            {p ? (
+              <Text style={st.mention} accessibilityRole="link" onPress={() => router.push(`/member/${p.id}`)}>@{displayName(p)}</Text>
+            ) : (
+              <Text style={st.mention}>@{name}</Text>
+            )}
             {at.slice(name.length)}
           </Fragment>,
         );

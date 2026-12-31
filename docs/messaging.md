@@ -24,7 +24,7 @@ Stored text uses these rules ([format.ts](../src/lib/format.ts), mirrored native
 | `> text` | Quote |
 | `- item`, `1. item` (indent to nest) | Bulleted / numbered lists |
 | `[text](https://...)`, bare `http(s)://` URLs | Links (open in a new tab) |
-| `@username`, `@everyone`, `@here` | Mention chip with avatar and full name for known users (hover shows the username) |
+| `@username`, `@everyone`, `@here` | Mention chip with avatar and full name for known users (hover shows the username, clicking opens their profile) |
 | `#channel-name` | Channel reference, only for channels the viewer knows |
 
 All input is HTML-escaped before markup is added, so the rendered HTML is safe to inject. Messages that carry Block Kit `blocks` (posted by webhooks) render the blocks instead of the text. See [Integrations](integrations.md).

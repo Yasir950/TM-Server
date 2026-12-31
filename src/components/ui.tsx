@@ -15,7 +15,7 @@ export const avatarColor = (profile?: Profile) => palette[(profile?.id.charCodeA
 
 // Lowercased username -> what an @mention chip shows; a mention of `meId` gets the amber "that's you" pill
 export const mentionUsers = (profiles: Record<string, Profile>, meId?: string): MentionUsers =>
-  new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), { name: displayName(p), avatar: p.avatar_url, color: avatarColor(p), self: p.id === meId }]));
+  new Map(Object.values(profiles).map((p) => [p.username.toLowerCase(), { id: p.id, name: displayName(p), avatar: p.avatar_url, color: avatarColor(p), self: p.id === meId }]));
 
 // A custom status and Do Not Disturb are checked against the clock as they render, so nothing redrew them when
 // they ran out: the emoji or the moon stayed up until something else changed. This re-renders at the earlier of the
