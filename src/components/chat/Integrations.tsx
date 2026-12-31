@@ -85,12 +85,21 @@ const mayUse = (settings: Setting[] | null, provider: Provider, admin: boolean) 
 // The desktop app opens other sites in the browser, where the sign-in it started isn't known
 const inDesktopApp = () => /electron/i.test(navigator.userAgent);
 
+// Starting again cancels the sign-in already started, so a second click is ignored while the first is on its way
+let connecting = false;
 async function connect(provider: "calendar" | "github") {
   if (inDesktopApp()) return showAlert("Open Workchime in your web browser and connect there. The connection then works in this app too.", "Connect in your browser");
+  if (connecting) return;
+  connecting = true;
   const res = await authed(`/api/integrations/${provider}/start`, { method: "POST" }).catch(() => null);
   const out = await res?.json().catch(() => null);
-  if (!out?.url) return showAlert(out?.error ?? "Couldn't reach the server. Check your connection.", "Couldn't connect");
+  if (!out?.url) {
+    connecting = false;
+    return showAlert(out?.error ?? "Couldn't reach the server. Check your connection.", "Couldn't connect");
+  }
   location.assign(out.url);
+  // The page can stay: the visit was cancelled, or the browser's Back brought it back as it was
+  setTimeout(() => (connecting = false), 5000);
 }
 
 async function disconnect(account: Account, whose?: string) {
