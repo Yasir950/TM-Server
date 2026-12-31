@@ -12,6 +12,8 @@ Users never configure email; they receive it:
 | Your sign-in code | User | Sign in (Supabase Auth, "Magic Link") | [magic_link.html](../supabase/templates/magic_link.html) |
 | Company invite | Invitee | Admin sends email invites | [/api/invites/email](../src/app/api/invites/email/route.ts) |
 | Task assigned | Assignee | Task assigned to someone else | `email_to()` -> [/api/email/send](../src/app/api/email/send/route.ts) |
+| Task due, overdue, blocked or status changed | Whoever the rule names | A task automation rule with *Also email* | `email_to()` -> `/api/email/send` (`task_notice`) |
+| Weekly / monthly project report | People who manage a project | `run_task_automation()` cron, when turned on | `email_to()` -> `/api/email/send` (`project_report`) |
 | Activity tracker daily summary | Company owners/admins who opted in | `tracking_daily()` cron | `email_to()` -> `/api/email/send` |
 | Contact / sales / upgrade request | `CONTACT_EMAIL` (team inbox) | Public contact form, Admin > Plan upgrade request | [/api/contact](../src/app/api/contact/route.ts) |
 | New review | `CONTACT_EMAIL` | Review posted on the public site | [/api/reviews](../src/app/api/reviews/route.ts) |
@@ -82,7 +84,7 @@ Internal; called only by the database.
 | | |
 | --- | --- |
 | Auth | Header `X-Push-Secret` equal to `PUSH_SECRET`, else `403 {"error":"forbidden"}` |
-| Body | `{"to": "a@b.co", "template": "task_assigned" \| "tracking_digest", "data": {...}}` |
+| Body | `{"to": "a@b.co", "template": "task_assigned" \| "task_notice" \| "project_report" \| "tracking_digest", "data": {...}}` |
 | `task_assigned` data | `actor, assignee, key, title, description, project, company, type, priority, status, due_date, path, app_url` |
 | `tracking_digest` data | `company, members[{name, shots, active_minutes, idle_minutes}] (max 200 rendered), path, app_url` |
 | Responses | `200 {"sent":1}`, `400 invalid_recipient / unknown_template`, `502 send_failed`, `503 email_not_configured` |

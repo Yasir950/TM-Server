@@ -249,6 +249,11 @@ export type Task = {
   due_date: string | null;
   labels: string[];
   estimate: number | null;
+  blocked: boolean;
+  blocked_reason: string;
+  // The chat message this task was made from (null: none, or it was deleted since)
+  source_message_id: string | null;
+  source_channel_id: string | null;
   position: number;
   completed_at: string | null;
   created_at: string;
@@ -257,8 +262,17 @@ export type Task = {
 export type TaskComment = { id: string; task_id: string; user_id: string; body: string; edited_at: string | null; created_at: string };
 export type TaskActivity = { id: number; task_id: string; user_id: string | null; field: string; old_value: string | null; new_value: string | null; created_at: string };
 
-// A row of public.notifications (task assignments)
-export type AppNotification = { id: string; user_id: string; company_id: string | null; kind: string; actor_id: string | null; task_id: string | null; title: string; body: string; read_at: string | null; created_at: string };
+export const NOTIFICATION_LABEL: Record<string, string> = {
+  task_assigned: "Task assigned to you",
+  task_status: "Task status changed",
+  task_blocked: "Task blocked",
+  task_due: "Task due soon",
+  task_overdue: "Task overdue",
+  project_report: "Project report",
+};
+
+// A row of public.notifications (task updates and project reports)
+export type AppNotification = { id: string; user_id: string; company_id: string | null; kind: string; actor_id: string | null; task_id: string | null; title: string; body: string; data?: { from?: string; to?: string }; read_at: string | null; created_at: string };
 
 export const displayName = (p?: Profile) => (p ? p.full_name || p.username : "Unknown");
 

@@ -51,6 +51,9 @@ npm start              # expo start; also android / ios / typecheck
 | `NEXT_PUBLIC_AUTH_COOKIE_DOMAIN` | Prod | domains.ts | Parent domain (e.g. `.workchime.app`) for a session shared across subdomains |
 | `SUPABASE_SERVICE_ROLE_KEY` | For some features | [desktop-auth](../src/app/api/desktop-auth/route.ts), [scim](../src/app/api/scim/v2/Users/scim.ts), [tracking/cleanup](../src/app/api/tracking/cleanup/route.ts) | Server-only admin key |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | For card payments | [stripe.ts](../src/lib/stripe.ts), [billing/webhook](../src/app/api/billing/webhook/route.ts) | See [Plans and billing](plans-and-billing.md#stripe) |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `INTEGRATIONS_KEY` | For Google Calendar | [integrations.ts](../src/lib/integrations.ts) | See [Integrations](integrations.md#turning-integrations-on). Changing `INTEGRATIONS_KEY` means everyone has to connect again |
+| `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY` | For Google Drive | [Integrations.tsx](../src/components/chat/Integrations.tsx) | With the client ID above |
+| `GITHUB_APP_SLUG`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_WEBHOOK_SECRET` | For GitHub | integrations.ts | The GitHub App |
 | `SCIM_TOKEN` | Optional | scim.ts | Bearer token for `/api/scim/v2/Users` |
 | `RESEND_API_KEY` | For email | [mailer.ts](../src/lib/mailer.ts) | Without it, no app email is sent |
 | `EMAIL_FROM` | Optional | mailer.ts | Defaults to `Workchime <info@workchime.app>` |

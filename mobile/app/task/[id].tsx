@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
@@ -160,6 +160,12 @@ export default function TaskScreen() {
         },
       },
     ]);
+  // Back to the message the task was made from; people in the project may not be in its conversation
+  const openSource = async () => {
+    const { data: m, error } = await supabase.from("messages").select("id, channel_id, parent_id").eq("id", task.source_message_id!).maybeSingle();
+    if (error || !m) return Alert.alert("Can't open this conversation", "The message was deleted, or it's in a conversation you're not part of.");
+    router.push(m.parent_id ? `/t/${m.parent_id}?c=${m.channel_id}` : `/c/${m.channel_id}?m=${m.id}`);
+  };
   const addLabel = () => {
     const l = label.trim().toLowerCase().replace(/\s+/g, "-");
     if (l && !task.labels.includes(l)) save({ labels: [...task.labels, l] });
@@ -181,6 +187,11 @@ export default function TaskScreen() {
       <Text style={{ color: C.blue }} onPress={() => router.push(`/project/${project.id}`)}>
         {project.name}
       </Text>
+      {!!task.source_message_id && (
+        <Text style={{ color: C.blue }} onPress={openSource} accessibilityRole="link">
+          View original conversation
+        </Text>
+      )}
       {readOnly && <Text style={{ padding: 10, borderRadius: 10, backgroundColor: C.surface, color: C.muted }}>This project is archived, so this task is read-only.</Text>}
       <View pointerEvents={readOnly ? "none" : "auto"} style={{ gap: 14 }}>
       <TextInput
@@ -223,6 +234,25 @@ export default function TaskScreen() {
             }}
           />
         </View>
+      </View>
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text style={task.blocked ? { color: C.red, fontWeight: "600" } : undefined}>Blocked</Text>
+          <Switch value={task.blocked} accessibilityLabel="Blocked" onValueChange={(blocked) => void save({ blocked, ...(blocked ? {} : { blocked_reason: "" }) })} />
+        </View>
+        {task.blocked && (
+          <TextInput
+            key={task.blocked_reason}
+            style={field}
+            maxLength={500}
+            placeholder="What is it waiting for?"
+            defaultValue={task.blocked_reason}
+            onEndEditing={(e) => {
+              const v = e.nativeEvent.text.trim();
+              if (v !== task.blocked_reason) save({ blocked_reason: v });
+            }}
+          />
+        )}
       </View>
       <View>
         <Label>Assignee</Label>
@@ -392,9 +422,11 @@ function History({ activity }: { activity: TaskActivity[] }) {
           <Avatar p={a.user_id ? profiles[a.user_id] : undefined} size={24} />
           <View style={{ flex: 1 }}>
             <Text style={{ color: C.muted }}>
-              <Text style={{ fontWeight: "700", color: C.text }}>{a.user_id ? displayName(profiles[a.user_id]) : "Someone"}</Text>{" "}
+              <Text style={{ fontWeight: "700", color: C.text }}>{a.user_id ? displayName(profiles[a.user_id]) : a.new_value === "automation" ? "Automation" : "Someone"}</Text>{" "}
               {a.field === "created" ? (
                 "created the task"
+              ) : a.field === "blocked" ? (
+                a.new_value === "yes" ? "marked the task as blocked" : "marked the task as no longer blocked"
               ) : (
                 <>
                   changed the {names[a.field] ?? a.field} from <Text style={{ fontWeight: "600", color: C.text }}>{show(a.field, a.old_value)}</Text> to{" "}

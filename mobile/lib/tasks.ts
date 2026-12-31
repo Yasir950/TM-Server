@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { randomUUID } from "expo-crypto";
-import { supabase, isAdmin, type Profile, type Project, type Task, type TaskPriority, type TaskStatus, type TaskType } from "./supabase";
-import { dayLabel, timeOf } from "./format";
+import { supabase, isAdmin, withMentionNames, type Message, type Profile, type Project, type Task, type TaskPriority, type TaskStatus, type TaskType } from "./supabase";
+import { dayLabel, plainText, timeOf } from "./format";
 import { onResync } from "./resync";
 import type { IconName } from "@/components/Icon";
 import type { Palette } from "./theme";
@@ -88,4 +88,18 @@ export function useLiveTasks(load: () => PromiseLike<{ data: unknown; error?: un
     };
   }, deps); // eslint-disable-line react-hooks/exhaustive-deps
   return [tasks, setTasks] as const;
+}
+
+const MAX_TITLE = 100;
+// A task's title and description from a chat message: the first sentence, and the whole message underneath.
+// Same as the web's src/lib/message-task.ts; keep the two in step.
+export function taskFromMessage(msg: Pick<Message, "body" | "attachments">, profiles: Record<string, Profile>) {
+  const text = withMentionNames(msg.body, profiles).trim();
+  const line = plainText(text.split("\n").find((l) => plainText(l)) ?? "").replace(/^([-*•#>]+|\d+[.)])\s+/, "");
+  let title = line.match(/^.{8,}?[.!?](?=\s)/)?.[0] ?? line;
+  title = title.replace(/[.:;,\s]+$/, "");
+  if (title.length > MAX_TITLE) title = `${title.slice(0, MAX_TITLE).replace(/\s+\S*$/, "")}…`;
+  const files = (Array.isArray(msg.attachments) ? msg.attachments : []).map((a) => a?.name).filter(Boolean);
+  const parts = [plainText(text) === title ? "" : text, files.length ? `Files in the message: ${files.join(", ")}` : ""];
+  return { title: title || (files.length ? `Review ${files[0]}`.slice(0, MAX_TITLE) : ""), description: parts.filter(Boolean).join("\n\n").slice(0, 20000) };
 }

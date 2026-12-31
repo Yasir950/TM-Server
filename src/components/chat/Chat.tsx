@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, can, meetingLive, mentionsMe, type Channel, type Message, type Profile } from "@/lib/supabase";
+import { supabase, displayName, withMentionNames, activeStatus, inDnd, isAdmin, can, meetingLive, mentionsMe, NOTIFICATION_LABEL, type Channel, type Message, type Profile } from "@/lib/supabase";
 import { dayLabel, fullDate, plainText, timeOf } from "@/lib/format";
 import { Avatar, Logo, Mark, RowSkeleton, StatusBadge, dndTitle, useExpiry } from "../ui";
 import { InCallIcon } from "./InCall";
@@ -21,6 +21,7 @@ import { PlanBanner, UpgradePrompt } from "./Upgrade";
 import { CompanyLogo, CompanySwitcher, CompanyView, InviteFromUrl, MemberCard, MembersView, Onboarding, ProfileModal, WorkspacePicker } from "./Company";
 import Huddle, { HuddleElsewhere, IncomingHuddle } from "./Huddle";
 import { MeetingsView, useNow } from "./Meetings";
+import { canSeeReports, ReportsView } from "./Reports";
 import { MyTasksView, ProjectsView, SidebarProjects, TaskDialog } from "./Projects";
 import { ChannelIcon, Icon, type IconName } from "../icons";
 import { APP_NAME, CALL, DESKTOP_AUTO_UPDATE_SINCE, DESKTOP_RELEASE } from "@/lib/brand";
@@ -29,7 +30,7 @@ import { isAdminLocation } from "@/lib/domains";
 import { setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 
 export default function Chat() {
-  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, showMember, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, tab, setTab } = useChat();
+  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, showMember, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, reportRange, tab, setTab } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [adminWorkspace, setAdminWorkspace] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -196,7 +197,7 @@ export default function Chat() {
               pane ? (detailsChannel ? "hidden xl:flex" : "hidden lg:flex") : open ? "flex" : "hidden md:flex"
             }`}
           >
-            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "admin" ? <AdminView /> : view === "tracking" ? <TrackingView /> : view === "platform" && superAdmin ? <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
+            {view === "threads" ? <ThreadsView /> : view === "saved" ? <SavedView /> : view === "search" ? <SearchView /> : view === "reminders" ? <RemindersView /> : view === "meetings" ? <MeetingsView /> : view === "projects" ? <ProjectsView /> : view === "tasks" ? <MyTasksView /> : view === "reports" ? <ReportsView key={reportRange?.from} range={reportRange} /> : view === "admin" ? <AdminView /> : view === "tracking" ? <TrackingView /> : view === "platform" && superAdmin ? <SuperAdminView onOpenWorkspace={isAdminHost ? () => setAdminWorkspace(true) : undefined} /> : view === "members" ? <MembersView /> : view === "company" ? <CompanyView key={company.id} /> : activeId ? <ChannelView key={activeId} channelId={activeId} /> : <Empty />}
           </main>
           {pane}
         </div>
@@ -871,7 +872,7 @@ function DmList({ onNew }: { onNew: () => void }) {
 
 // Mentions of me (direct, @everyone, @here) across conversations I'm in, plus task assignments
 function ActivityList() {
-  const { me, profiles, channels, memberships, channelTitle, unread, threadUnread, setActive, setThread, notifications, markNotificationsRead, openTask } = useChat();
+  const { me, profiles, channels, memberships, channelTitle, unread, threadUnread, setActive, setThread, notifications, markNotificationsRead, openTask, openReports } = useChat();
   const [items, setItems] = useState<Message[] | null>(null);
   // Refetch when a new mention arrives
   const mentionKey = Object.values(unread).reduce((n, u) => n + u.mentions, 0) + Object.values(threadUnread).reduce((n, t) => n + t.mentions, 0);
@@ -918,7 +919,7 @@ function ActivityList() {
         }
       />
       {!feed && <RowSkeleton />}
-      {feed?.length === 0 && <p className="px-2.5 text-sm text-zinc-400">Nothing yet. Mentions and tasks assigned to you show up here.</p>}
+      {feed?.length === 0 && <p className="px-2.5 text-sm text-zinc-400">Nothing yet. Mentions and task updates show up here.</p>}
       <div className="space-y-1">
         {feed?.map(({ m, n }) => {
           if (n) {
@@ -929,6 +930,7 @@ function ActivityList() {
                 onClick={() => {
                   markNotificationsRead([n.id]);
                   if (n.task_id) openTask(n.task_id);
+                  else if (n.kind === "project_report") openReports(n.data?.from && n.data.to ? { from: n.data.from, to: n.data.to } : undefined);
                 }}
                 className={`tm-fade-up flex w-full gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-tm-surface ${isNew ? "bg-tm-blue-light" : ""}`}
               >
@@ -936,12 +938,12 @@ function ActivityList() {
                   {/* No actor (a system notification): the app mark, not a "?" avatar */}
                   {n.actor_id ? <Avatar profile={profiles[n.actor_id]} size={32} /> : <Mark size={32} className="rounded-[30%]" />}
                   <span className="absolute -right-1 -bottom-1 flex h-4 w-4 items-center justify-center rounded-md bg-tm-blue text-tm-on-blue ring-2 ring-tm-ring">
-                    <Icon name="checkSquare" size={10} />
+                    <Icon name={n.kind === "project_report" ? "list" : "checkSquare"} size={10} />
                   </span>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2 text-xs text-zinc-400">
-                    <span className="flex-1 truncate">Task assigned to you</span>
+                    <span className="flex-1 truncate">{NOTIFICATION_LABEL[n.kind]}</span>
                     <span className="shrink-0" title={fullDate(n.created_at)}>{ago(n.created_at)}</span>
                   </span>
                   <span className={`block truncate text-sm text-zinc-800 ${isNew ? "font-bold" : "font-semibold"}`}>{n.title}</span>
@@ -984,7 +986,7 @@ function ActivityList() {
 }
 
 function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; className: string; collapsed: boolean; width: number; resizing: boolean }) {
-  const { me, company, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings, unread, activeId } = useChat();
+  const { me, company, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings, unread, activeId, projects } = useChat();
   const closeDm = useCloseDm();
   const now = useNow(30_000);
   const liveMeetings = meetings.some((m) => meetingLive(m, now) && m.meeting_invitees.some((i) => i.user_id === me.id && i.response !== "declined"));
@@ -1080,6 +1082,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
               badge={liveMeetings ? <span className="rounded-full bg-tm-green px-1.5 py-px text-[11px] font-bold text-white">Live</span> : undefined}
             />
             <NavButton active={view === "members"} onClick={() => setView("members")} icon="users" label="Members" />
+            {canSeeReports(me, projects) && <NavButton active={view === "reports"} onClick={() => setView("reports")} icon="list" label="Reports" />}
             {superAdmin && <NavButton active={view === "platform"} onClick={() => setView("platform")} icon="shield" label="Super admin" />}
           </div>
           {notifPerm === "default" && (

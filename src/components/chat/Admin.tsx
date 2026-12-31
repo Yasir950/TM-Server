@@ -7,6 +7,8 @@ import { plural } from "@/lib/format";
 import { useChat } from "./store";
 import { ViewShell } from "./Views";
 import { Icon } from "../icons";
+import { WorkspaceAutomation } from "./Automation";
+import { IntegrationsCard } from "./Integrations";
 import AdminPlatform from "./AdminPlatform";
 import PlanCard from "./Plan";
 import { Locked } from "./Locked";
@@ -198,6 +200,10 @@ export default function AdminView() {
       <ProAdminCards notify={setNotice} />
 
       <TrackingSettingsCard notify={setNotice} />
+
+      <WorkspaceAutomation key={company?.id} notify={setNotice} />
+
+      <IntegrationsCard key={`integrations:${company?.id}`} notify={setNotice} />
 
       <AdminPlatform notify={setNotice} />
     </ViewShell>

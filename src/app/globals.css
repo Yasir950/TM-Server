@@ -59,6 +59,9 @@
   --tm-mention-me-fg: #92400e;
   --tm-mention-me-bg: #fef3c7;
   --tm-focus: #0678f5;
+  /* Reports: the two lines of the created/completed chart, told apart with any color vision */
+  --trend-completed: #0678f5;
+  --trend-created: #c2570c;
   --color-zinc-50: #f8fafc;
   --color-zinc-100: #eef2f7;
   --color-zinc-200: #d9e1ec;
@@ -101,6 +104,8 @@
   --tm-mention-me-fg: #fcd34d;
   --tm-mention-me-bg: #3a2a0c;
   --tm-focus: #4d9fff;
+  --trend-completed: #3987e5;
+  --trend-created: #d95926;
   --color-zinc-50: #16213a;
   --color-zinc-100: #1a2745;
   --color-zinc-200: #26334d;

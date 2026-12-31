@@ -9,6 +9,7 @@ import { Icon } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
 import { Locked } from "./Locked";
+import { CalendarPanel } from "./Integrations";
 
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 const SOON = 15 * 60_000;
@@ -342,6 +343,7 @@ export function MeetingsView() {
         </button>
       }
     >
+      <CalendarPanel />
       {mine.length === 0 && <EmptyState icon="calendar" text="No meetings yet. Schedule one and everyone invited is called in when it starts." />}
       {current.map((m) => (
         <MeetingCard key={m.id} m={m} now={now} />

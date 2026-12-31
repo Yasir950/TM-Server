@@ -294,6 +294,8 @@ export type Project = {
   lead_id: string | null;
   created_by: string | null;
   archived: boolean;
+  // When the project should be finished; past it with open tasks, Reports calls it delayed
+  target_date: string | null;
   next_number: number;
   created_at: string;
   project_members: ProjectMember[];
@@ -317,6 +319,11 @@ export type Task = {
   due_date: string | null;
   labels: string[];
   estimate: number | null;
+  blocked: boolean;
+  blocked_reason: string;
+  // The chat message this task was made from (null: none, or it was deleted since)
+  source_message_id: string | null;
+  source_channel_id: string | null;
   position: number;
   completed_at: string | null;
   created_at: string;
@@ -326,16 +333,31 @@ export type Task = {
 export type TaskComment = { id: string; task_id: string; user_id: string; body: string; edited_at: string | null; created_at: string };
 export type TaskActivity = { id: number; task_id: string; user_id: string | null; field: string; old_value: string | null; new_value: string | null; created_at: string };
 
+// A pull request, issue or commit on GitHub that mentions a task (supabase/migrations/*_integrations.sql)
+export type TaskLink = { id: string; task_id: string; kind: "pull_request" | "issue" | "commit"; url: string; ref: string; repo: string; title: string; state: "" | "open" | "draft" | "merged" | "closed"; author: string; updated_at: string };
+
+export type NotificationKind = "task_assigned" | "task_status" | "task_blocked" | "task_due" | "task_overdue" | "project_report";
+export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
+  task_assigned: "Task assigned to you",
+  task_status: "Task status changed",
+  task_blocked: "Task blocked",
+  task_due: "Task due soon",
+  task_overdue: "Task overdue",
+  project_report: "Project report",
+};
+
 // A row of public.notifications (supabase/migrations/*_task_notifications.sql)
 export type AppNotification = {
   id: string;
   user_id: string;
   company_id: string | null;
-  kind: "task_assigned";
+  kind: NotificationKind;
   actor_id: string | null;
   task_id: string | null;
   title: string;
   body: string;
+  // project_report: the period it covers
+  data?: { from?: string; to?: string };
   read_at: string | null;
   created_at: string;
 };

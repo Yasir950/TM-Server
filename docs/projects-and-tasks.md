@@ -138,6 +138,41 @@ Types: `task` (default), `bug`, `story`, `epic`. They are visual only; there is 
 
 A task is **overdue** when it has a due date earlier than today (local time) and is not done.
 
+### From a chat message
+
+*More actions > Create task* on a message (web), or *Create task* after holding it (mobile), opens the form with the message's first sentence as the title and its text as the description ([message-task.ts](../src/lib/message-task.ts), ported to `mobile/lib/tasks.ts`). On Pro, the web form also offers **Write with AI** ([AI features](ai-features.md)). Everything can be edited before saving.
+
+The task keeps `source_message_id` and shows **View original conversation**. The database only accepts a message the person can read, in the project's own workspace. Project members who aren't in that conversation see the copied text but can't open it.
+
+### Blocked tasks
+
+Anyone who can edit a task can mark it **Blocked**, with a reason. It shows on cards, lists and in reports.
+
+### Automation
+
+Project settings > **Automation** (web and desktop):
+
+- **Templates** create one or more tasks at once: with *Create now*, on a schedule (daily, weekly or monthly, every N), or from a rule. Any project member can use one; project admins manage them.
+- **Rules** run when a task's status changes, it is blocked, it is due soon or it is overdue. They notify the assignee, reporter or managers (the project's lead and admins), in the app and optionally by email. A status rule can create tasks from a template instead.
+
+Rules for every project, the time and time zone of the daily run, and the weekly and monthly reports are in **Admin > Task automation**. Every workspace starts with three rules: one day before the due date → assignee; overdue → assignee and managers; status changes → reporter. Nobody is notified about their own change, and each due date is notified once.
+
+The daily part is `run_task_automation()`, every 15 minutes through pg_cron, once a day per workspace from its chosen hour.
+
+### Reports
+
+**Reports** in the sidebar (web and desktop) is for people who manage a project; workspace admins see all of them. It shows completion, tasks created and completed, status, workload and work done per person, overdue and blocked tasks, and activity, for a period and a project, with a CSV export. `project_analytics()` decides which projects are included. A project is marked:
+
+- **Delayed**: it has overdue tasks, or open tasks past its *Target date* (Project settings > Details).
+- **Blocked**: it has blocked tasks.
+- **Quiet**: it has open tasks but nothing changed for 14 days.
+
+Weekly (Monday) and monthly (the 1st) reports go to the same people for the same projects, in the app and by email, once turned on.
+
+### Development links
+
+With [GitHub connected](integrations.md#github), a task lists the pull requests, issues and commits that mention its key.
+
 ### Notifications
 
 When a task is assigned to someone, either at creation or later, and the assignee is not the person making the change:
@@ -265,7 +300,8 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 | --- | --- |
 | `user_id` | recipient |
 | `company_id` | used by the clients to show only the current company's notifications |
-| `kind` | currently only `task_assigned` |
+| `kind` | `task_assigned`, `task_status`, `task_blocked`, `task_due`, `task_overdue`, `project_report` |
+| `data` | `project_report`: the period, `{from, to}` |
 | `actor_id` | who made the change |
 | `task_id` | FK tasks, cascade |
 | `title`, `body` | display text |
@@ -376,6 +412,8 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [20261104030000_task_notifications.sql](../supabase/migrations/20261104030000_task_notifications.sql): the `notifications` table, `email_to`, and the updated `tasks_after`.
 - [20261104040000_remove_users.sql](../supabase/migrations/20261104040000_remove_users.sql): removing a company member also removes their project memberships.
 - [20261223040000_p2_projects_canvas.sql](../supabase/migrations/20261223040000_p2_projects_canvas.sql): server-owned `completed_at` in `tasks_before`, the `project_members_keep_admin` trigger.
+- [Automation.tsx](../src/components/chat/Automation.tsx), [Reports.tsx](../src/components/chat/Reports.tsx): rules, templates and reports.
+- [20261231100000_message_tasks.sql](../supabase/migrations/20261231100000_message_tasks.sql), [20261231110000_task_automation.sql](../supabase/migrations/20261231110000_task_automation.sql), [20261231120000_project_analytics.sql](../supabase/migrations/20261231120000_project_analytics.sql): tasks from messages, automation, reports.
 - [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.
 - [mobile/app/projects.tsx](../mobile/app/projects.tsx): the project list.
 - [mobile/app/project/[id].tsx](../mobile/app/project/[id].tsx): a project's board (one status tab at a time).
@@ -391,8 +429,9 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 
 ## Limitations and notes
 
-- **History covers six fields only**: status, priority, type, assignee, title and due date. Changes to the description, labels, story points and position are not recorded.
-- **Only assignment creates a saved notification or an email.** Comments push to the assignee and reporter but are not saved under Activity and are not emailed. There is no notification for status changes, due dates or @mentions in task comments.
+- **History covers seven fields only**: status, priority, type, assignee, title, due date and blocked. Changes to the description, labels, story points and position are not recorded.
+- **Comments are not saved under Activity** and are not emailed; they only push to the assignee and reporter.
+- **Templates, rules and reports are managed on the web and desktop only.** Their notifications arrive on mobile too.
 - **Assignment emails ignore Do Not Disturb**, and there is no per-user email opt-out. Only the push is DND-gated.
 - **`reporter_id` is not pinned on update.** `tasks_before` protects `number`, `project_id` and `created_at`, but any project member could change `reporter_id` through the API. Because the reporter may delete a task, that could let a member gain delete rights on a task they didn't create.
 - **Removing someone from the company** (`remove_member`) deletes their project memberships but, unlike `remove_project_member`, does **not** unassign their open tasks. Those tasks stay assigned to someone who can no longer see them.

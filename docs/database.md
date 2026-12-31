@@ -30,6 +30,10 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261216000000_pro_per_user](../supabase/migrations/20261216000000_pro_per_user.sql) | Pro pricing moves to per user |
 | [20261217000000_employee_tracking](../supabase/migrations/20261217000000_employee_tracking.sql) | Desktop screenshot/activity tracking |
 | [20261221000000_invite_emails](../supabase/migrations/20261221000000_invite_emails.sql) | Email invites are actually emailed (`claim_invite_emails`) |
+| [20261231100000_message_tasks](../supabase/migrations/20261231100000_message_tasks.sql) | Tasks made from chat messages |
+| [20261231110000_task_automation](../supabase/migrations/20261231110000_task_automation.sql) | Blocked tasks, templates, repeating tasks and rules |
+| [20261231120000_project_analytics](../supabase/migrations/20261231120000_project_analytics.sql) | Reports, target dates, scheduled reports |
+| [20261231130000_integrations](../supabase/migrations/20261231130000_integrations.sql) | Google Calendar, Google Drive and GitHub |
 
 ## Tables by domain
 
@@ -152,6 +156,8 @@ Scheduled with pg_cron only if the extension is available (the migrations check 
 | `tm-retention` | `17 3 * * *` (daily 03:17) | `apply_retention()` | 20261102020000 |
 | `tm-meetings` | every minute | `fire_meetings()` | 20261102060000 |
 | `tm-tracking-daily` | `0 6 * * *` (daily 06:00) | `tracking_daily()` | 20261217000000 |
+| `tm-task-automation` | every 15 minutes | `run_task_automation()` | 20261231110000, 20261231120000 |
+| `tm-integrations` | every 5 minutes | `integrations_upkeep()` | 20261231130000 |
 
 ## Storage buckets
 

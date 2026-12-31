@@ -9,6 +9,7 @@ import { ScheduleModal } from "./Schedule";
 import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { promptUpgrade } from "./Upgrade";
+import { pickFromDrive, useDrive } from "./Integrations";
 import { useChat } from "./store";
 import { CHANNEL_ONLY, COMMANDS, runCommand } from "./commands";
 import { draftKey as draftKeyFor, readDraft, writeDraft } from "./drafts";
@@ -88,6 +89,7 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
   const [formatting, setFormatting] = useState(() => localStorage.getItem(FORMAT_KEY) !== "0");
   const [recording, setRecording] = useState<"voice" | "video" | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const drive = useDrive();
   // AI rewrite: menu open, request running, and the draft before the last rewrite (for Undo)
   const [aiMenu, setAiMenu] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
@@ -324,6 +326,16 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
     return false;
   }
 
+  async function insertFromDrive() {
+    const docs = await pickFromDrive();
+    if (!docs.length || !editor || editor.isDestroyed) return;
+    editor
+      .chain()
+      .focus()
+      .insertContent(docs.flatMap((d) => [{ type: "text", text: d.name.replace(/[[\]\n]/g, " ").trim() || "Google Drive file", marks: [{ type: "link", attrs: { href: d.url } }] }, { type: "text", text: " " }]))
+      .run();
+  }
+
   function insertMention() {
     if (!editor) return;
     const { $from } = editor.state.selection;
@@ -422,6 +434,7 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
         </div>
         <div className="relative flex items-center gap-0.5 px-2 pb-2">
           <BarBtn icon="plus" title="Attach files" onClick={() => fileInput.current?.click()} />
+          {drive && <BarBtn icon="folder" title="Share from Google Drive" onClick={insertFromDrive} />}
           <BarBtn icon="type" title={formatting ? "Hide formatting" : "Show formatting"} active={formatting} onClick={toggleFormatting} />
           <BarBtn ref={emojiBtn} icon="smile" title="Emoji" active={emoji} onClick={() => setEmoji(!emoji)} />
           <BarBtn icon="at" title="Mention someone" onClick={insertMention} />

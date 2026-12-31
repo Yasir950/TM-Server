@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { FlatList, Linking, Pressable, View } from "react-native";
 import { Text } from "@/components/Text";
 import { router } from "expo-router";
-import { supabase, mentionsMe, withMentionNames, type AppNotification, type Message } from "@/lib/supabase";
+import { supabase, mentionsMe, withMentionNames, webAppUrl, NOTIFICATION_LABEL, type AppNotification, type Message } from "@/lib/supabase";
 import { onResync } from "@/lib/resync";
 import { useChat } from "@/lib/store";
 import ResultCard, { ago } from "@/components/ResultCard";
@@ -70,7 +70,7 @@ function ActivityList() {
             </Text>
           ) : undefined
         }
-        ListEmptyComponent={feed ? <Empty icon="bell" text="Nothing yet. Mentions and tasks assigned to you show up here." /> : undefined}
+        ListEmptyComponent={feed ? <Empty icon="bell" text="Nothing yet. Mentions and task updates show up here." /> : undefined}
         renderItem={({ item: { m, n } }) =>
           m ? (
             <ResultCard m={m} label={m.parent_id ? "Thread in " : "Mention in "} muted={memberships[m.channel_id]?.muted} />
@@ -79,14 +79,16 @@ function ActivityList() {
               onPress={() => {
                 markNotificationsRead([n!.id]);
                 if (n!.task_id) router.push(`/task/${n!.task_id}`);
+                // Reports are on the web only
+                else if (n!.kind === "project_report" && n!.data?.from) Linking.openURL(webAppUrl(`?reports=${n!.data.from}_${n!.data.to}`));
               }}
               style={{ flexDirection: "row", gap: 10, padding: 14, borderBottomWidth: 1, borderColor: C.line, backgroundColor: n!.read_at ? C.bg : C.blueLight }}
             >
               <Avatar p={n!.actor_id ? profiles[n!.actor_id] : undefined} size={36} />
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Icon name="check-square" size={12} />
-                  <Text style={{ color: C.muted, fontSize: 12 }}>Task assigned to you · {ago(n!.created_at)}</Text>
+                  <Icon name={n!.kind === "project_report" ? "bar-chart-2" : "check-square"} size={12} />
+                  <Text style={{ color: C.muted, fontSize: 12 }}>{NOTIFICATION_LABEL[n!.kind] ?? "Task"} · {ago(n!.created_at)}</Text>
                 </View>
                 <Text style={{ fontWeight: n!.read_at ? "600" : "800" }}>{n!.title}</Text>
                 <Text numberOfLines={2}>{withMentionNames(n!.body, profiles)}</Text>

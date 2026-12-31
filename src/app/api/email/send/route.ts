@@ -59,6 +59,43 @@ function taskAssigned(d: TaskAssigned) {
   return { subject, text, html };
 }
 
+// A rule in Task automation with "Also email": due soon, overdue, blocked or a status change (task_notify())
+type TaskNotice = { heading: string; name: string; key: string; title: string; project: string; company: string | null; status: string; priority: string; due_date: string | null; path: string; app_url: string };
+
+function taskNotice(d: TaskNotice) {
+  const url = `${d.app_url}${d.path}`;
+  const rows: [string, string][] = [
+    ["Project", d.company ? `${d.project} · ${d.company}` : d.project],
+    ["Status", cap(d.status)],
+    ["Priority", cap(d.priority)],
+    ...(d.due_date ? ([["Due", due(d.due_date)]] as [string, string][]) : []),
+  ];
+  const footer = `You're getting this because of a task automation rule in ${APP_NAME}. Your workspace or project admin can change it.`;
+  const text = [`Hi ${d.name || "there"},`, "", d.heading, d.title, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open the task: ${url}`, "", footer].join("\n");
+  return { subject: `${d.heading}: ${d.title}`, text, html: renderEmail({ eyebrow: d.key, title: d.title, intro: `${d.heading}.`, rows, button: { label: "Open task", url }, footer }) };
+}
+
+// Weekly and monthly project reports (send_project_reports())
+type ProjectReport = {
+  heading: string;
+  summary: string;
+  company: string;
+  projects: { name: string; total: number; done: number; created: number; completed: number; overdue: number; blocked: number }[];
+  path: string;
+  app_url: string;
+};
+
+function projectReport(d: ProjectReport) {
+  const url = `${d.app_url}${d.path}`;
+  const rows = (d.projects ?? []).slice(0, 100).map((p): [string, string] => [
+    p.name,
+    [`${p.completed} completed`, `${p.created} created`, `${p.done} of ${p.total} done`, p.overdue && `${p.overdue} overdue`, p.blocked && `${p.blocked} blocked`].filter(Boolean).join(" · "),
+  ]);
+  const footer = `You're getting this because you manage projects in ${d.company}. Admins can turn reports off in Admin > Task automation.`;
+  const text = [d.heading, d.company, "", `${d.summary}.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open the report: ${url}`, "", footer].join("\n");
+  return { subject: `${d.heading} (${d.company})`, text, html: renderEmail({ eyebrow: d.company, title: d.heading, intro: `${d.summary}.`, rows, button: { label: "Open report", url }, footer }) };
+}
+
 // Activity tracker daily summary (tracking_daily() in the database): hours only, never screenshots
 type TrackingDigest = {
   company: string;
@@ -142,6 +179,13 @@ function billing(template: string, d: Billing) {
   return { subject: c.subject, text: [c.title, "", c.intro, "", `${c.label}: ${url}`, "", footer].join("\n"), html: renderEmail({ eyebrow: c.eyebrow, title: c.title, intro: c.intro, button: { label: c.label, url }, footer }) };
 }
 
+const TEMPLATES: Record<string, (d: unknown) => { subject: string; text: string; html: string }> = {
+  task_assigned: (d) => taskAssigned(d as TaskAssigned),
+  task_notice: (d) => taskNotice(d as TaskNotice),
+  project_report: (d) => projectReport(d as ProjectReport),
+  tracking_digest: (d) => trackingDigest(d as TrackingDigest),
+};
+
 export async function POST(req: NextRequest) {
   const secret = process.env.PUSH_SECRET;
   if (!secret || req.headers.get("x-push-secret") !== secret) return Response.json({ error: "forbidden" }, { status: 403 });
@@ -150,9 +194,10 @@ export async function POST(req: NextRequest) {
   const { to, template, data } = (await req.json().catch(() => ({}))) as { to?: string; template?: string; data?: unknown };
   if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return Response.json({ error: "invalid_recipient" }, { status: 400 });
   const isBilling = !!template && Object.hasOwn(BILLING, template);
-  if ((template !== "task_assigned" && template !== "tracking_digest" && !isBilling) || !data) return Response.json({ error: "unknown_template" }, { status: 400 });
+  const known = !!template && (isBilling || Object.hasOwn(TEMPLATES, template));
+  if (!known || !data) return Response.json({ error: "unknown_template" }, { status: 400 });
 
-  const mail = isBilling ? billing(template, data as Billing) : template === "tracking_digest" ? trackingDigest(data as TrackingDigest) : taskAssigned(data as TaskAssigned);
+  const mail = isBilling ? billing(template, data as Billing) : TEMPLATES[template](data);
   if (!(await sendMail({ to, ...mail }))) return Response.json({ error: "send_failed" }, { status: 502 });
   return Response.json({ sent: 1 });
 }

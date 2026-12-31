@@ -67,6 +67,8 @@ export function routeFor(url?: string): string | null {
   const q = new URLSearchParams((url ?? "").split("?")[1] ?? "");
   const task = q.get("task");
   if (task) return `/task/${task}`;
+  // Reports are on the web only; Activity lists the notification, which opens them
+  if (q.get("reports")) return "/activity";
   const ring = q.get("ring");
   if (ring) return `/call/${ring}?from=${q.get("from") ?? ""}`;
   const c = q.get("c");

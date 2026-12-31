@@ -1,6 +1,6 @@
 # Integrations
 
-Workchime has four ways to connect other systems: **incoming webhooks** (external systems post messages, optionally as Block Kit, into a channel), **workflows** (simple in-channel automations), the **outgoing Events API** (signed HTTPS callbacks when things happen) and a **SCIM** endpoint for identity providers. A super-admin-only **announcement** route also sends one-off campaign emails to company owners. Everything except the announcement route runs inside Postgres functions and triggers; the web app only provides the management UI.
+Workchime connects to **Google Calendar**, **Google Drive** and **GitHub** (below). It also has four general ways to connect other systems: **incoming webhooks** (external systems post messages, optionally as Block Kit, into a channel), **workflows** (simple in-channel automations), the **outgoing Events API** (signed HTTPS callbacks when things happen) and a **SCIM** endpoint for identity providers. A super-admin-only **announcement** route also sends one-off campaign emails to company owners. Everything except the announcement route runs inside Postgres functions and triggers; the web app only provides the management UI.
 
 ## What users can do
 
@@ -126,6 +126,39 @@ if (sig !== req.headers["x-tm-signature"]) return res.status(401).end();
 
 See [Email](email.md) for the mailer.
 
+## Google Calendar
+
+People connect their own calendar in **Meetings**. Meetings they're invited to and haven't declined are copied to it, and follow changes, cancellations and answers. Their other Google events for the next 14 days show in Meetings; these are read live, only for them, and never stored. Changes made in Google don't change the Workchime meeting.
+
+- Sign-in: OAuth code flow with PKCE. The state works once, for 10 minutes, in the browser that started it. Scopes: `openid email calendar.events.owned`.
+- The refresh token is encrypted with `INTEGRATIONS_KEY` (AES-256-GCM) in `integration_tokens`, which no client can read.
+- A changed meeting is queued in `calendar_queue`, and the database calls `/api/integrations/calendar/sync`. Failures are retried every 5 minutes, up to 10 times.
+- Disconnecting, by the person or an admin, removes the coming copied meetings and revokes Google's permission. Someone who leaves the workspace is disconnected at once; meetings already copied stay in their calendar.
+
+## Google Drive
+
+The folder button in the composer opens Google's file picker and puts links to the chosen files in the message. It uses the `drive.file` scope, which covers only the files picked. The access token stays in the page and never reaches Workchime. Who can open a file is still decided in Drive.
+
+## GitHub
+
+Pull requests, issues and commits that mention a task's key (`WEB-12`, in a title, description, branch name or commit message) show on the task under **Development**, with their state. A repository can also post pull requests, issues and default-branch pushes to a channel.
+
+1. An admin installs the GitHub App on their repositories, then presses **Choose repositories** in Admin > Integrations.
+2. Workchime asks GitHub once which of them that person *administers*, and drops the token. Being able to read a repository isn't enough.
+3. Webhooks signed with `GITHUB_WEBHOOK_SECRET` do the rest. Repeated deliveries are ignored.
+
+Titles of private repositories' pull requests are visible to everyone in the task's project.
+
+## Turning integrations on
+
+All three are off until a workspace admin turns them on in **Admin > Integrations**, where they also choose whether members or only admins can use Calendar and Drive. An option stays greyed out until the server has its keys (`.env.example`).
+
+**Google** (Google Cloud console): enable the Calendar, Drive and Picker APIs. Create a *Web application* OAuth client with the app's origin and the redirect address `https://app.workchime.app/api/integrations/calendar/callback`. Create an API key limited to the Picker API and to your site plus `https://docs.google.com/*`. Google may have to verify the app before anyone outside your test users can connect a calendar.
+
+**GitHub** (Settings > Developer settings > GitHub Apps): callback address `https://app.workchime.app/api/integrations/github/callback`, webhook address `https://app.workchime.app/api/integrations/github/webhook` with a secret. Repository permissions: Contents, Issues and Pull requests, all read-only. Events: Push, Issues, Pull request.
+
+**Database**: calendar sync needs pg_net, pg_cron and the `push_config` row, as push notifications do.
+
 ## Data model
 
 | Object | Defined in |
@@ -148,6 +181,7 @@ Inserts, deletes and updates on `channel_webhooks`, `workflows` and `event_subsc
 
 ## Code map
 
+- [Integrations.tsx](../src/components/chat/Integrations.tsx), [integrations.ts](../src/lib/integrations.ts), [github-events.ts](../src/lib/github-events.ts), [api/integrations](../src/app/api/integrations/), [20261231130000_integrations.sql](../supabase/migrations/20261231130000_integrations.sql): Google Calendar, Google Drive and GitHub
 - [src/app/api/webhooks/[token]/route.ts](../src/app/api/webhooks/[token]/route.ts) — incoming webhook endpoint
 - [src/components/chat/BlockKit.tsx](../src/components/chat/BlockKit.tsx) — Block Kit renderer
 - [src/components/chat/Modals.tsx](../src/components/chat/Modals.tsx) — `Webhooks` tab in channel details

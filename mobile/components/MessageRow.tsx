@@ -209,6 +209,7 @@ function MessageRow({ msg, grouped, inThread, reactions, onReact }: Props) {
           <Item text="Copy link" onPress={act(link)} />
           <Item text={saved ? "Remove from saved" : "Save for later"} onPress={act(() => toggleSaved(msg.id))} />
           <Item text={msg.pinned_at ? "Unpin from conversation" : "Pin to conversation"} onPress={act(pin)} />
+          {!callLog && <Item text="Create task" onPress={act(() => router.push(`/new-task?m=${msg.id}`))} />}
           {!inThread && <Item text="Mark unread" onPress={act(() => markUnread(msg))} />}
           {!mine && !msg.bot_name && <Item text="Report message" danger onPress={act(() => router.push(`/report?m=${msg.id}`))} />}
           {mine && <Item text="Edit message" onPress={act(() => !tooLate() && setEditing(true))} />}

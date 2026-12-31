@@ -96,4 +96,6 @@ export const taskError = (msg: string) =>
     ? "Only people in this project can be assigned. Add them to the project first, then assign the task."
     : /project is archived/i.test(msg)
       ? "This project is archived, so its tasks can't be changed. A project admin can restore it in Project settings."
-      : msg;
+      : /message isn't available/i.test(msg)
+        ? "This message was deleted, or belongs to another workspace, so a task can't be made from it."
+        : msg;

@@ -5,6 +5,8 @@ import {
   supabase,
   displayName,
   isAdmin,
+  type Message,
+  type TaskLink,
   type Project,
   type Task,
   type TaskActivity,
@@ -19,6 +21,9 @@ import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
 import { appHref } from "@/lib/domains";
+import { suggestTask, taskFromMessage } from "@/lib/message-task";
+import { ProjectAutomation } from "./Automation";
+import { TaskLinks } from "./Integrations";
 
 // Jira-style projects and tasks; tables and rules in supabase/migrations/*_projects_tasks.sql
 
@@ -36,7 +41,7 @@ const statusStyle: Record<TaskStatus, string> = {
   done: "bg-tm-green-light text-green-700",
 };
 
-const PRIORITIES: { id: TaskPriority; label: string; icon: IconName; color: string }[] = [
+export const PRIORITIES: { id: TaskPriority; label: string; icon: IconName; color: string }[] = [
   { id: "highest", label: "Highest", icon: "chevronsUp", color: "text-red-600" },
   { id: "high", label: "High", icon: "chevronUp", color: "text-orange-500" },
   { id: "medium", label: "Medium", icon: "equal", color: "text-amber-500" },
@@ -46,7 +51,7 @@ const PRIORITIES: { id: TaskPriority; label: string; icon: IconName; color: stri
 const priorityOf = (p: TaskPriority) => PRIORITIES.find((x) => x.id === p)!;
 const priorityRank = Object.fromEntries(PRIORITIES.map((p, i) => [p.id, i])) as Record<TaskPriority, number>;
 
-const TYPES: { id: TaskType; label: string; icon: IconName; bg: string }[] = [
+export const TYPES: { id: TaskType; label: string; icon: IconName; bg: string }[] = [
   { id: "task", label: "Task", icon: "check", bg: "bg-tm-blue" },
   { id: "bug", label: "Bug", icon: "bug", bg: "bg-red-500" },
   { id: "story", label: "Story", icon: "bookmark", bg: "bg-tm-green" },
@@ -89,7 +94,14 @@ const PriorityIcon = ({ priority, size = 16 }: { priority: TaskPriority; size?: 
   );
 };
 
-const KeyBadge = ({ project, size = 32 }: { project: Pick<Project, "key" | "name">; size?: number }) => (
+const BlockedChip = ({ reason }: { reason: string }) => (
+  <span title={reason ? `Blocked: ${reason}` : "Blocked"} className="flex shrink-0 items-center gap-0.5 rounded bg-red-50 px-1 text-[11px] font-semibold text-red-600">
+    <Icon name="ban" size={11} />
+    Blocked
+  </span>
+);
+
+export const KeyBadge = ({ project, size = 32 }: { project: Pick<Project, "key" | "name">; size?: number }) => (
   <span
     className="flex shrink-0 items-center justify-center rounded-lg bg-tm-blue font-bold text-tm-on-blue"
     style={{ width: size, height: size, fontSize: size * (project.key.length > 3 ? 0.28 : 0.34) }}
@@ -100,7 +112,7 @@ const KeyBadge = ({ project, size = 32 }: { project: Pick<Project, "key" | "name
 );
 
 // Whether the user can change a project's settings and people
-function useCanManage(project?: Project) {
+export function useCanManage(project?: Project) {
   const { me } = useChat();
   return !!project && (isAdmin(me) || project.project_members.some((m) => m.user_id === me.id && m.role === "admin"));
 }
@@ -790,6 +802,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
         <span className={`text-xs font-medium text-zinc-500 ${task.status === "done" ? "line-through" : ""}`}>
           {key}-{task.number}
         </span>
+        {task.blocked && task.status !== "done" && <BlockedChip reason={task.blocked_reason} />}
         {task.due_date && (
           <span className={`flex shrink-0 items-center gap-0.5 rounded px-1 text-[11px] whitespace-nowrap ${late ? "bg-red-50 font-semibold text-red-600" : "text-zinc-500"}`} title={`${late ? "Overdue" : "Due"}: ${calendarDate(task.due_date, true)}`}>
             <Icon name="calendar" size={11} />
@@ -951,6 +964,11 @@ function TaskTable({
                   {t.title}
                 </button>
                 {!project && t.projects && <span className="line-clamp-1 text-xs text-zinc-400">{t.projects.name}</span>}
+                {t.blocked && t.status !== "done" && (
+                  <span className="mt-0.5 flex">
+                    <BlockedChip reason={t.blocked_reason} />
+                  </span>
+                )}
               </td>
               <td className="px-2 py-2">
                 <select
@@ -1008,23 +1026,47 @@ const ASSIGN_HINT = "Only people in this project can be assigned. Add them in Pr
 // An archived project refuses task changes (archived_project_guard, 20261224050000_p3_projects.sql)
 const ARCHIVED_HINT = "This project is archived, so its tasks can't be changed. A project admin can restore it in Project settings.";
 const taskError = (msg: string) =>
-  /can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : /project is archived/i.test(msg) ? ARCHIVED_HINT : msg;
+  /can only be assigned to people in the project/i.test(msg) ? ASSIGN_HINT : /project is archived/i.test(msg) ? ARCHIVED_HINT : /message isn't available/i.test(msg) ? "This message was deleted, or belongs to another workspace, so a task can't be made from it." : msg;
 
-export function CreateTask({ projectId, status = "todo", onClose, onCreated }: { projectId?: string; status?: TaskStatus; onClose: () => void; onCreated?: (t: Task) => void }) {
-  const { me, profiles, projects, openTask } = useChat();
+// The project last used for a task made from a message, offered first next time
+const LAST_PROJECT = "tm:task-project";
+const lastProject = () => {
+  try {
+    return localStorage.getItem(LAST_PROJECT);
+  } catch {
+    return null;
+  }
+};
+
+// from: the chat message the task is made from. Its text fills in the title and description, and the task links back to it.
+export function CreateTask({ projectId, status = "todo", from, onClose, onCreated }: { projectId?: string; status?: TaskStatus; from?: Message; onClose: () => void; onCreated?: (t: Task) => void }) {
+  const { me, profiles, projects, openTask, plan } = useChat();
   const writable = useWritableProjects();
-  const [pid, setPid] = useState(projectId ?? writable[0]?.id ?? "");
+  const [pid, setPid] = useState(() => projectId ?? (from && writable.find((p) => p.id === lastProject())?.id) ?? writable[0]?.id ?? "");
   const project = projects.find((p) => p.id === pid);
-  const [title, setTitle] = useState("");
+  const [draft] = useState(() => (from ? taskFromMessage(from, profiles) : { title: "", description: "" }));
+  const [title, setTitle] = useState(draft.title);
   const [type, setType] = useState<TaskType>("task");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [assignee, setAssignee] = useState("");
   const [due, setDue] = useState("");
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(draft.description);
   const [another, setAnother] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
   const inProject = (id: string) => !!project?.project_members.some((m) => m.user_id === id);
+
+  async function writeWithAi() {
+    if (!from) return;
+    setWriting(true);
+    setError("");
+    const out = await suggestTask(from.id);
+    setWriting(false);
+    if ("error" in out) return setError(out.error);
+    setTitle(out.title);
+    setDescription(out.description);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -1042,11 +1084,17 @@ export function CreateTask({ projectId, status = "todo", onClose, onCreated }: {
         assignee_id: assignee && inProject(assignee) ? assignee : null,
         due_date: due || null,
         description: description.trim(),
+        ...(from ? { source_message_id: from.id } : {}),
       })
       .select()
       .single();
     setBusy(false);
     if (error) return setError(taskError(error.message));
+    if (from) {
+      try {
+        localStorage.setItem(LAST_PROJECT, project.id);
+      } catch {}
+    }
     onCreated?.(data as Task);
     if (another) {
       setTitle("");
@@ -1065,7 +1113,7 @@ export function CreateTask({ projectId, status = "todo", onClose, onCreated }: {
     );
 
   return (
-    <Modal title="Create a task" onClose={onClose}>
+    <Modal title={from ? "Create a task from this message" : "Create a task"} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
           <label className="block text-sm font-medium">
@@ -1094,6 +1142,17 @@ export function CreateTask({ projectId, status = "todo", onClose, onCreated }: {
           <input autoFocus required maxLength={300} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What needs to be done?" className={`${input} mt-1.5`} />
         </label>
         <textarea value={description} maxLength={20000} onChange={(e) => setDescription(e.target.value)} placeholder="Description (optional)" rows={4} className={`${input} resize-y`} />
+        {from && (
+          <div className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+            <span className="flex-1">Everyone in the project can read this text. The task links back to the message.</span>
+            {plan?.ai_summaries && (
+              <button type="button" onClick={writeWithAi} disabled={writing} className="flex items-center gap-1 font-medium text-tm-blue hover:underline disabled:opacity-60">
+                <Icon name="zap" size={13} />
+                {writing ? "Writing…" : "Write with AI"}
+              </button>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <label className="col-span-2 block text-sm font-medium sm:col-span-1">
             Assignee
@@ -1125,14 +1184,18 @@ export function CreateTask({ projectId, status = "todo", onClose, onCreated }: {
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <div className="flex items-center gap-2">
-          <label className="flex flex-1 items-center gap-2 text-sm text-zinc-600">
-            <input type="checkbox" checked={another} onChange={(e) => setAnother(e.target.checked)} />
-            Create another
-          </label>
+          {from ? (
+            <span className="flex-1" />
+          ) : (
+            <label className="flex flex-1 items-center gap-2 text-sm text-zinc-600">
+              <input type="checkbox" checked={another} onChange={(e) => setAnother(e.target.checked)} />
+              Create another
+            </label>
+          )}
           <button type="button" className={btnGhost} onClick={onClose}>
             Cancel
           </button>
-          <button className={btn} disabled={busy || !title.trim() || !project}>
+          <button className={btn} disabled={busy || writing || !title.trim() || !project}>
             {busy ? "Creating…" : "Create"}
           </button>
         </div>
@@ -1145,7 +1208,7 @@ type TaskWithProject = Task & { projects: Project | null };
 
 // The task dialog: opened from a board, a list, My tasks, a toast or a ?task= link
 export function TaskDialog() {
-  const { me, profiles, taskId, openTask, openProject, notifications, markNotificationsRead } = useChat();
+  const { me, profiles, taskId, openTask, openProject, notifications, markNotificationsRead, setActive, setThread } = useChat();
   const [task, setTask] = useState<TaskWithProject | null | undefined>(undefined);
   // Opening a task reads its notifications, however it was opened (Activity, toast, push or link)
   const unreadHere = notifications.filter((n) => n.task_id === taskId && !n.read_at).map((n) => n.id).join(",");
@@ -1153,6 +1216,7 @@ export function TaskDialog() {
     if (unreadHere) markNotificationsRead(unreadHere.split(","));
   }, [unreadHere, markNotificationsRead]);
   const [comments, setComments] = useState<TaskComment[]>([]);
+  const [links, setLinks] = useState<TaskLink[]>([]);
   const [activity, setActivity] = useState<TaskActivity[]>([]);
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const [copied, setCopied] = useState(false);
@@ -1180,15 +1244,24 @@ export function TaskDialog() {
         .eq("task_id", id)
         .order("created_at", { ascending: false })
         .then(({ data }) => setActivity((data as TaskActivity[]) ?? []));
+    const loadLinks = () =>
+      supabase
+        .from("task_links")
+        .select("*")
+        .eq("task_id", id)
+        .order("updated_at", { ascending: false })
+        .then(({ data, error }) => !error && setLinks((data as TaskLink[]) ?? []));
     loadTask();
     loadComments();
     loadActivity();
+    loadLinks();
     const ch = supabase
       .channel(`task:${id}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "tasks", filter: `id=eq.${id}` }, () => loadTask())
       .on("postgres_changes", { event: "DELETE", schema: "public", table: "tasks" }, ({ old }) => (old as Task).id === id && setTask(null))
       .on("postgres_changes", { event: "*", schema: "public", table: "task_comments", filter: `task_id=eq.${id}` }, () => loadComments())
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "task_activity", filter: `task_id=eq.${id}` }, () => loadActivity())
+      .on("postgres_changes", { event: "*", schema: "public", table: "task_links", filter: `task_id=eq.${id}` }, () => loadLinks())
       .subscribe();
     return () => {
       supabase.removeChannel(ch);
@@ -1244,6 +1317,15 @@ export function TaskDialog() {
     if (error) showAlert(`Couldn't delete ${key}: ${error.message}`);
     else close();
   };
+  // Back to the message the task was made from. People in the project may not be in its conversation: the database then
+  // returns nothing, and they are told so.
+  const openSource = async () => {
+    const { data: m, error } = await supabase.from("messages").select("id, channel_id, parent_id, also_in_channel").eq("id", task.source_message_id!).maybeSingle();
+    if (error || !m) return showAlert("The message was deleted, or it's in a conversation you're not part of.", "Can't open this conversation");
+    close();
+    setActive(m.channel_id, m.parent_id && !m.also_in_channel ? null : m.id);
+    if (m.parent_id) setThread({ id: m.parent_id, channelId: m.channel_id });
+  };
   const copyLink = () => {
     navigator.clipboard.writeText(appHref(`/?task=${task.id}`));
     setCopied(true);
@@ -1278,7 +1360,14 @@ export function TaskDialog() {
         <div className="min-w-0 space-y-4">
           {readOnly && <p className="rounded-xl bg-tm-surface px-3 py-2 text-sm text-zinc-500">This project is archived, so this task is read-only.</p>}
           <EditableTitle value={task.title} readOnly={readOnly} onSave={(title) => save({ title })} />
+          {task.source_message_id && (
+            <button onClick={openSource} className="-mt-2 flex items-center gap-1.5 text-sm text-tm-blue hover:underline">
+              <Icon name="messages" size={14} />
+              View original conversation
+            </button>
+          )}
           <EditableDescription value={task.description} readOnly={readOnly} onSave={saveDescription} />
+          <TaskLinks links={links} />
           <div>
             <Tabs
               tabs={[
@@ -1302,6 +1391,24 @@ export function TaskDialog() {
                 </option>
               ))}
             </select>
+            <div>
+              <label className={`flex items-center gap-2 text-sm ${task.blocked ? "font-semibold text-red-600" : "text-zinc-600"}`}>
+                <input type="checkbox" checked={task.blocked} onChange={(e) => save({ blocked: e.target.checked, ...(e.target.checked ? {} : { blocked_reason: "" }) })} />
+                Blocked
+              </label>
+              {task.blocked && (
+                <input
+                  key={task.blocked_reason}
+                  defaultValue={task.blocked_reason}
+                  maxLength={500}
+                  aria-label="What is blocking this task"
+                  placeholder="What is it waiting for?"
+                  onBlur={(e) => e.target.value.trim() !== task.blocked_reason && save({ blocked_reason: e.target.value.trim() })}
+                  onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  className="mt-1 w-full rounded-lg bg-tm-surface px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-tm-blue/20"
+                />
+              )}
+            </div>
             <Field label="Assignee">
               <div className="flex items-center gap-2">
                 {/* Avatar() of nobody is a colored "U", which read as a person called U */}
@@ -1733,9 +1840,11 @@ function History({ activity }: { activity: TaskActivity[] }) {
         <li key={a.id} className="flex gap-2.5 text-sm">
           <Avatar profile={a.user_id ? profiles[a.user_id] : undefined} size={24} />
           <div className="min-w-0 flex-1 text-zinc-600 [overflow-wrap:anywhere]">
-            <span className="font-semibold text-zinc-800">{a.user_id ? displayName(profiles[a.user_id]) : "Someone"}</span>{" "}
+            <span className="font-semibold text-zinc-800">{a.user_id ? displayName(profiles[a.user_id]) : a.new_value === "automation" ? "Automation" : "Someone"}</span>{" "}
             {a.field === "created" ? (
               "created the task"
+            ) : a.field === "blocked" ? (
+              a.new_value === "yes" ? "marked the task as blocked" : "marked the task as no longer blocked"
             ) : (
               <>
                 changed the {names[a.field] ?? a.field} from <span className="font-medium text-zinc-800">{show(a.field, a.old_value)}</span> to{" "}
@@ -1757,10 +1866,11 @@ function History({ activity }: { activity: TaskActivity[] }) {
 function ProjectSettings({ project, onClose }: { project: Project; onClose: () => void }) {
   const { me, profiles, reloadProjects, openProject } = useChat();
   const canManage = useCanManage(project);
-  const [tab, setTab] = useState<"people" | "details">("people");
+  const [tab, setTab] = useState<"people" | "details" | "automation">("people");
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description);
   const [lead, setLead] = useState(project.lead_id ?? "");
+  const [target, setTarget] = useState(project.target_date ?? "");
   const [adding, setAdding] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -1783,7 +1893,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
 
   const saveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (await run(() => supabase.from("projects").update({ name: name.trim(), description: description.trim(), lead_id: lead || null }).eq("id", project.id))) setSaved(true);
+    if (await run(() => supabase.from("projects").update({ name: name.trim(), description: description.trim(), lead_id: lead || null, target_date: target || null }).eq("id", project.id))) setSaved(true);
   };
   const edit = <T,>(set: (v: T) => void) => (v: T) => {
     set(v);
@@ -1831,6 +1941,7 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
         tabs={[
           ["people", `People (${memberIds.length})`],
           ["details", "Details"],
+          ["automation", "Automation"],
         ]}
         value={tab}
         onChange={setTab}
@@ -1880,6 +1991,8 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
             ))}
           </div>
         </div>
+      ) : tab === "automation" ? (
+        <ProjectAutomation project={project} canManage={canManage} />
       ) : (
         <form onSubmit={saveDetails} className="space-y-4">
           <label className="block text-sm font-medium">
@@ -1900,6 +2013,11 @@ function ProjectSettings({ project, onClose }: { project: Project; onClose: () =
                 </option>
               ))}
             </select>
+          </label>
+          <label className="block text-sm font-medium">
+            Target date
+            <input type="date" disabled={!canManage} value={target} onChange={(e) => edit(setTarget)(e.target.value)} className={`${input} mt-1.5`} />
+            <span className="mt-1 block text-xs font-normal text-zinc-500">When the project should be finished. Reports show it as delayed after this date.</span>
           </label>
           <div className="text-xs text-zinc-500">
             Key <span className="font-mono font-semibold">{project.key}</span> · created {dayLabel(project.created_at)}

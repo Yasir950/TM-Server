@@ -10,6 +10,7 @@ import { Avatar, EmojiPopover, Mark, StatusBadge, askConfirm, downloadAttachment
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { ReportModal } from "./Safety";
+import { CreateTask } from "./Projects";
 import { InCallIcon } from "./InCall";
 import { toggleSaved, useSavedIds } from "./useMessages";
 import { EditorContent } from "@tiptap/react";
@@ -51,6 +52,7 @@ type Props = {
 export default function MessageItem({ msg, reactions, grouped, inThread, highlight, tabStop, onReact }: Props) {
   const { me, profiles, channels, setThread, markUnread, showMember, blocked, plan } = useChat();
   const [reporting, setReporting] = useState(false);
+  const [makingTask, setMakingTask] = useState(false);
   // A blocked person's message, opened anyway
   const [revealed, setRevealed] = useState(false);
   const savedIds = useSavedIds();
@@ -453,6 +455,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
                 <MenuBtn icon="link" onClick={copyLink}>Copy link</MenuBtn>
                 <MenuBtn icon="unread" onClick={() => { markUnread(msg); setMenu(false); }}>Mark unread</MenuBtn>
                 <MenuBtn icon="pin" onClick={togglePin}>{msg.pinned_at ? "Unpin from channel" : "Pin to channel"}</MenuBtn>
+                {!callLog && <MenuBtn icon="checkSquare" onClick={() => { setMakingTask(true); setMenu(false); }}>Create task</MenuBtn>}
                 {!mine && !msg.bot_name && (
                   <>
                     <div className="my-1 h-px bg-tm-line" />
@@ -484,6 +487,7 @@ export default function MessageItem({ msg, reactions, grouped, inThread, highlig
           <Icon name="more" size={16} />
         </button>
       )}
+      {makingTask && <CreateTask from={msg} onClose={() => setMakingTask(false)} />}
       {reporting && <ReportModal message={msg} person={author} onClose={() => setReporting(false)} />}
       {copied && <span className="tm-pop absolute top-1 right-4 rounded-lg md:right-6 bg-tm-ink px-2 py-1 text-xs text-tm-card">Link copied</span>}
     </div>

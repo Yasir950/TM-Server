@@ -10,13 +10,14 @@ import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
 import { askConfirm, LoadingScreen, showAlert } from "../ui";
 import { promptUpgrade } from "./Upgrade";
+import { connectedMessage } from "./Integrations";
 import { emitResync, onResync } from "./useMessages";
 
 type Unread = Record<string, { unread: number; mentions: number }>;
 // Keyed by thread parent id; only threads the user follows (started, replied to, or mentioned in)
 type ThreadUnread = Record<string, { channelId: string; unread: number; mentions: number }>;
 type Preview = { body: string; user_id: string; created_at: string; bot_name?: string | null };
-export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "admin" | "tracking" | "members" | "company" | "platform" | null;
+export type View = "threads" | "saved" | "search" | "reminders" | "meetings" | "projects" | "tasks" | "reports" | "admin" | "tracking" | "members" | "company" | "platform" | null;
 export type Thread = { id: string; channelId: string };
 export type ChatTab = "home" | "dms" | "activity";
 export type DetailsTab = "about" | "members";
@@ -118,6 +119,9 @@ type ChatState = {
   // Task open in the task dialog, over whatever view is showing
   taskId: string | null;
   openTask: (id: string | null) => void;
+  // Reports, for a period when opened from a scheduled report's notification or email
+  reportRange: { from: string; to: string } | null;
+  openReports: (range?: { from: string; to: string }) => void;
   // Saved notifications (task assignments) in the current company, newest first
   notifications: AppNotification[];
   markNotificationsRead: (ids?: string[]) => void;
@@ -316,6 +320,7 @@ export function ChatProvider({ session, children }: { session: Session; children
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
+  const [reportRange, setReportRange] = useState<{ from: string; to: string } | null>(null);
   const [allNotifications, setAllNotifications] = useState<AppNotification[]>([]);
   const [loaded, setLoaded] = useState(false);
   // A conversation marked unread keeps its read cursor until the user navigates away
@@ -755,12 +760,18 @@ export function ChatProvider({ session, children }: { session: Session; children
     recordNavigation({ ...currentNavigation, view: v, query: v === "search" ? q : "", projectId: null });
     setHeldRead(null);
     setViewState(v);
+    setReportRange(null);
     setQuery(q);
     if (v === "search") setSearchRun((n) => n + 1);
     setThread(null);
     setChannelDetails(null);
     setProjectId(null);
   }, [currentNavigation, recordNavigation]);
+
+  const openReports = useCallback((range?: { from: string; to: string }) => {
+    setView("reports");
+    setReportRange(range ?? null);
+  }, [setView]);
 
   const setTab = useCallback((nextTab: ChatTab, clearView = false) => {
     const nextView = clearView ? null : currentNavigation.view;
@@ -843,6 +854,16 @@ export function ChatProvider({ session, children }: { session: Session; children
       }
       const task = params.get("task");
       if (task) setTaskId(task);
+      const period = params.get("reports")?.match(/^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/);
+      if (period) {
+        if (activeCompanyRef.current) remember(activeCompanyRef.current);
+        openReports({ from: period[1], to: period[2] });
+      }
+      const connected = connectedMessage(params.get("connected") ?? "");
+      if (connected) {
+        setView(connected.view);
+        showAlert(connected.text, connected.title);
+      }
       const c = params.get("c");
       if (!c) return false;
       const open = () => {
@@ -874,7 +895,7 @@ export function ChatProvider({ session, children }: { session: Session; children
     reload().then(() => {
       // A link wins over the last opened conversation
       const params = new URLSearchParams(location.search);
-      if (params.has("c") || params.has("ring") || params.has("task")) history.replaceState(null, "", appPath("/"));
+      if (params.has("c") || params.has("ring") || params.has("task") || params.has("reports") || params.has("connected")) history.replaceState(null, "", appPath("/"));
       // Wider screens reopen the last conversation beside the sidebar. Phones start on the list: a conversation
       // restored full screen there was the first history entry, so leaving it and pressing Back came straight back to it.
       if (!openLink(params) && window.matchMedia("(min-width: 768px)").matches) setActiveId((cur) => cur ?? localStorage.getItem("tm:active"));
@@ -1294,6 +1315,9 @@ export function ChatProvider({ session, children }: { session: Session; children
     };
   }, [uid, reloadProjects]);
 
+  // An effect event, as openLink: openReports changes on every navigation
+  const showReport = useEffectEvent((n: AppNotification) => openReports(n.data?.from && n.data.to ? { from: n.data.from, to: n.data.to } : undefined));
+
   // Saved notifications (task assignments): listed under Activity, and a toast or system notification as they arrive
   useEffect(() => {
     const loadNotifications = () =>
@@ -1308,11 +1332,14 @@ export function ChatProvider({ session, children }: { session: Session; children
     const offResync = onResync(loadNotifications);
     const announce = (n: AppNotification) => {
       if (inDnd(live.current.profiles[uid])) return;
-      const open = () => n.task_id && setTaskId(n.task_id);
+      const open = () => {
+        if (n.task_id) setTaskId(n.task_id);
+        else if (n.kind === "project_report") showReport(n);
+      };
       chime();
       // Same tag as the Web Push, so a closed-app push and this don't show twice
       if (!document.hasFocus() && "Notification" in window && Notification.permission === "granted") {
-        const sys = new Notification(n.title, { body: n.body, tag: `task:${n.task_id}`, icon: (n.actor_id && live.current.profiles[n.actor_id]?.avatar_url) || "/asset/AppIcon.svg" });
+        const sys = new Notification(n.title, { body: n.body, tag: n.task_id ? `task:${n.task_id}` : n.id, icon: (n.actor_id && live.current.profiles[n.actor_id]?.avatar_url) || "/asset/AppIcon.svg" });
         sys.onclick = () => {
           focusApp();
           open();
@@ -1604,6 +1631,8 @@ export function ChatProvider({ session, children }: { session: Session; children
             openProject,
             taskId,
             openTask: setTaskId,
+            reportRange,
+            openReports,
             notifications,
             markNotificationsRead,
             setActive,
@@ -1617,7 +1646,7 @@ export function ChatProvider({ session, children }: { session: Session; children
             channelTitle,
           }
         : null,
-    [profiles, company, plan, companies, companyUnread, members, superAdmin, blocked, setBlocked, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleVideo, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
+    [profiles, company, plan, companies, companyUnread, members, superAdmin, blocked, setBlocked, switchCompany, needsPick, openCompany, switchWorkspace, enterCompany, memberCard, showMember, channelDetails, channelDetailsTab, showChannelDetails, openThread, uid, channels, memberships, dmMembers, unread, threadUnread, previews, online, away, activeId, openedId, thread, focusId, view, query, tab, setTab, navigation, goBack, goForward, exitToList, searchRun, huddle, huddleVideo, huddleResume, elsewhere, takeHuddleHere, leaveHuddleElsewhere, huddles, ring, huddleNotice, ringing, toasts, dismissToast, setHuddle, inviteToHuddle, dismissRing, huddleName, meetings, reloadMeetings, projects, reloadProjects, projectId, openProject, taskId, reportRange, openReports, notifications, markNotificationsRead, setActive, setView, markRead, markUnread, markThreadRead, updateMembership, reload, channelTitle],
   );
 
   if (!loaded || !value) return <LoadingScreen />;

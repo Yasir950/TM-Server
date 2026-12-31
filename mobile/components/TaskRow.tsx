@@ -27,6 +27,12 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
             {l}
           </Text>
         ))}
+        {task.blocked && task.status !== "done" && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+            <Icon name="slash" size={12} color={C.red} />
+            <Text style={{ fontSize: 12, fontWeight: "600", color: C.red }}>Blocked</Text>
+          </View>
+        )}
         {task.due_date && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
             <Icon name="calendar" size={12} color={overdue(task) ? C.red : C.muted} />
