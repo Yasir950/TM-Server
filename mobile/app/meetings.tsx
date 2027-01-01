@@ -84,9 +84,14 @@ function MeetingCard({ m, now }: { m: Meeting; now: number }) {
 
   return (
     <View style={{ flexDirection: "row", gap: 12, borderWidth: 1, borderColor: live ? C.green : C.line, borderRadius: 14, padding: 12, opacity: over || m.cancelled_at ? 0.6 : 1 }}>
-      <View style={{ width: 48, alignItems: "center", backgroundColor: C.surface, borderRadius: 10, paddingVertical: 4 }}>
-        <Text style={{ fontSize: 11, color: C.muted, fontWeight: "700" }}>{start.toLocaleDateString([], { month: "short" }).toUpperCase()}</Text>
-        <Text style={{ fontSize: 20, fontWeight: "800" }}>{start.getDate()}</Text>
+      {/* flex-start: a row stretches its children, which made the tile as tall as the card */}
+      <View style={{ alignSelf: "flex-start", width: 56, minHeight: 64, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, borderRadius: 12, overflow: "hidden" }}>
+        <View style={{ minHeight: 20, alignItems: "center", justifyContent: "center", backgroundColor: C.blue }}>
+          <Text style={{ fontSize: 10, color: C.onBlue, fontWeight: "700" }}>{start.toLocaleDateString([], { month: "short" }).toUpperCase()}</Text>
+        </View>
+        <View style={{ flexGrow: 1, alignItems: "center", justifyContent: "center" }}>
+          <Text style={{ fontSize: 20, fontWeight: "700" }}>{start.getDate()}</Text>
+        </View>
       </View>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ fontWeight: "700", fontSize: 15 }}>
