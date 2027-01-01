@@ -41,7 +41,8 @@ Summarised from [mobile/README.md](../mobile/README.md) and the screens below:
 1. [index.js](../mobile/index.js) loads [lib/callkit.ts](../mobile/lib/callkit.ts) first (only when native calls are supported),
    so incoming-call pushes can be handled headless, then `expo-router/entry`.
 2. [app/_layout.tsx](../mobile/app/_layout.tsx) keeps the splash screen up until the Inter font and the saved session are
-   ready. With no session it renders `SignIn`; otherwise `ChatProvider` → `CallProvider` → a `Stack` of all screens, plus
+   ready. If a saved session can't be renewed (no connection), it shows "Can't connect to Workchime" until it can, not
+   `SignIn`. With no session it renders `SignIn`; otherwise `ChatProvider` → `CallProvider` → a `Stack` of all screens, plus
    `CallOverlays` (incoming call sheet and in-call bar) outside Expo Go. Expo Go shows a yellow banner
    "Expo Go preview: calls and push notifications are disabled."
 3. `Signals` registers push (`enablePush`, not in Expo Go), accepts invite deep links `workchime://app?invite=<token>` via

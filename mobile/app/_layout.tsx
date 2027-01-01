@@ -5,7 +5,7 @@ import { DefaultTheme, Stack, ThemeProvider as NavThemeProvider, router } from "
 import { StatusBar } from "expo-status-bar";
 import * as Notifications from "expo-notifications";
 import * as SplashScreen from "expo-splash-screen";
-import type { Session } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, type Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { ChatProvider, useChat } from "@/lib/store";
 import { friendlyError } from "@/lib/errors";
@@ -42,14 +42,15 @@ const Loading = () => {
 
 // The first load failed (no connection, server error): say so, with a button, instead of spinning forever.
 // The store keeps retrying on its own and again when the app returns to the foreground.
-const LoadFailed = ({ retry }: { retry: () => void }) => {
+// Without retry: the saved sign-in can't be renewed yet, and the auth client tries again by itself.
+const LoadFailed = ({ retry }: { retry?: () => void }) => {
   const C = useColors();
   return (
   <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 12 }}>
     <PageStatusBar />
-    <Text style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}>Couldn't load your workspace</Text>
+    <Text style={{ fontSize: 17, fontWeight: "700", textAlign: "center" }}>{retry ? "Couldn't load your workspace" : "Can't connect to Workchime"}</Text>
     <Text style={{ color: C.muted, textAlign: "center" }}>Check your connection. We'll keep trying.</Text>
-    <Button title="Try again" onPress={retry} />
+    {retry && <Button title="Try again" onPress={retry} />}
     <ActivityIndicator color={C.blue} />
   </View>
 );
@@ -78,6 +79,8 @@ function App() {
   const C = useColors();
   const { ready: themeReady } = useThemePref();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // Signed in on this device, but the expired token can't be renewed: no connection, or the server is down
+  const [offline, setOffline] = useState(false);
   // Inter (the brand typeface) ships inside the app, so this resolves almost at once; on an error the system font is used
   const [fontsLoaded, fontError] = useFonts(INTER_FONTS);
   // Edge to edge: screens draw under the gesture bar, so the last thing on a page (a Create button, a comment's Edit /
@@ -88,17 +91,30 @@ function App() {
   const ownInsets = { contentStyle: { backgroundColor: C.bg } };
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    // Renewing the token can take half a minute to give up: don't hold the splash screen that long
+    const slow = setTimeout(() => setOffline(true), 6000);
+    supabase.auth.getSession().then(({ data, error }) => {
+      // The session is still saved then, and a later renewal brings it in through the listener below
+      if (isAuthRetryableFetchError(error)) setOffline(true);
+      else setSession(data.session);
+    });
+    // INITIAL_SESSION is null both when signed out and when offline; getSession above tells them apart
+    const { data } = supabase.auth.onAuthStateChange((e, s) => {
+      if (e !== "INITIAL_SESSION") setSession(s);
+    });
+    return () => {
+      clearTimeout(slow);
+      data.subscription.unsubscribe();
+    };
   }, []);
 
-  const ready = session !== undefined && themeReady && (fontsLoaded || !!fontError);
+  const ready = (session !== undefined || offline) && themeReady && (fontsLoaded || !!fontError);
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => {});
   }, [ready]);
 
   if (!ready) return null;
+  if (session === undefined) return <LoadFailed />;
   // Screens and navigation chrome follow the theme: headers stay navy (deeper in dark, as on the web), the page, tab bar and borders switch
   const navTheme = { ...DefaultTheme, dark: C.dark, colors: { primary: C.blue, background: C.bg, card: C.bg, text: C.text, border: C.line, notification: C.redFill } };
   if (!session)

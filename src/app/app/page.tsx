@@ -161,7 +161,7 @@ function Home() {
             </button>
           </>
         )}
-        <button className="mt-4 text-sm font-semibold text-tm-blue hover:underline" onClick={() => supabase.auth.signOut()}>
+        <button className="mt-4 text-sm font-semibold text-tm-blue hover:underline" onClick={() => supabase.auth.signOut({ scope: "local" })}>
           Sign out
         </button>
       </div>
