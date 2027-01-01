@@ -348,6 +348,8 @@ export type Task = {
   // Shown at the top of the card: one of the task's own images, or a color
   cover_path: string | null;
   cover_color: string | null;
+  // The card's background (COLUMN_COLORS in lib/tasks.ts), set by the project's lead and managers
+  card_color: string | null;
   labels: string[];
   estimate: number | null;
   blocked: boolean;

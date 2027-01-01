@@ -9,7 +9,7 @@ import { useChat } from "@/lib/store";
 import { showsPlans } from "@/lib/runtime";
 import { friendlyError } from "@/lib/errors";
 import { openFile, readFile, storageName, useSignedUrl } from "@/lib/files";
-import { LABEL_COLORS, TASK_FILES, TASK_FILE_MAX, canCover, when } from "@/lib/tasks";
+import { COLUMN_COLORS, LABEL_COLORS, cardTint, TASK_FILES, TASK_FILE_MAX, canCover, when } from "@/lib/tasks";
 import ImageViewer from "./ImageViewer";
 import { GhostButton, Label, TapText, useColors } from "./ui";
 import { Icon } from "./Icon";
@@ -29,6 +29,31 @@ function CoverImage({ path, height, style }: { path: string; height: number; sty
   const C = useColors();
   const [url, resign] = useSignedUrl(path, TASK_FILES);
   return <View style={[{ height, backgroundColor: C.surface, overflow: "hidden" }, style]}>{!!url && <Image source={{ uri: url }} style={{ flex: 1 }} resizeMode="cover" onError={resign} />}</View>;
+}
+
+// The background of the task's card
+export function CardColorPicker({ value, onChange }: { value: string | null; onChange: (color: string | null) => void }) {
+  const C = useColors();
+  return (
+    <View>
+      <Label>Task color</Label>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {[null, ...Object.keys(COLUMN_COLORS)].map((name) => {
+          const on = value === name;
+          return (
+            <Pressable
+              key={name ?? "default"}
+              accessibilityRole="button"
+              accessibilityLabel={`${name ?? "default"} task color`}
+              accessibilityState={{ selected: on }}
+              onPress={() => !on && onChange(name)}
+              style={{ width: 44, height: 44, borderRadius: 8, backgroundColor: cardTint(name, C.bg) ?? C.bg, borderWidth: on ? 3 : 1, borderColor: on ? C.blue : C.line }}
+            />
+          );
+        })}
+      </View>
+    </View>
+  );
 }
 
 export function CoverPicker({ task, onChange }: { task: Cover; onChange: (patch: Partial<Cover>) => void }) {

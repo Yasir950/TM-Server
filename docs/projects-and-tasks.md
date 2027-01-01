@@ -95,7 +95,7 @@ The status is "To do", or the column the modal was opened from. A user who is in
   - Start date, due date, due time and reminder. Dates and times are saved on blur, Enter or when the dialog closes, not on every keystroke, and only when whole and valid (year 1900 or later); a half-typed one is reverted. Red when overdue.
   - Story points (a number of 0 or more, step 0.5, saved on blur).
   - Labels: Enter or comma adds a label, up to 30 characters, lowercased and de-duplicated; the project's other labels are suggested. Click a label to change its [color](#label-colors) or remove it.
-  - Cover color, and the project's [custom fields](#custom-fields).
+  - Cover color, [task color](#task-color) (project lead and managers), and the project's [custom fields](#custom-fields).
   - Created / Updated / Done timestamps.
   - **Copy link**, which copies `/?task=<id>` resolved to the app domain.
   - **Delete**, shown only to the reporter and to managers. It asks for confirmation, and the task's comments and history are deleted with it.
@@ -184,6 +184,10 @@ Files are in the private bucket `task-files`, at `<project id>/<task id>/<uuid>/
 ### Covers
 
 A color, or one of the task's own JPEG, PNG, GIF or WebP images (**Make cover** beside the attachment), shown at the top of the card and the task. A task has one or the other: choosing one replaces the other. Deleting the image removes the cover.
+
+### Task color
+
+The project's lead and managers can give a task one of eight light backgrounds, or the default, with **Task color** in the task. It colors the whole card on the board, the row in the list and the card on mobile, for everyone in the project, in *My tasks* too. Other members don't see the picker, and the `tasks_card_color_guard` trigger refuses their changes.
 
 ### From a chat message
 
@@ -335,6 +339,7 @@ All tables and functions below are defined in [20261104020000_projects_tasks.sql
 | `fields` | [custom field](#custom-fields) values, `{"<field id>": value}`, checked by `clean_task_fields` |
 | `attachment_count` | counted by `tasks_extras_before`; client values are ignored |
 | `cover_path`, `cover_color` | see [Covers](#covers) |
+| `card_color` | see [Task color](#task-color) |
 | `reporter_id` | set to `auth.uid()` on insert |
 | `due_date` | `date` |
 | `labels` | `text[]`, normalised to distinct, lowercased, trimmed, non-empty |
@@ -483,6 +488,7 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [20261231140000_task_details.sql](../supabase/migrations/20261231140000_task_details.sql): several assignees, start date, due time, reminders, label colors and checklists. Shared parts of the UI are in [TaskDetails.tsx](../src/components/chat/TaskDetails.tsx) and [mobile/components/TaskDetails.tsx](../mobile/components/TaskDetails.tsx)
 - [20261231150000_task_fields_files.sql](../supabase/migrations/20261231150000_task_fields_files.sql): custom fields, attachments and covers. The UI is in [TaskFields.tsx](../src/components/chat/TaskFields.tsx) and [TaskFiles.tsx](../src/components/chat/TaskFiles.tsx), and in the files of the same names in [mobile/components](../mobile/components).
 - [20261231160000_task_file_limit.sql](../supabase/migrations/20261231160000_task_file_limit.sql): the 1 MB limit for each attachment.
+- [20270101030000_task_card_colors.sql](../supabase/migrations/20270101030000_task_card_colors.sql): task colors. The picker is `CardColorPicker` in [TaskFiles.tsx](../src/components/chat/TaskFiles.tsx), and in the file of the same name in [mobile/components](../mobile/components).
 - [20270101010000_board_column_colors.sql](../supabase/migrations/20270101010000_board_column_colors.sql): board column colors. The picker is [ColumnColor.tsx](../src/components/chat/ColumnColor.tsx).
 - [20270101000000_task_comment_mentions.sql](../supabase/migrations/20270101000000_task_comment_mentions.sql): mentions in comments. The UI is in [TaskMentions.tsx](../src/components/chat/TaskMentions.tsx), and in the file of the same name in [mobile/components](../mobile/components).
 - [20261231100000_message_tasks.sql](../supabase/migrations/20261231100000_message_tasks.sql), [20261231110000_task_automation.sql](../supabase/migrations/20261231110000_task_automation.sql), [20261231120000_project_analytics.sql](../supabase/migrations/20261231120000_project_analytics.sql): tasks from messages, automation, reports.

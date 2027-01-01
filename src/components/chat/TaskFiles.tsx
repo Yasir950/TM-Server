@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase, displayName, fmtBytes, type Task, type TaskAttachment } from "@/lib/supabase";
 import { fileSize, storageName, timeOrDay } from "@/lib/format";
-import { LABEL_COLORS, TASK_FILES, TASK_FILE_MAX, canCover } from "@/lib/tasks";
+import { COLUMN_COLORS, LABEL_COLORS, cardTint, TASK_FILES, TASK_FILE_MAX, canCover } from "@/lib/tasks";
 import { ImageViewer, askConfirm, btnGhost, downloadAttachment, showAlert, useSignedUrl } from "../ui";
 import { Icon } from "../icons";
 import { promptUpgrade } from "./Upgrade";
@@ -56,6 +56,26 @@ export function CoverPicker({ task, onChange }: { task: Cover; onChange: (patch:
       ) : (
         <p className="mt-1 text-xs text-zinc-500">A color, or an image from the attachments.</p>
       )}
+    </div>
+  );
+}
+
+// The background of the task's card and list row
+export function CardColorPicker({ value, onChange }: { value: string | null; onChange: (color: string | null) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {[null, ...Object.keys(COLUMN_COLORS)].map((name) => (
+        <button
+          key={name ?? "default"}
+          type="button"
+          title={name ?? "default"}
+          aria-label={`${name ?? "default"} task color`}
+          aria-pressed={value === name}
+          onClick={() => value !== name && onChange(name)}
+          style={{ background: cardTint(name) ?? "var(--tm-card)" }}
+          className={`h-5 w-7 rounded-md border border-tm-line ${value === name ? "ring-2 ring-tm-blue ring-offset-1" : ""}`}
+        />
+      ))}
     </div>
   );
 }

@@ -349,9 +349,11 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     await reload();
     onClose();
   }
-  // The channel's creator while in it, unless the owner turned that off, and the owner and admins. The owner can only be
+  // As the server has it: only while in the channel, and not as a guest
+  const isCreator = !!mem && channel.created_by === me.id && me.role === "member";
+  // The channel's creator, unless the owner turned that off, and the owner and admins. The owner can only be
   // removed from public channels, if they allowed it (remove_channel_member() checks all of it too).
-  const manages = isAdmin(me) || (!!mem && channel.created_by === me.id && me.role === "member" && can(me, company, "remove_from_channels"));
+  const manages = isAdmin(me) || (isCreator && can(me, company, "remove_from_channels"));
   const canRemove = (id: string) => !isDM && !general && manages && id !== me.id && (profiles[id]?.role !== "owner" || (channel.kind === "public" && can(me, company, "remove_owner")));
   async function removePerson(id: string) {
     const who = displayName(profiles[id]);
@@ -367,7 +369,7 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
     if (error) return setError(error.message);
     onClose();
   }
-  // Owner and admins (delete_channel() checks too). Typed to confirm: unlike archiving, nothing is left to bring back.
+  // The channel's creator, and the owner and admins (delete_channel() checks too). Typed to confirm: unlike archiving, nothing is left to bring back.
   async function remove() {
     const typed = await askText("Delete channel", `This permanently deletes #${channel.name} for everyone, with every message and file in it. This can't be undone; archive it instead to keep the history. Type the channel name "${channel.name}" to confirm.`, channel.name ?? "", {
       confirmLabel: "Delete channel",
@@ -534,7 +536,7 @@ export function ChannelDetails({ channel, initialTab = "about", onClose }: { cha
               </div>
             )}
             {/* Not only for members: a super admin can open any channel */}
-            {!isDM && !general && isAdmin(me) && (
+            {!isDM && !general && (isAdmin(me) || isCreator) && (
               <button className={`${btnGhost} text-red-600`} onClick={remove}>
                 <span className="inline-flex items-center gap-1.5">
                   <Icon name="trash" size={15} />

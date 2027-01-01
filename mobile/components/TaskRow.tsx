@@ -2,7 +2,7 @@ import { Pressable, View } from "react-native";
 import { Text } from "@/components/Text";
 import { router } from "expo-router";
 import type { Project, Task, TaskStatus } from "@/lib/supabase";
-import { STATUSES, datesLabel, overdue, priorityOf, statusColor, statusLabel, typeOf } from "@/lib/tasks";
+import { STATUSES, cardTint, datesLabel, overdue, priorityOf, statusColor, statusLabel, typeOf } from "@/lib/tasks";
 import Choice from "./Choice";
 import { useColors } from "./ui";
 import { AssigneeStack, LabelChip } from "./TaskDetails";
@@ -15,7 +15,7 @@ export default function TaskRow({ task, project, onStatus }: { task: Task; proje
   const C = useColors();
   const [bg, fg] = statusColor(C)[task.status];
   return (
-    <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, overflow: "hidden", backgroundColor: pressed ? C.surface : C.bg }]}>
+    <Pressable onPress={() => router.push(`/task/${task.id}`)} style={({ pressed }) => [{ borderWidth: 1, borderColor: C.line, borderRadius: 12, padding: 12, gap: 8, overflow: "hidden", backgroundColor: pressed ? C.surface : (cardTint(task.card_color, C.bg) ?? C.bg) }]}>
       <TaskCover task={task} height={110} style={{ marginHorizontal: -12, marginTop: -12 }} />
       <Text style={[{ fontSize: 15 }, task.status === "done" && { color: C.muted, textDecorationLine: "line-through" }]}>{task.title}</Text>
       <FieldChips project={project} task={task} />

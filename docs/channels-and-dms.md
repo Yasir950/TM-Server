@@ -53,7 +53,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
 
 | Tab | Contents |
 | --- | --- |
-| About | Channel name and topic (channels only; saved on blur; the name follows the same rules as creating a channel), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), **Close conversation** (DMs, web), Archive/Unarchive and Leave (channels only), and **Delete channel** (channels only, owner and admins). On web the per-member controls (notifications, star, mute, close, archive, leave) and editing name and topic are only offered to members, not to a super admin viewing a conversation they aren't in. Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
+| About | Channel name and topic (channels only; saved on blur; the name follows the same rules as creating a channel), notification level, Star/Unstar, Mute/Unmute, Convert (group DMs with 3+ members), **Close conversation** (DMs, web), Archive/Unarchive and Leave (channels only), and **Delete channel** (channels only; the channel's creator, owner and admins). On web the per-member controls (notifications, star, mute, close, archive, leave) and editing name and topic are only offered to members, not to a super admin viewing a conversation they aren't in. Mobile also has **Canvas** and **Schedule a meeting** buttons here. |
 | Members | Member list with presence and status, refetched live when anyone joins or leaves. Clicking a member opens their profile. **+ Add people** opens a picker that excludes current members. On web this link appears for every non-DM channel you are in, and a failed add keeps the picker open with the error; on mobile it appears for every non-DM channel, and the channel header has a button that opens the picker directly. The channel's creator and the workspace owner and admins also get a remove button beside each person (see [Removing someone](#removing-someone)). |
 | Pinned | Pinned messages, newest pin first. Click one to jump to it. |
 | Files | Attachments from the last 100 messages that have files. Click one to jump to its message. |
@@ -68,7 +68,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
   - disappears from the sidebar and the quick switcher, and moves to Browse's **Show archived channels** list;
   - keeps its history readable;
   - refuses new messages: the composer is replaced by "This channel is archived…" and the "members post" RLS policy rejects inserts. Webhook posts raise `channel_archived`.
-- **Delete channel** permanently removes a channel for everyone, with its messages, files, canvas, meetings and webhooks. It is offered to the workspace owner and admins (only the owner on Free), not for `#general` or DMs, and also works on archived channels. Web asks you to type the channel name; mobile shows a confirmation. It calls `delete_channel(p_id)`, the only way to delete a channel through the API, and the audit log records `channel.deleted`. Anyone with the channel open sees "This conversation isn't available".
+- **Delete channel** permanently removes a channel for everyone, with its messages, files, canvas, meetings and webhooks. It is offered to the person who created the channel (while they are in it, and not a guest) and the workspace owner and admins (only the owner on Free), not for `#general` or DMs, and also works on archived channels. Web asks you to type the channel name; mobile shows a confirmation. It calls `delete_channel(p_id)` ([channel_creator_deletes](../supabase/migrations/20270101020000_channel_creator_deletes.sql)), the only way to delete a channel through the API, and the audit log records `channel.deleted`. Anyone with the channel open sees "This conversation isn't available".
 
 ### Leaving
 
@@ -333,7 +333,7 @@ There are no insert or delete policies on `channels`. Channels are created only 
 
 ## Limitations and notes
 
-- **Channel permissions are flat.** Any channel member can rename, re-topic, archive or unarchive a channel. Any member can add others to a private channel. There is no channel owner role, but the creator can remove people. Deleting a channel is limited to the workspace owner and admins. `channels_guard_general` keeps members from changing a channel's `created_by` or `company_id`.
+- **Channel permissions are flat.** Any channel member can rename, re-topic, archive or unarchive a channel. Any member can add others to a private channel. There is no channel owner role, but the creator can remove people and delete the channel. Otherwise, deleting a channel is limited to the workspace owner and admins. `channels_guard_general` keeps members from changing a channel's `created_by` or `company_id`.
 - **Removing is for the creator and admins.** Other members can add people to a channel but not remove them. Company removal (`remove_member`) removes a user from all the company's non-DM channels.
 - **Section collapse is not persisted** on web, and the order within sections is fixed (by name for channels, by recency for DMs).
 - **The `/topic` command reports success for non-members.** A super admin viewing a channel they are not in gets "Topic updated" even though RLS updated no rows.

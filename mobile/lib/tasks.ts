@@ -27,6 +27,13 @@ export const statusColor = (C: Palette): Record<TaskStatus, [string, string]> =>
 // The names are checked by valid_column_colors() in the database.
 export const COLUMN_COLORS: Record<string, string> = { blue: "#3b82f6", teal: "#14b8a6", green: "#22c55e", yellow: "#eab308", orange: "#f97316", red: "#ef4444", pink: "#ec4899", purple: "#8b5cf6" };
 export const columnTint = (name?: string | null) => (name && COLUMN_COLORS[name] ? `${COLUMN_COLORS[name]}2e` : undefined);
+// The same colors behind a single task (tasks.card_color). Mixed into `bg` rather than see-through, as the card can be on a colored column.
+export const cardTint = (name: string | null | undefined, bg: string) => {
+  const color = name ? COLUMN_COLORS[name] : undefined;
+  if (!color) return undefined;
+  const part = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  return `rgb(${[1, 3, 5].map((i) => Math.round(part(color, i) * 0.24 + part(bg, i) * 0.76)).join(", ")})`;
+};
 
 // Same icons and colors as the web (src/components/chat/Projects.tsx)
 export const PRIORITIES: { id: TaskPriority; label: string; icon: IconName; color: keyof Palette }[] = [
@@ -65,6 +72,8 @@ export const suggestKey = (name: string) => {
 };
 
 export const canManage = (me: Profile, project?: Project) => !!project && (isAdmin(me) || project.project_members.some((m) => m.user_id === me.id && m.role === "admin"));
+// The project's lead too, whatever their role in it (tasks_card_color_guard() checks it)
+export const canColorTasks = (me: Profile, project?: Project) => canManage(me, project) || (!!project && project.lead_id === me.id);
 export const writableProjects = (me: Profile, projects: Project[]) => projects.filter((p) => !p.archived && (isAdmin(me) || p.project_members.some((m) => m.user_id === me.id)));
 
 // Keeps a list of tasks in sync with the database: inserts and updates matching `filter`, deletes by id
