@@ -21,15 +21,15 @@ export default function DMs() {
 function DMList() {
   const s = useStyles();
   const C = useColors();
-  const { uid, channels, memberships, previews, profiles, dmMembers, online, reload } = useChat();
+  const { uid, superAdmin, channels, memberships, previews, profiles, dmMembers, online, reload } = useChat();
   // Your own DM (notes to self), pinned first like Slack's and WhatsApp's "you" chat. It can't be closed.
   const self = Object.values(channels).find((c) => c.kind === "dm" && memberships[c.id] && dmMembers[c.id]?.length === 1);
   const dms = Object.values(channels)
-    .filter((c) => c.kind === "dm" && c.id !== self?.id && memberships[c.id] && !dmClosed(memberships[c.id], previews[c.id]))
+    .filter((c) => c.kind === "dm" && c.id !== self?.id && (memberships[c.id] || superAdmin) && !dmClosed(memberships[c.id], previews[c.id]))
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
   if (self) dms.unshift(self);
   // People without a 1:1 DM yet (a closed one doesn't count, so starting it again is one tap away)
-  const talked = new Set(dms.filter((c) => (dmMembers[c.id] ?? []).length === 2).flatMap((c) => dmMembers[c.id]));
+  const talked = new Set(dms.filter((c) => memberships[c.id] && (dmMembers[c.id] ?? []).length === 2).flatMap((c) => dmMembers[c.id]));
   const others = Object.values(profiles).filter((p) => p.id !== uid && !talked.has(p.id)).sort((a, b) => displayName(a).localeCompare(displayName(b)));
 
   async function start(userId: string) {

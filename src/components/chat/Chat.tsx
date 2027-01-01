@@ -30,7 +30,7 @@ import { isAdminLocation } from "@/lib/domains";
 import { setThemePref, useResolvedTheme, useThemePref, type ThemePref } from "@/lib/theme";
 
 export default function Chat() {
-  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, showMember, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, reportRange, tab, setTab } = useChat();
+  const { activeId, setActive, thread, view, huddle, setHuddle, company, superAdmin, needsPick, memberCard, showMember, members, channels, channelDetails, channelDetailsTab, showChannelDetails, taskId, reportRange, tab, setTab, setView } = useChat();
   const [switcher, setSwitcher] = useState(false);
   const [adminWorkspace, setAdminWorkspace] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -153,6 +153,9 @@ export default function Chat() {
           SIDEBAR_MIN_WIDTH,
           Math.min(SIDEBAR_MAX_WIDTH, sidebarViewportWidth - RAIL_WIDTH - MAIN_MIN_WIDTH - (pane && sidebarViewportWidth >= dockWidth ? rightPaneWidth : 0)),
         );
+  // Back to the full console on the admin host; elsewhere (or during a call, which leaving the workspace would end)
+  // it opens as a view here
+  const openConsole = () => (isAdminHost && !huddle ? setAdminWorkspace(false) : setView("platform"));
   const visibleSidebarWidth = Math.min(sidebarWidth, sidebarMaxWidth);
   const sidebarCollapsed = !sidebarOpen && (sidebarViewportWidth === null || sidebarViewportWidth >= 768);
 
@@ -174,9 +177,9 @@ export default function Chat() {
       />
       <PlanBanner key={company.id} />
       <div className="flex min-h-0 flex-1 flex-col-reverse md:flex-row">
-        <Rail tab={tab} onTab={setTab} className={mobileList} tracked={tracked} />
+        <Rail tab={tab} onTab={setTab} onConsole={openConsole} className={mobileList} tracked={tracked} />
         <div className="flex min-h-0 min-w-0 flex-1">
-          <Sidebar tab={tab} className={mobileList} collapsed={sidebarCollapsed} width={visibleSidebarWidth} resizing={sidebarResizing} />
+          <Sidebar tab={tab} onConsole={openConsole} className={mobileList} collapsed={sidebarCollapsed} width={visibleSidebarWidth} resizing={sidebarResizing} />
           {sidebarOpen && (
             <div className="relative hidden w-0 shrink-0 md:block">
               <SidebarResizeHandle
@@ -676,10 +679,10 @@ function SidebarResizeHandle({
 }
 
 // Slack-style app rail: switches what the sidebar lists
-function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, clearView?: boolean) => void; className: string; tracked: boolean }) {
-  const { me, plan, channels, memberships, previews, unread, threadUnread, view, setView, notifications } = useChat();
+function Rail({ tab, onTab, onConsole, className, tracked }: { tab: Tab; onTab: (t: Tab, clearView?: boolean) => void; onConsole: () => void; className: string; tracked: boolean }) {
+  const { me, superAdmin, plan, channels, memberships, previews, unread, threadUnread, view, setView, notifications } = useChat();
   // Views opened from the rail; while one shows, the tab buttons aren't highlighted
-  const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin" || view === "tracking";
+  const railView = view === "tasks" || view === "saved" || view === "reminders" || view === "admin" || view === "tracking" || view === "platform";
   // Home always closes whatever view fills the main pane (Members, Projects, Search, …) and goes back to the
   // conversation; before, it only did that for the views opened from the rail, so from anywhere else it looked dead
   const tabTo = (t: Tab) => onTab(t, railView || (t === "home" && !!view));
@@ -710,7 +713,7 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
       {/* Bottom tab bar on phones, left rail from md up */}
       <nav
         aria-label="Main"
-        className={`${className} relative z-10 shrink-0 justify-around gap-0.5 overflow-hidden bg-tm-rail px-0.5 md:overflow-x-hidden md:overflow-y-auto md:px-0 border-t border-tm-rail-tint/15 md:border-t-0 md:border-r pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
+        className={`${className} tm-rail-nav relative z-10 shrink-0 justify-around gap-0.5 overflow-hidden bg-tm-rail px-0.5 md:overflow-x-hidden md:overflow-y-auto md:px-0 border-t border-tm-rail-tint/15 md:border-t-0 md:border-r pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
       >
         <RailButton active={!railView && tab === "home"} onClick={() => tabTo("home")} icon="home" label="Home" dot={homeUnread} />
         <RailButton active={!railView && tab === "dms"} onClick={() => tabTo("dms")} icon="dms" label="DMs" count={dmUnread} />
@@ -720,6 +723,12 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
         <RailButton active={view === "reminders"} onClick={() => setView("reminders")} icon="clock" label="Reminders" />
         {((isAdmin(me) && plan?.employee_tracking) || tracked) && <RailButton active={view === "tracking"} onClick={() => setView("tracking")} icon="eye" label="Tracker" />}
         {isAdmin(me) && <RailButton active={view === "admin"} onClick={() => setView("admin")} icon="wrench" label="Admin" />}
+        {/* Always in reach on desktop, whichever list the sidebar shows; phones have it in the Home list */}
+        {superAdmin && (
+          <span className="hidden md:contents">
+            <RailButton active={view === "platform"} onClick={onConsole} icon="shield" label="Super admin" />
+          </span>
+        )}
         <ThemeToggle />
         {window.workchime?.windowControls && <ProfileMenu placement="rail" />}
       </nav>
@@ -777,12 +786,12 @@ function useSelfDm() {
 }
 
 function DmList({ onNew }: { onNew: () => void }) {
-  const { me, channels, memberships, previews, dmMembers, profiles, online, away, channelTitle, activeId, view, setActive, unread } = useChat();
+  const { me, superAdmin, channels, memberships, previews, dmMembers, profiles, online, away, channelTitle, activeId, view, setActive, unread } = useChat();
   const closeDm = useCloseDm();
   const drafts = useDraftChannels(me.id);
   const { self, open: openSelf } = useSelfDm();
   const dms = Object.values(channels)
-    .filter((c) => c.kind === "dm" && c.id !== self?.id && memberships[c.id] && !c.archived && (c.id === activeId || !dmClosed(memberships[c.id], previews[c.id])))
+    .filter((c) => c.kind === "dm" && c.id !== self?.id && (memberships[c.id] || superAdmin) && !c.archived && (c.id === activeId || !dmClosed(memberships[c.id], previews[c.id])))
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
 
   return (
@@ -812,7 +821,7 @@ function DmList({ onNew }: { onNew: () => void }) {
           const p = profiles[others[0] ?? me.id];
           const pv = previews[c.id];
           const active = c.id === activeId && !view;
-          const bold = !!unread[c.id]?.unread && !active && !memberships[c.id].muted;
+          const bold = !!unread[c.id]?.unread && !active && !memberships[c.id]?.muted;
           return (
             <div key={c.id} className="group relative">
               <button
@@ -841,6 +850,9 @@ function DmList({ onNew }: { onNew: () => void }) {
                       `${pv.bot_name ? `${pv.bot_name}: ` : pv.user_id === me.id && !mine ? "You: " : ""}${pv.body || "Attachment"}`
                     ) : mine ? (
                       "Notes, links and drafts, just for you"
+                    ) : !memberships[c.id] ? (
+                      // Previews only cover your own conversations
+                      "Viewing as super admin"
                     ) : (
                       "No messages yet"
                     )}
@@ -852,7 +864,7 @@ function DmList({ onNew }: { onNew: () => void }) {
                   </span>
                 )}
               </button>
-              {!mine && (
+              {!mine && memberships[c.id] && (
                 <button
                   onClick={() => closeDm(c.id)}
                   title="Close conversation"
@@ -985,7 +997,7 @@ function ActivityList() {
   );
 }
 
-function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; className: string; collapsed: boolean; width: number; resizing: boolean }) {
+function Sidebar({ tab, onConsole, className, collapsed, width, resizing }: { tab: Tab; onConsole: () => void; className: string; collapsed: boolean; width: number; resizing: boolean }) {
   const { me, company, superAdmin, channels, memberships, online, away, channelTitle, dmMembers, profiles, previews, view, setView, threadUnread, meetings, unread, activeId, projects } = useChat();
   const closeDm = useCloseDm();
   const now = useNow(30_000);
@@ -1003,16 +1015,17 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
     setNotifPerm("dismissed");
   };
 
-  // Closed DMs stay out until something new arrives in them (or while one is open)
+  // Closed DMs stay out until something new arrives in them (or while one is open).
+  // Super admins see every conversation of the company they opened, including those they are not a member of.
   const list = Object.values(channels).filter(
-    (c) => memberships[c.id] && !c.archived && !(c.kind === "dm" && c.id !== activeId && !isSelfDm(c, dmMembers) && dmClosed(memberships[c.id], previews[c.id])),
+    (c) => (memberships[c.id] || superAdmin) && !c.archived && !(c.kind === "dm" && c.id !== activeId && !isSelfDm(c, dmMembers) && dmClosed(memberships[c.id], previews[c.id])),
   );
-  const starred = list.filter((c) => memberships[c.id].starred);
-  const rooms = list.filter((c) => c.kind !== "dm" && !memberships[c.id].starred).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+  const starred = list.filter((c) => memberships[c.id]?.starred);
+  const rooms = list.filter((c) => c.kind !== "dm" && !memberships[c.id]?.starred).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
   // Your own DM is pinned first (unless starred, then it's under Starred like any other)
   const { self, open: openSelf } = useSelfDm();
   const dms = list
-    .filter((c) => c.kind === "dm" && c.id !== self?.id && !memberships[c.id].starred)
+    .filter((c) => c.kind === "dm" && c.id !== self?.id && !memberships[c.id]?.starred)
     .sort((a, b) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at));
   if (self && !memberships[self.id].starred) dms.unshift(self);
   // What a collapsed section still lists, as in Slack: the open conversation and the ones with something new
@@ -1032,7 +1045,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
         key={c.id}
         id={c.id}
         label={channelTitle(c)}
-        onClose={c.id === self?.id ? undefined : () => closeDm(c.id)}
+        onClose={c.id === self?.id || !memberships[c.id] ? undefined : () => closeDm(c.id)}
         status={others.length === 1 ? p : undefined}
         icon={
           others.length > 1 ? (
@@ -1083,7 +1096,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
             />
             <NavButton active={view === "members"} onClick={() => setView("members")} icon="users" label="Members" />
             {canSeeReports(me, projects) && <NavButton active={view === "reports"} onClick={() => setView("reports")} icon="list" label="Reports" />}
-            {superAdmin && <NavButton active={view === "platform"} onClick={() => setView("platform")} icon="shield" label="Super admin" />}
+            {superAdmin && <NavButton active={view === "platform"} onClick={onConsole} icon="shield" label="Super admin" />}
           </div>
           {notifPerm === "default" && (
             <div className="relative mt-3 rounded-xl border border-tm-line bg-tm-card text-xs text-zinc-600">

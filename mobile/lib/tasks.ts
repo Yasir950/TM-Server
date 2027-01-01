@@ -204,6 +204,8 @@ export const historyField = (field: string) => (field.startsWith("field:") ? fie
 // Covers ----------------------------------------------------------------------------------------------------------
 
 export const TASK_FILES = "task-files";
+// The largest file a task takes, on every plan. The bucket has the same limit.
+export const TASK_FILE_MAX = 1024 * 1024;
 // The images every browser and phone shows; the database accepts the same ones
 export const canCover = (type: string) => ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(type);
 

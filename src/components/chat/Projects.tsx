@@ -6,7 +6,6 @@ import {
   displayName,
   isAdmin,
   type Message,
-  type Checklist,
   type FieldValue,
   type ProjectField,
   type TaskAttachment,
@@ -24,10 +23,12 @@ import { Avatar, askConfirm, askText, CardSkeleton, showAlert, Modal, Tabs, btn,
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
+import { CommentText, MentionInput, useMentionable } from "./TaskMentions";
+import { nameMentions, resolveMentions } from "@/lib/mentions";
 import { appHref } from "@/lib/domains";
 import { suggestTask, taskFromMessage } from "@/lib/message-task";
 import { datesLabel, dueLabel, dueSort, historyField, overdue, type TaskDates } from "@/lib/tasks";
-import { AssigneePicker, AssigneeStack, assigneeNames, ChecklistCount, Checklists, DatesFields, LabelChip, Labels, Markdown, MarkdownEditor } from "./TaskDetails";
+import { AssigneePicker, AssigneeStack, assigneeNames, ChecklistCount, Checklists, DatesFields, LabelChip, Labels, Markdown, MarkdownEditor, useChecklists } from "./TaskDetails";
 import { FieldChips, ProjectFields, TaskFields } from "./TaskFields";
 import { AttachmentCount, Attachments, CoverPicker, TaskCover } from "./TaskFiles";
 import { ProjectAutomation } from "./Automation";
@@ -1199,22 +1200,12 @@ export function TaskDialog() {
   }, [unreadHere, markNotificationsRead]);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [links, setLinks] = useState<TaskLink[]>([]);
-  const [checklists, setChecklists] = useState<Checklist[]>([]);
   const [files, setFiles] = useState<TaskAttachment[]>([]);
   const [activity, setActivity] = useState<TaskActivity[]>([]);
   const [tab, setTab] = useState<"comments" | "history">("comments");
   const [copied, setCopied] = useState(false);
   const id = taskId!;
-  const loadChecklists = useCallback(
-    () =>
-      supabase
-        .from("task_checklists")
-        .select("*, task_checklist_items(*)")
-        .eq("task_id", id)
-        .order("position")
-        .then(({ data, error }) => !error && setChecklists((data as Checklist[]) ?? [])),
-    [id],
-  );
+  const { lists: checklists, setLists: setChecklists, load: loadChecklists, save: saveChecklist } = useChecklists(id);
   const loadFiles = useCallback(
     () =>
       supabase
@@ -1391,7 +1382,7 @@ export function TaskDialog() {
             </button>
           )}
           <EditableDescription value={task.description} readOnly={readOnly} onSave={saveDescription} />
-          <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} reload={loadChecklists} readOnly={readOnly} />
+          <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} save={saveChecklist} readOnly={readOnly} />
           <Attachments task={task} files={files} reload={loadFiles} canManage={canManage} readOnly={readOnly} onCover={(cover_path) => save(cover_path ? { cover_path, cover_color: null } : { cover_path })} />
           <TaskLinks links={links} />
           <div>
@@ -1403,7 +1394,7 @@ export function TaskDialog() {
               value={tab}
               onChange={setTab}
             />
-            {tab === "comments" ? <Comments taskId={task.id} comments={comments} canModerate={canManage} readOnly={readOnly} /> : <History activity={activity} />}
+            {tab === "comments" ? <Comments taskId={task.id} project={project} comments={comments} canModerate={canManage} readOnly={readOnly} /> : <History activity={activity} />}
           </div>
         </div>
 
@@ -1649,23 +1640,24 @@ function EditableDescription({
   );
 }
 
-function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string; comments: TaskComment[]; canModerate: boolean; readOnly?: boolean }) {
+function Comments({ taskId, project, comments, canModerate, readOnly }: { taskId: string; project?: Project; comments: TaskComment[]; canModerate: boolean; readOnly?: boolean }) {
   const { me, profiles } = useChat();
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
+  const people = useMentionable(project);
 
   async function post() {
-    if (!body.trim()) return;
+    if (!body.trim() || busy) return;
     setBusy(true);
-    const { error } = await supabase.from("task_comments").insert({ task_id: taskId, body: body.trim() });
+    const { error } = await supabase.from("task_comments").insert({ task_id: taskId, body: resolveMentions(body.trim(), people).body });
     setBusy(false);
     if (error) return showAlert(error.message);
     setBody("");
   }
   const saveEdit = async () => {
     if (!editing?.body.trim()) return;
-    const { error } = await supabase.from("task_comments").update({ body: editing.body.trim() }).eq("id", editing.id);
+    const { error } = await supabase.from("task_comments").update({ body: resolveMentions(editing.body.trim(), people).body }).eq("id", editing.id);
     if (error) showAlert(error.message);
     setEditing(null);
   };
@@ -1681,17 +1673,7 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
         <div className="flex gap-2.5">
           <Avatar profile={me} size={30} />
           <div className="min-w-0 flex-1">
-            <textarea
-              value={body}
-              rows={2}
-              maxLength={10000}
-              onChange={(e) => setBody(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) post();
-              }}
-              placeholder="Add a comment…"
-              className={`${input} resize-y`}
-            />
+            <MentionInput value={body} onChange={setBody} people={people} onSubmit={post} rows={2} placeholder="Add a comment… Type @ to mention someone" aria-label="Add a comment" />
             {body.trim() && (
               <div className="mt-1.5 flex items-center gap-2">
                 <button onClick={post} disabled={busy} className={`${btn} !py-1.5`}>
@@ -1715,7 +1697,7 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
               </span>
               <span className="ml-auto flex gap-2 text-xs text-zinc-400 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
                 {c.user_id === me.id && !readOnly && (
-                  <button onClick={() => setEditing({ id: c.id, body: c.body })} className="hover:text-tm-blue">
+                  <button onClick={() => setEditing({ id: c.id, body: nameMentions(c.body, people) })} className="hover:text-tm-blue">
                     Edit
                   </button>
                 )}
@@ -1728,7 +1710,7 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
             </div>
             {editing?.id === c.id ? (
               <div className="mt-1">
-                <textarea autoFocus value={editing.body} onChange={(e) => setEditing({ ...editing, body: e.target.value })} rows={3} className={`${input} resize-y`} />
+                <MentionInput autoFocus value={editing.body} onChange={(b) => setEditing({ id: c.id, body: b })} people={people} onSubmit={saveEdit} rows={3} aria-label="Edit comment" />
                 <div className="mt-1.5 flex gap-2">
                   <button onClick={saveEdit} className={`${btn} !py-1.5`}>
                     Save
@@ -1739,7 +1721,9 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
                 </div>
               </div>
             ) : (
-              <p className="mt-0.5 text-sm whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere]">{c.body}</p>
+              <p className="mt-0.5 text-sm whitespace-pre-wrap text-zinc-700 [overflow-wrap:anywhere]">
+                <CommentText body={c.body} />
+              </p>
             )}
           </div>
         </div>
@@ -2082,9 +2066,10 @@ export function MyTasksView() {
 
 // Sidebar entries: projects the user is in, as quick links to their boards
 export function SidebarProjects({ renderSection }: { renderSection: (children: React.ReactNode, onAdd?: () => void) => React.ReactNode }) {
-  const { me, projects, projectId, view, openProject } = useChat();
+  const { me, superAdmin, projects, projectId, view, openProject } = useChat();
   const [creating, setCreating] = useState(false);
-  const mine = projects.filter((p) => !p.archived && p.project_members.some((m) => m.user_id === me.id));
+  // Super admins see every project of the company they opened
+  const mine = projects.filter((p) => !p.archived && (superAdmin || p.project_members.some((m) => m.user_id === me.id)));
   return (
     <>
       {renderSection(

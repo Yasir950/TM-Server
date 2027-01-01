@@ -226,7 +226,10 @@ function SignInRules({ company, owner, save }: { company: Company; owner: boolea
         Require two-step sign-in (authenticator app)
       </label>
       <label className="flex items-center gap-3 py-1.5 text-sm">
-        <span className="flex-1">Require sign-in with</span>
+        <span className="flex-1">
+          Require sign-in with
+          {!providers.length && <span className="block text-xs text-zinc-500">Google and Microsoft sign-in aren&apos;t set up on this server yet.</span>}
+        </span>
         <select
           className={select}
           disabled={!owner || !providers.length}

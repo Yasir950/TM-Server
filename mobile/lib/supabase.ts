@@ -290,6 +290,7 @@ export type TaskActivity = { id: number; task_id: string; user_id: string | null
 
 export const NOTIFICATION_LABEL: Record<string, string> = {
   task_assigned: "Task assigned to you",
+  task_mention: "Mentioned you on a task",
   task_status: "Task status changed",
   task_blocked: "Task blocked",
   task_due: "Task due soon",

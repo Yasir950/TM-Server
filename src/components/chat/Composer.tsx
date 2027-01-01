@@ -12,7 +12,7 @@ import { promptUpgrade } from "./Upgrade";
 import { pickFromDrive, useDrive } from "./Integrations";
 import { setAdminTab } from "./adminTab";
 import { useChat } from "./store";
-import { CHANNEL_ONLY, COMMANDS, runCommand } from "./commands";
+import { commandPicks, runCommand } from "./commands";
 import { draftKey as draftKeyFor, readDraft, writeDraft } from "./drafts";
 import { FormatBar, useRichEditor } from "./RichEditor";
 import { AudioPlayer, VideoRecorder, VoiceRecorder, clipMeta } from "./Clips";
@@ -131,8 +131,11 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
   // Channel-only commands aren't offered in DMs, where they would only fail. Esc hides the list until the text changes.
   const [commandsHiddenFor, setCommandsHiddenFor] = useState<string | null>(null);
   const isDm = channels[channelId]?.kind === "dm";
-  const commands =
-    /^\/\w*$/.test(text) && text !== commandsHiddenFor ? COMMANDS.filter(([c]) => c.startsWith(text.toLowerCase()) && !(isDm && CHANNEL_ONLY.has(c))) : [];
+  const commands = text !== commandsHiddenFor ? commandPicks(text, isDm) : [];
+  const pickCommand = (label: string) => {
+    setPlain(label + " ");
+    setSel(0);
+  };
 
   function trackMention(ed: Editor) {
     const { $from, empty } = ed.state.selection;
@@ -270,9 +273,9 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
         return true;
       }
       // Enter on a complete name ("/leave", in any case) runs it; on a partial one it fills the name in first
-      if (e.key === "Tab" || (e.key === "Enter" && commands[sel % commands.length][0] !== text.toLowerCase())) {
+      if (e.key === "Tab" || (e.key === "Enter" && commands[sel % commands.length].label !== text.trim().toLowerCase())) {
         e.preventDefault();
-        setPlain(commands[sel % commands.length][0] + " ");
+        pickCommand(commands[sel % commands.length].label);
         return true;
       }
       if (e.key === "Escape") {
@@ -345,19 +348,19 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
     >
       {commands.length > 0 && (
         <ul role="listbox" aria-label="Commands" className="tm-pop tm-float absolute bottom-full left-5 z-10 mb-1 w-96 max-w-[calc(100%-2.5rem)] overflow-hidden rounded-xl bg-tm-card p-1">
-          {commands.map(([c, hint], i) => (
+          {commands.map(({ label: c, hint }, i) => (
             <li key={c} role="option" aria-selected={i === sel % commands.length}>
               <button
                 tabIndex={-1}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  setPlain(c + " ");
+                  pickCommand(c);
                 }}
                 onMouseEnter={() => setSel(i)}
                 title={`${c} ${hint}`}
                 className={`flex w-full items-baseline gap-2 rounded-lg px-3 py-1.5 text-left text-sm transition ${i === sel % commands.length ? "bg-tm-blue text-tm-on-blue" : ""}`}
               >
-                <span className="font-mono font-semibold">{c}</span>
+                <span className="shrink-0 font-mono font-semibold">{c}</span>
                 <span className={`truncate text-xs ${i === sel % commands.length ? "text-white/80" : "text-zinc-500"}`}>{hint}</span>
               </button>
             </li>

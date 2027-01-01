@@ -4,11 +4,11 @@ Typing a message that starts with `/` in the composer runs a client-side command
 
 ## What users can do
 
-Typing `/` followed by letters (with nothing else in the box) opens a picker of the matching commands with hints. On the web, Up/Down (or hovering) move the selection and Tab, or Enter on an incomplete name, fills in the command; Enter on a complete name runs it, in any letter case. Esc hides the picker until the text changes. Clicking a command also fills it in. In DMs the web picker leaves out the channel-only commands (`/topic`, `/invite`, `/leave`, listed in `CHANNEL_ONLY`).
+Typing `/` followed by letters (with nothing else in the box) opens a picker of the matching commands, each with a plain description. Once `/remind`, `/status` or `/dnd` is typed in full, the picker offers ready-made choices (`CHOICES`), such as `/remind in 20 minutes`; picking one fills it in. On the web, Up/Down (or hovering) move the selection and Tab, or Enter on an incomplete name, fills in the command; Enter on a complete name runs it, in any letter case (for the three commands with choices, Enter fills in the highlighted choice). Esc hides the picker until the text changes. Clicking a command also fills it in. In DMs the web picker leaves out the channel-only commands (`/topic`, `/invite`, `/leave`, listed in `CHANNEL_ONLY`).
 
 | Command | Syntax | Effect | Where it works |
 |---|---|---|---|
-| `/remind` | `/remind me in 20m <text>` · `/remind me at 15:30 <text>` (web also `at 3:30pm`, `at 3pm`) · `/remind me tomorrow <text>` | Creates a row in `reminders` and shows "I'll remind you ... Tue, Dec 22, 3:30 PM" | Anywhere |
+| `/remind` | `/remind in 20 minutes <text>` · `/remind at 3:30pm <text>` · `/remind tomorrow at 9am <text>`, or the time last: `/remind <text> in 1 hour` (`me` is optional) | Creates a row in `reminders` and shows "I'll remind you ... Tue, Dec 22, 3:30 PM" | Anywhere |
 | `/reminders` | `/reminders` | Opens the Reminders view (web) or the `/reminders` screen (mobile) | Anywhere |
 | `/status` | `/status <emoji> <text>` · `/status clear` | Sets or clears `profiles.status_emoji/status_text` (text is truncated to 100 chars, no expiry) | Anywhere |
 | `/dnd` | `/dnd 30m` · `/dnd 2h` · `/dnd off` (no argument means 1h) | Sets `profiles.dnd_until` or clears it | Anywhere |
@@ -19,22 +19,22 @@ Typing `/` followed by letters (with nothing else in the box) opens a picker of 
 | `/shrug` | `/shrug <text>` | Posts `<text> ¯\_(ツ)_/¯` | Anywhere |
 | `/summarize` | `/summarize` | Shows an AI summary as a notice only you can see ([AI features](ai-features.md)) | Any conversation, paid plans |
 
-Notices returned by commands appear under the composer with "· only visible to you". Errors appear in red, as do unknown commands: "Unknown command /x. Type / to see available commands."
+Notices returned by commands appear under the composer with "· only visible to you". Errors appear in red, as do unknown commands: "There's no /x command. Type / to see what you can use." Error messages say what is missing and give one example to copy; don't use `<placeholders>` or "Usage:".
 
 ## Parsing rules
 - A command only runs when the body starts with `/` **and no files are attached**. With attachments, the text is posted literally.
 - The match is `^/(\w+)(?:\s+(.*))?$`: the name must be followed by a space or the end, so text that starts with a path (`/usr/bin is full`) is posted as a message instead of failing as the unknown command `/usr`. The command name is case-insensitive and the argument is trimmed.
-- **Durations** (`parseDuration`): a number (decimals allowed) followed by `m|min|mins|minute(s)|h|hr|hrs|hour(s)|d|day(s)`, for example `20m`, `1.5 hours`, `3 days`.
-- **Reminder times** (`parseWhen`, after removing a leading `me `):
-  - `in <duration> <text>`: now plus the duration.
-  - `at HH:MM <text>`: today at that local time (24-hour, `00:00` to `23:59`), or tomorrow if that time has already passed. On the web `at 3:30pm` and `at 3pm` work too (a bare `at 3` doesn't). Impossible times such as `25:99` or `13pm` are refused (web).
-  - `tomorrow <text>`: tomorrow at 09:00 local time.
+- **Durations** (`parseDuration`): a number (decimals allowed) followed by `m|min|mins|minute(s)|h|hr|hrs|hour(s)|d|day(s)|w|week(s)`, for example `20m`, `1.5 hours`, `3 days`. `a`/`an` counts as 1 (`an hour`). `/dnd` also takes a leading `for`.
+- **Reminder times** (`parseWhen`, after removing a leading `me `). The time is looked for at the start, then at the end:
+  - `in <duration>`: now plus the duration. At the start, `in` can be left out (`20m call Sam`).
+  - `at 15:30`, `at 3:30pm`, `at 3pm`: today at that local time, or tomorrow if it has already passed. A bare `at 3` asks whether am or pm is meant. Impossible times such as `25:99` or `13pm` are refused.
+  - `tomorrow`: tomorrow at 09:00 local time. `tomorrow at 3pm` and `at 3pm tomorrow` set the time.
   - A leading `to ` in the reminder text is dropped (`/remind me in 1h to call Sam`).
-  - Web: an empty text or one over 1,000 characters (the table's limit) gets a readable message instead of the database error.
+  - An empty text or one over 1,000 characters (the table's limit) gets a readable message instead of the database error.
 - **/status:** the emoji is the first word only if it contains an `Extended_Pictographic` character. Without an emoji, the whole argument is the text.
-- **/invite:** every `@?[\w.-]+` token is matched against the usernames of loaded profiles (case-insensitive). On the web, names that match no one are listed in the notice ("No one is called @x"); if none match, that is the error. Mobile ignores unknown names silently.
-- **/dnd:** a zero duration (`/dnd 0m`) is refused with the usage message (web).
-- **Channels only** commands fail in DMs with "/<cmd> only works in channels".
+- **/invite:** every `@?[\w.-]+` token is matched against the usernames of loaded profiles (case-insensitive). On the web, names that match no one are listed in the notice ("We couldn't find @x"); if none match, that is the error. Mobile ignores unknown names silently.
+- **/dnd:** a zero duration (`/dnd 0m`) is refused with the error message.
+- **Channels only** commands fail in DMs with "/<cmd> only works in channels, not in direct messages.".
 - `/me` and `/shrug` return a `body` that replaces the typed text. The Composer then posts it as a normal message (with mention resolution).
 
 ## How it works
@@ -43,7 +43,7 @@ Notices returned by commands appear under the composer with "· only visible to 
 - `{ body }` to post that text instead,
 - `{ notice }` or `{}` to post nothing (and optionally show a private notice).
 
-It throws an `Error` for usage failures, and the composer shows the message. All writes go directly to Supabase with the user's session, so RLS decides what is allowed. For example, `/topic` needs the `members update channel` policy.
+It throws an `Error` when something is missing or wrong, and the composer shows the message. All writes go directly to Supabase with the user's session, so RLS decides what is allowed. For example, `/topic` needs the `members update channel` policy.
 
 Reminders are delivered by `fire_reminders()` ([20261102020000_phase2_collaboration.sql](../supabase/migrations/20261102020000_phase2_collaboration.sql)), which posts "Reminder: <text>" from the bot name "Reminders" into the user's self-DM. See [Messaging](messaging.md#reminders).
 
@@ -59,7 +59,7 @@ Reminders are delivered by `fire_reminders()` ([20261102020000_phase2_collaborat
 
 ## How to add a command
 1. Add `["/name", "hint"]` to `COMMANDS` in **both** `src/components/chat/commands.ts` and `mobile/lib/commands.ts`.
-2. Add a `case "name":` to the `switch` in both `runCommand` functions. Return `{ body }`, `{ notice }` or `{}`, or call `fail("Usage: ...")`.
+2. Add a `case "name":` to the `switch` in both `runCommand` functions. Return `{ body }`, `{ notice }` or `{}`, or call `fail("...")` with a plain sentence and one example.
 3. Use `room()` if the command only makes sense in channels.
 4. If the command needs new context (like `openReminders`), extend `CommandCtx` and pass it in from the composer call site (`Composer.tsx` → `runCommand(body, {...})`).
 5. Any server-side effect must be allowed by RLS for the calling user, or exposed through a `security definer` RPC.

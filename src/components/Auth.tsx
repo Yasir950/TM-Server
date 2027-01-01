@@ -377,74 +377,75 @@ export default function Auth({ redirectTo, signup }: { redirectTo?: string; sign
   );
 }
 
-// One box per digit, in two halves. Typing moves on, Backspace moves back, arrows move between boxes, and pasting the
-// whole code (or the phone's one-time-code autofill into the first box) fills them all. Styled like the app's fields:
-// rounded tiles on the muted surface, a blue ring on the focused one, a blue tint once filled, red after a wrong code.
+// One tile per digit, in two halves, drawn under a single see-through input that covers them all. One input, not one per
+// digit: iOS Safari scrolls the page on every focus change, so moving focus from box to box made the whole screen jump
+// with each digit typed. Typing adds at the end, Backspace removes the last digit, and pasting the whole code (or the
+// phone's one-time-code autofill) fills every tile. Styled like the app's fields: rounded tiles on the muted surface, a
+// blue ring on the next one to fill, a blue tint once filled, red after a wrong code.
 // The tiles share the row's width (up to 3.5rem each), so 8 of them fit a phone.
 function CodeBoxes({ value, onChange, onComplete, disabled, invalid }: { value: string; onChange: (v: string) => void; onComplete: (v: string) => void; disabled?: boolean; invalid?: boolean }) {
-  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const ref = useRef<HTMLInputElement>(null);
   const digits = Array.from({ length: CODE_LENGTH }, (_, i) => value[i] ?? "");
-  const focus = (i: number) => refs.current[Math.max(0, Math.min(CODE_LENGTH - 1, i))]?.focus();
-  // Back to the first box when the code is cleared (a wrong code, or a new one requested)
+  // Ready for typing when the code is cleared (a wrong code, or a new one requested)
   useEffect(() => {
-    if (!value) focus(0);
+    if (!value) ref.current?.focus();
   }, [value]);
 
-  // Puts `text` in from box i on; the code is complete when every box has a digit
-  const fill = (i: number, text: string) => {
-    const typed = text.replace(/\D/g, "");
-    if (!typed) return;
-    const next = (value.slice(0, i).padEnd(i, " ") + typed).slice(0, CODE_LENGTH).replace(/ /g, "");
+  const fill = (text: string) => {
+    const next = text.replace(/\D/g, "").slice(0, CODE_LENGTH);
+    if (next === value) return;
     onChange(next);
     if (next.length === CODE_LENGTH) {
-      refs.current[CODE_LENGTH - 1]?.blur();
+      ref.current?.blur();
       onComplete(next);
-    } else focus(i + typed.length);
+    }
   };
 
-  const box = (i: number) => (
-    <input
+  const active = Math.min(value.length, CODE_LENGTH - 1);
+  const tile = (i: number) => (
+    <div
       key={i}
-      ref={(el) => {
-        refs.current[i] = el;
-      }}
-      value={digits[i]}
-      disabled={disabled}
-      inputMode="numeric"
-      autoComplete={i === 0 ? "one-time-code" : "off"}
-      autoFocus={i === 0}
-      aria-label={`Digit ${i + 1} of ${CODE_LENGTH}`}
-      // Wide enough for an autofilled or pasted code to land in the first box before it's spread out
-      maxLength={i === 0 ? CODE_LENGTH : 1}
-      onFocus={(e) => e.target.select()}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (!v) return onChange(value.slice(0, i) + value.slice(i + 1));
-        fill(i, v.length > 1 ? (v.length >= CODE_LENGTH ? v : v.replace(digits[i], "")) : v);
-      }}
-      onPaste={(e) => {
-        e.preventDefault();
-        fill(i, e.clipboardData.getData("text"));
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Backspace" && !digits[i] && i > 0) {
-          e.preventDefault();
-          onChange(value.slice(0, i - 1));
-          focus(i - 1);
-        } else if (e.key === "ArrowLeft") focus(i - 1);
-        else if (e.key === "ArrowRight") focus(i + 1);
-      }}
-      className={`aspect-[4/5] w-full max-w-14 min-w-0 flex-1 rounded-xl border-2 text-center text-2xl font-bold text-tm-ink caret-tm-blue outline-none transition focus:border-tm-blue focus:bg-tm-card focus:ring-4 focus:ring-tm-blue/15 disabled:opacity-60 sm:text-3xl ${
+      className={`flex aspect-[4/5] w-full max-w-14 min-w-0 flex-1 items-center justify-center rounded-xl border-2 text-2xl font-bold text-tm-ink transition sm:text-3xl ${disabled ? "opacity-60" : ""} ${
         invalid ? "border-red-400 bg-red-500/10" : digits[i] ? "border-tm-blue/40 bg-tm-blue-light" : "border-tm-line-strong bg-tm-surface"
-      }`}
-    />
+      } ${i === active ? "group-focus-within:border-tm-blue group-focus-within:bg-tm-card group-focus-within:ring-4 group-focus-within:ring-tm-blue/15" : ""}`}
+    >
+      {digits[i] || (i === active && <span className="hidden h-[1em] w-0.5 rounded-full bg-tm-blue group-focus-within:block motion-safe:animate-pulse" />)}
+    </div>
   );
   const half = Math.ceil(CODE_LENGTH / 2);
   return (
-    <div className="mt-8 flex w-full max-w-lg items-center justify-center gap-2 sm:gap-3">
-      <div className="flex min-w-0 flex-1 justify-end gap-1.5 sm:gap-2">{digits.slice(0, half).map((_, i) => box(i))}</div>
-      <span className="h-1 w-3 shrink-0 rounded-full bg-tm-line-strong" aria-hidden />
-      <div className="flex min-w-0 flex-1 justify-start gap-1.5 sm:gap-2">{digits.slice(half).map((_, i) => box(i + half))}</div>
+    <div className="group relative mt-8 w-full max-w-lg">
+      <div className="flex items-center justify-center gap-2 sm:gap-3" aria-hidden>
+        <div className="flex min-w-0 flex-1 justify-end gap-1.5 sm:gap-2">{digits.slice(0, half).map((_, i) => tile(i))}</div>
+        <span className="h-1 w-3 shrink-0 rounded-full bg-tm-line-strong" />
+        <div className="flex min-w-0 flex-1 justify-start gap-1.5 sm:gap-2">{digits.slice(half).map((_, i) => tile(i + half))}</div>
+      </div>
+      {/* See-through by color, not opacity: iOS offers no Paste on an input with opacity 0. No maxLength, which would cut
+          a code pasted with spaces in it before they're taken out */}
+      <input
+        ref={ref}
+        value={value}
+        disabled={disabled}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        autoFocus
+        aria-label={`${CODE_LENGTH}-digit code`}
+        aria-invalid={invalid}
+        onChange={(e) => fill(e.target.value)}
+        onPaste={(e) => {
+          // A whole code replaces what was typed so far; part of one is added to it as usual
+          const pasted = e.clipboardData.getData("text").replace(/\D/g, "");
+          if (pasted.length < CODE_LENGTH) return;
+          e.preventDefault();
+          fill(pasted);
+        }}
+        // The caret can't be seen, so it stays after the last digit wherever the tiles are tapped
+        onSelect={(e) => {
+          const el = e.currentTarget;
+          if (el.selectionStart === el.selectionEnd && el.selectionEnd !== el.value.length) el.setSelectionRange(el.value.length, el.value.length);
+        }}
+        className="absolute inset-0 h-full w-full cursor-text appearance-none border-0 bg-transparent p-0 text-base text-transparent caret-transparent outline-none selection:bg-transparent selection:text-transparent autofill:opacity-0"
+      />
     </div>
   );
 }

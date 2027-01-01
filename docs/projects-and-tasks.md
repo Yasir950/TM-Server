@@ -98,7 +98,7 @@ The status is "To do", or the column the modal was opened from. A user who is in
   - Created / Updated / Done timestamps.
   - **Copy link**, which copies `/?task=<id>` resolved to the app domain.
   - **Delete**, shown only to the reporter and to managers. It asks for confirmation, and the task's comments and history are deleted with it.
-- **Comments tab**: post with the Comment button or Ctrl/Cmd+Enter (up to 10,000 characters). Comments are listed newest first. Authors can edit their own comments, which marks them "(edited)". Authors and project managers can delete comments.
+- **Comments tab**: post with the Comment button or Ctrl/Cmd+Enter (up to 10,000 characters). Comments are listed newest first. Type `@`, or use the @ button, to mention anyone who can open the project: its members and the company's owners and admins. Authors can edit their own comments, which marks them "(edited)". Authors and project managers can delete comments.
 - **History tab**: one line per change, such as "X changed the status from To do to In progress", or "created the task".
 
 Saving is optimistic. If the database refuses a change, the field is **put back** to its previous value and an alert is shown (added in commit `3e92d29`).
@@ -176,9 +176,9 @@ Everyone who can edit tasks fills them in, in the task on the web and on mobile.
 
 ### Attachments
 
-Files of any type, up to 100 for each task. On the web, use **Attach files**, drop files on the list or paste a picture; on mobile, pick a photo, take one or pick a file. Images open in the app's image viewer; on mobile, other files open in the in-app browser. The uploader and project managers can delete a file, which can't be undone. Cards show how many there are, and the History shows files added and deleted.
+Files of any type, up to 1 MB each and 100 for each task. On the web, use **Attach files**, drop files on the list or paste a picture; on mobile, pick a photo, take one or pick a file. Images open in the app's image viewer; on mobile, other files open in the in-app browser. The uploader and project managers can delete a file, which can't be undone. Cards show how many there are, and the History shows files added and deleted.
 
-Files are in the private bucket `task-files`, at `<project id>/<task id>/<uuid>/<name>`, readable only by people in the project. They count in the workspace's storage and follow its plan's file size limit, like files in conversations. The app uploads the file, then adds the `task_attachments` row; the database takes the size and type from the stored file, and refuses a file that this person didn't upload for this task. Deleting a task or project deletes its files.
+Files are in the private bucket `task-files`, at `<project id>/<task id>/<uuid>/<name>`, readable only by people in the project. They count in the workspace's storage. The 1 MB limit is the same on every plan: the apps check it (`TASK_FILE_MAX`) and the bucket enforces it. Larger files attached before the limit stay. The app uploads the file, then adds the `task_attachments` row; the database takes the size and type from the stored file, and refuses a file that this person didn't upload for this task. Deleting a task or project deletes its files.
 
 ### Covers
 
@@ -227,7 +227,9 @@ When someone is assigned to a task, either at creation or later, and they are no
 2. A **push** (Web Push and native, via `push_to`) is sent unless the assignee is in Do Not Disturb (`profiles.dnd_until > now()`). It links to `/?task=<id>`.
 3. An **email** goes to the assignee's auth email with the `task_assigned` template (see [Email](email.md)). The email is sent regardless of Do Not Disturb.
 
-When someone **comments**, a push only (no saved notification, no email) goes to the task's assignees and reporter, except the commenter and anyone in DND. Title: "<Name> commented on WEB-12"; body: the first 400 characters.
+Someone **mentioned in a comment** gets an in-app notification (`kind = 'task_mention'`, title "<Actor> mentioned you on WEB-12") and a push, but no email. The database reads the mentions from the comment (`comment_mentions()`) and skips people who can't open the project. Editing a comment notifies only the people it adds.
+
+When someone **comments**, a push only (no saved notification, no email) goes to the task's assignees and reporter, except the commenter, anyone mentioned in it and anyone in DND. Title: "<Name> commented on WEB-12"; body: the first 400 characters.
 
 Opening a task, however it was opened, marks that task's unread notifications as read. See [Notifications](notifications.md) for the shared push pipeline.
 
@@ -395,7 +397,7 @@ Indexes: `(project_id, status, position)`, and `assignee_id` where `status <> 'd
 | `tasks_extras_before`, `tasks_fields_after` | tasks | Check custom field values and the cover, count attachments; write custom field changes to `task_activity` |
 | `project_fields_before`, `project_fields_after` | project_fields | Check the options and the limit; remove a deleted field or option from the tasks |
 | `task_attachments_before`, `task_attachments_after` | task_attachments | Check the file and take its size and type; delete the file with its row, and write the history |
-| `task_comments_after` | task_comments (after insert) | Pushes to the assignee and reporter |
+| `task_comments_after` | task_comments (after insert) | Notifies people mentioned, and pushes to the assignees and reporter. `task_comments_after_edit` runs it for an edit, for newly mentioned people only |
 | `tasks_archived_guard`, `task_comments_archived_guard` (`archived_project_guard`) | tasks, task_comments (before insert/update/delete) | Refuse a client's writes while the project is archived. Security invoker and limited to the `authenticated`/`anon` roles, so security definer RPCs (`remove_project_member`, `remove_member`) and cascades from deleting the project still work. [20261224050000_p3_projects.sql](../supabase/migrations/20261224050000_p3_projects.sql) |
 | `task_comments_before_update` | task_comments | Pins `task_id`/`user_id`/`created_at`, stamps `edited_at` |
 | `projects_guard` | projects (before update) | Pins `company_id`/`created_by`/`created_at`, forbids key changes, protects `next_number` from direct updates, checks the lead is a member |
@@ -478,6 +480,8 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [Automation.tsx](../src/components/chat/Automation.tsx), [Reports.tsx](../src/components/chat/Reports.tsx): rules, templates and reports.
 - [20261231140000_task_details.sql](../supabase/migrations/20261231140000_task_details.sql): several assignees, start date, due time, reminders, label colors and checklists. Shared parts of the UI are in [TaskDetails.tsx](../src/components/chat/TaskDetails.tsx) and [mobile/components/TaskDetails.tsx](../mobile/components/TaskDetails.tsx)
 - [20261231150000_task_fields_files.sql](../supabase/migrations/20261231150000_task_fields_files.sql): custom fields, attachments and covers. The UI is in [TaskFields.tsx](../src/components/chat/TaskFields.tsx) and [TaskFiles.tsx](../src/components/chat/TaskFiles.tsx), and in the files of the same names in [mobile/components](../mobile/components).
+- [20261231160000_task_file_limit.sql](../supabase/migrations/20261231160000_task_file_limit.sql): the 1 MB limit for each attachment.
+- [20270101000000_task_comment_mentions.sql](../supabase/migrations/20270101000000_task_comment_mentions.sql): mentions in comments. The UI is in [TaskMentions.tsx](../src/components/chat/TaskMentions.tsx), and in the file of the same name in [mobile/components](../mobile/components).
 - [20261231100000_message_tasks.sql](../supabase/migrations/20261231100000_message_tasks.sql), [20261231110000_task_automation.sql](../supabase/migrations/20261231110000_task_automation.sql), [20261231120000_project_analytics.sql](../supabase/migrations/20261231120000_project_analytics.sql): tasks from messages, automation, reports.
 - [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.
 - [mobile/app/projects.tsx](../mobile/app/projects.tsx): the project list.
@@ -495,12 +499,12 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 ## Limitations and notes
 
 - **History covers status, priority, type, assignees, title, start date, due date and time, blocked, custom fields and attachments only.** Changes to the description, labels, checklists, cover, reminder, story points and position are not recorded.
-- **Comments are not saved under Activity** and are not emailed; they only push to the assignee and reporter.
+- **Comments are not saved under Activity** and are not emailed; they only push to the assignees and reporter. Mentions in them are saved.
 - **Templates, rules, reports and custom fields are managed on the web and desktop only.** Their notifications arrive on mobile too.
 - **Assignment emails ignore Do Not Disturb**, and there is no per-user email opt-out. Only the push is DND-gated.
 - **`reporter_id` is not pinned on update.** `tasks_before` protects `number`, `project_id` and `created_at`, but any project member could change `reporter_id` through the API. Because the reporter may delete a task, that could let a member gain delete rights on a task they didn't create.
 - Two people changing a task's assignees or labels at the same moment: the last one to save wins.
-- Comments are plain text. Mentions and attachments are not supported in descriptions or comments; files are attached to the task itself.
+- Comments are plain text apart from mentions. Descriptions have no mentions, and neither takes attachments; files are attached to the task itself.
 - Type is a label only; there is no epic → story hierarchy, no sprints and no custom statuses.
 - Project list counts (`ProjectList`, mobile `projects.tsx`) fetch every task row of every visible project with no limit (and the web list refetches them on every task change). Large companies could hit the PostgREST row cap, and the counts would then be incomplete.
 - My tasks shows at most 500 tasks per tab.

@@ -38,7 +38,7 @@ const FILTERS = ["has:link", "has:file", "type:image", "type:video", "type:pdf",
 export default function Search() {
   const C = useColors();
   const field = useField();
-  const { me, profiles, channels, memberships, channelTitle, plan } = useChat();
+  const { me, profiles, channels, memberships, superAdmin, channelTitle, plan } = useChat();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [results, setResults] = useState<Message[] | null>(null);
@@ -101,7 +101,7 @@ export default function Search() {
     ql && !/:/.test(ql) && query !== submitted
       ? [
           ...Object.values(channels)
-            .filter((c) => memberships[c.id] && channelTitle(c).toLowerCase().includes(ql))
+            .filter((c) => (memberships[c.id] || superAdmin) && channelTitle(c).toLowerCase().includes(ql))
             .slice(0, 5)
             .map((c) => ({ key: c.id, label: c.kind === "dm" ? channelTitle(c) : c.name, kind: c.kind, go: () => router.replace(`/c/${c.id}`), p: undefined })),
           ...Object.values(profiles)

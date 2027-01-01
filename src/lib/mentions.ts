@@ -1,6 +1,6 @@
 // Mentions in a message body: @username, or @Full Name as people often type it without picking from the list.
 // Full names are rewritten to @username so the stored body renders as a mention everywhere.
-// Keep in step with mobile/lib/format.ts (resolveMentions, mentionText, nameMentions).
+// Keep in step with mobile/lib/format.ts (resolveMentions, mentionText, nameMentions, mentionParts).
 
 type Person = { id: string; username: string; full_name?: string | null };
 
@@ -63,4 +63,21 @@ export function nameMentions(body: string, people: Person[]): string {
     return p ? `${pre}@${mentionText(p, people)}${token.slice(name.length)}` : m;
   });
   return resolveMentions(named, people).body === body ? named : body;
+}
+
+// A stored body cut at its mentions: plain text, and the person in place of each @username
+export function mentionParts<P extends Person>(body: string, people: P[]): (string | P)[] {
+  const byUsername = new Map(people.map((p) => [p.username.toLowerCase(), p]));
+  const parts: (string | P)[] = [];
+  let last = 0;
+  for (const m of body.matchAll(/(^|\s)@([\w.-]+)/g)) {
+    let name = m[2];
+    while (name && !byUsername.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
+    const p = byUsername.get(name.toLowerCase());
+    if (!p) continue;
+    const at = m.index! + m[1].length;
+    parts.push(body.slice(last, at), p);
+    last = at + 1 + name.length;
+  }
+  return [...parts, body.slice(last)];
 }

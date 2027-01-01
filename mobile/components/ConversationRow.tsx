@@ -23,7 +23,7 @@ export default function ConversationRow({ c, preview }: { c: Channel; preview?: 
   const other = c.kind === "dm" ? ((dmMembers[c.id] ?? []).find((id) => id !== uid) ?? uid) : null;
   // Your own DM stays pinned in the DM list, so it can't be closed
   const self = c.kind === "dm" && dmMembers[c.id]?.length === 1;
-  const closable = c.kind === "dm" && !self;
+  const closable = c.kind === "dm" && !self && !!memberships[c.id];
   return (
     <Pressable
       onPress={() => router.push(`/c/${c.id}`)}

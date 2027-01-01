@@ -17,7 +17,7 @@ this domain" message on the admin origin, and the platform RPCs return nothing o
 | --- | --- |
 | Admin origin (`NEXT_PUBLIC_ADMIN_URL`) | The standalone console: its own frame with a header ("Super admin" badge) and a left sidebar of sections. It stays there until the super admin clicks **Open** on a company, which switches to that company's normal workspace for the rest of the page session. |
 | Any origin, super admin with no current company | The same standalone console, instead of the onboarding screen. |
-| Inside a company workspace | A **Super admin** entry in the sidebar opens the console as a normal view: platform stat cards and chart at the top, then tabs for the sections. The Overview's plan breakdown and "most active companies" panels are only shown in the standalone layout. |
+| Inside a company workspace | A **Super admin** entry in the sidebar and the left rail. On the admin origin it goes back to the standalone console (unless a call is open); elsewhere it opens the console as a normal view: platform stat cards and chart at the top, then tabs for the sections. The Overview's plan breakdown and "most active companies" panels are only shown in the standalone layout. |
 | Mobile app | **You > Super admin** opens a screen with stats, the 30-day chart and four tabs: Companies, Users, Requests, Reports. |
 
 ### Sections
@@ -45,7 +45,8 @@ Super admins are treated as the owner of every company (`company_role()` returns
 every owner/admin check passes, so they can use Admin, change settings, remove members and so on. In the company they are
 currently viewing they can also read private channels and DMs and see the profiles of its members, even without being a
 member. The web and mobile stores load every channel of the current company for a super admin so any of them can be
-opened, while the sidebar still lists only the channels they belong to.
+opened, and the sidebar, DM list and quick search list all of them (and every project), not only the ones they belong to.
+Conversations they are not a member of are read-only and have no unread counts or message previews.
 
 ### How someone becomes a super admin
 

@@ -251,7 +251,7 @@ function Analytics() {
 
 function Members({ notify }: { notify: Notify }) {
   const C = useColors();
-  const { me, profiles, reload, plan } = useChat();
+  const { me, profiles, members, reload, plan } = useChat();
   const setRole = async (p: Profile, role: string) => {
     const { error } = await supabase.rpc("set_member_role", { p_user: p.id, p_role: role });
     notify(error ? friendlyError(error) : `${displayName(p)} is now ${role === "admin" ? "an admin" : role === "guest" ? "a guest" : "a member"}`, !!error);
@@ -259,7 +259,9 @@ function Members({ notify }: { notify: Notify }) {
   };
   return (
     <Card title="Members">
+      {/* A super admin viewing the company is in profiles too, but isn't one of its members */}
       {Object.values(profiles)
+        .filter((p) => members[p.id])
         .sort((a, b) => displayName(a).localeCompare(displayName(b)))
         .map((p) => (
           <View key={p.id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>

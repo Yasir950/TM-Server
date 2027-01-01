@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { supabase, displayName, fmtBytes, type Task, type TaskAttachment } from "@/lib/supabase";
 import { fileSize, storageName, timeOrDay } from "@/lib/format";
-import { LABEL_COLORS, TASK_FILES, canCover } from "@/lib/tasks";
+import { LABEL_COLORS, TASK_FILES, TASK_FILE_MAX, canCover } from "@/lib/tasks";
 import { ImageViewer, askConfirm, btnGhost, downloadAttachment, showAlert, useSignedUrl } from "../ui";
 import { Icon } from "../icons";
 import { promptUpgrade } from "./Upgrade";
@@ -94,12 +94,11 @@ export function Attachments({ task, files, reload, canManage, readOnly, onCover 
   };
   // Undefined once it is attached, or what went wrong
   const uploadOne = async (f: File): Promise<string | undefined> => {
-    const max = plan?.max_file_bytes;
-    if (max && f.size > max) return `${f.name} is ${fmtBytes(f.size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(max)}.`;
+    if (f.size > TASK_FILE_MAX) return `${f.name} is too large. Files on a task can be up to ${fmtBytes(TASK_FILE_MAX)}.`;
     const path = `${task.project_id}/${task.id}/${crypto.randomUUID()}/${storageName(f.name)}`;
     const up = await supabase.storage.from(TASK_FILES).upload(path, f, { contentType: f.type || "application/octet-stream" });
     if (up.error) {
-      // The file is within the plan's size, so what the database refuses is the workspace's storage (Storage passes on
+      // The file is within the size limit, so what the database refuses is the workspace's storage (Storage passes on
       // only the code). can_add_task_file() also refuses when the workspace is over its plan's member limit.
       if (/storage_full|code: 22023|row-level security|policy/i.test(up.error.message)) {
         if (plan?.id === "free") promptUpgrade("storage");
@@ -205,6 +204,7 @@ export function Attachments({ task, files, reload, canManage, readOnly, onCover 
             Attach files
           </button>
           <span className="text-xs text-zinc-400 pointer-coarse:hidden">or drop or paste them here</span>
+          <span className="text-xs text-zinc-400">(up to {fmtBytes(TASK_FILE_MAX)} each)</span>
           <input
             ref={picker}
             type="file"

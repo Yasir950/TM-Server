@@ -395,13 +395,13 @@ export function RemindersView() {
     </div>
   );
   return (
-    <ViewShell icon="clock" title="Reminders" subtitle="Or type /remind me in 20m <text> in any conversation">
+    <ViewShell icon="clock" title="Reminders" subtitle="Or type /remind in any conversation">
       {/* Ones set on Pro can still be completed or deleted; new ones and snoozing need Pro */}
-      {plan && !plan.reminders ? <Locked title="Reminders">Set reminders for yourself, or type /remind me in 20m in any conversation.</Locked> : <NewReminder onAdded={load} />}
+      {plan && !plan.reminders ? <Locked title="Reminders">Set reminders for yourself, or type /remind in any conversation.</Locked> : <NewReminder onAdded={load} />}
       {error && <p className="text-sm text-red-600">{error}</p>}
       <ScheduledList />
       {!items && <CardSkeleton count={3} />}
-      {items?.length === 0 && <EmptyState icon="clock" text="No reminders. Add one above, or type /remind me tomorrow Review the report in any conversation." />}
+      {items?.length === 0 && <EmptyState icon="clock" text="No reminders. Add one above, or type /remind in any conversation." />}
       {upcoming.map(row)}
       {done.length > 0 && <div className="pt-4 text-xs font-semibold tracking-wide text-zinc-400 uppercase">Completed</div>}
       {done.map(row)}
@@ -453,7 +453,7 @@ function NewReminder({ onAdded }: { onAdded: () => void }) {
 }
 
 export function QuickSwitcher({ onClose }: { onClose: () => void }) {
-  const { me, channels, memberships, profiles, channelTitle, setActive, reload, unread } = useChat();
+  const { me, superAdmin, channels, memberships, profiles, channelTitle, setActive, reload, unread } = useChat();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   // Focus stays inside while open and goes back to whatever had it before (read before the autoFocus input takes it)
@@ -466,14 +466,14 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
     const term = q.toLowerCase();
     const news = (id: string) => (memberships[id]?.muted ? (unread[id]?.mentions ?? 0) : (unread[id]?.unread ?? 0));
     const convs: Option[] = Object.values(channels)
-      .filter((c) => memberships[c.id] && !c.archived && channelTitle(c).toLowerCase().includes(term))
+      .filter((c) => (memberships[c.id] || superAdmin) && !c.archived && channelTitle(c).toLowerCase().includes(term))
       // Muted conversations count only their mentions, as in the sidebar: their plain unread don't rank or show here
       .sort((a, b) => news(b.id) - news(a.id))
       .map((c) => ({
         key: c.id,
         label: channelTitle(c),
         icon: <ChannelIcon kind={c.kind} size={15} />,
-        hint: memberships[c.id].muted
+        hint: memberships[c.id]?.muted
           ? unread[c.id]?.mentions
             ? `${unread[c.id].mentions} ${unread[c.id].mentions === 1 ? "mention" : "mentions"} · muted`
             : "Muted"
@@ -498,7 +498,7 @@ export function QuickSwitcher({ onClose }: { onClose: () => void }) {
           }))
       : [];
     return [...convs, ...people].slice(0, 12);
-  }, [q, channels, memberships, profiles, channelTitle, unread, me.id, setActive, reload]);
+  }, [q, superAdmin, channels, memberships, profiles, channelTitle, unread, me.id, setActive, reload]);
 
   const choose = (o?: Option) => {
     if (!o) return;
