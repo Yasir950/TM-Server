@@ -28,10 +28,10 @@ import { CommentText, MentionInput, useMentionable } from "./TaskMentions";
 import { nameMentions, resolveMentions } from "@/lib/mentions";
 import { appHref } from "@/lib/domains";
 import { suggestTask, taskFromMessage } from "@/lib/message-task";
-import { columnTint, datesLabel, dueLabel, dueSort, historyField, overdue, type TaskDates } from "@/lib/tasks";
+import { cardTint, columnTint, datesLabel, dueLabel, dueSort, historyField, overdue, type TaskDates } from "@/lib/tasks";
 import { AssigneePicker, AssigneeStack, assigneeNames, ChecklistCount, Checklists, DatesFields, LabelChip, Labels, Markdown, MarkdownEditor, useChecklists } from "./TaskDetails";
 import { FieldChips, ProjectFields, TaskFields } from "./TaskFields";
-import { AttachmentCount, Attachments, CoverPicker, TaskCover } from "./TaskFiles";
+import { AttachmentCount, Attachments, CardColorPicker, CoverPicker, TaskCover } from "./TaskFiles";
 import { ProjectAutomation } from "./Automation";
 import { TaskLinks } from "./Integrations";
 
@@ -804,6 +804,7 @@ function TaskCard({ project, task, dragging, onDragStart, onDragEnd }: { project
       }}
       onDragEnd={onDragEnd}
       onClick={() => openTask(task.id)}
+      style={{ background: cardTint(task.card_color) }}
       className={`tm-raised block w-full overflow-hidden rounded-xl bg-tm-card p-3 text-left transition hover:ring-2 hover:ring-tm-blue/20 ${dragging ? "opacity-40" : ""}`}
     >
       <TaskCover task={task} className="-mx-3 -mt-3 mb-2.5 h-28" color="!h-8" />
@@ -964,7 +965,7 @@ function TaskTable({
         </thead>
         <tbody>
           {rows.map((t) => (
-            <tr key={t.id} className="group border-b border-tm-line/70 transition hover:bg-tm-surface">
+            <tr key={t.id} style={{ background: cardTint(t.card_color) }} className="group border-b border-tm-line/70 transition hover:bg-tm-surface">
               <td className="px-2 py-2">
                 <span className="flex items-center gap-1.5">
                   <TypeIcon type={t.type} />
@@ -1305,6 +1306,8 @@ export function TaskDialog() {
   const key = `${project.key}-${task.number}`;
   // An archived project's tasks are read-only here as on its board; the database refuses changes as well
   const readOnly = project.archived;
+  // The lead too, whatever their role in the project (tasks_card_color_guard() checks it)
+  const canColor = canManage || project.lead_id === me.id;
   const canDelete = (canManage || task.reporter_id === me.id) && !readOnly;
 
   const save = async (patch: Partial<Task>) => {
@@ -1500,6 +1503,11 @@ export function TaskDialog() {
             <Field label="Cover">
               <CoverPicker task={task} onChange={save} />
             </Field>
+            {canColor && (
+              <Field label="Task color">
+                <CardColorPicker value={task.card_color} onChange={(card_color) => save({ card_color })} />
+              </Field>
+            )}
             <TaskFields project={project} task={task} onSet={saveField} />
           </fieldset>
           <div className="space-y-0.5 border-t border-tm-line pt-3 text-xs text-zinc-400">

@@ -5,13 +5,13 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
 import { supabase, displayName, webAppUrl, type FieldValue, type Project, type ProjectField, type Task, type TaskActivity, type TaskAttachment, type TaskComment, type TaskStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { PRIORITIES, STATUSES, TYPES, canManage, dayText, historyField, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
+import { PRIORITIES, STATUSES, TYPES, canColorTasks, canManage, dayText, historyField, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
 import Choice from "@/components/Choice";
 import { AssigneePicker, Checklists, DatesFields, Labels, Markdown, SavingInput, useChecklists } from "@/components/TaskDetails";
 import { CommentText, MentionInput, useMentionable } from "@/components/TaskMentions";
 import { nameMentions, resolveMentions } from "@/lib/format";
 import { TaskFields } from "@/components/TaskFields";
-import { Attachments, CoverPicker, TaskCover } from "@/components/TaskFiles";
+import { Attachments, CardColorPicker, CoverPicker, TaskCover } from "@/components/TaskFiles";
 import { Avatar, Empty, GhostButton, Label, Segmented, TapText, useColors, useField } from "@/components/ui";
 import { Icon } from "@/components/Icon";
 import { taskError } from "@/lib/format";
@@ -291,6 +291,7 @@ export default function TaskScreen() {
       <Labels project={project} canManage={manage} value={task.labels} onChange={(labels) => save({ labels })} />
       <TaskFields project={project} task={task} onSet={saveField} />
       <CoverPicker task={task} onChange={save} />
+      {canColorTasks(me, project) && <CardColorPicker value={task.card_color} onChange={(card_color) => save({ card_color })} />}
       <View>
         <Label>Description</Label>
         {/* Formatted until it is tapped; a draft that isn't saved yet stays open */}

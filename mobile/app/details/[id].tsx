@@ -115,9 +115,11 @@ export default function Details() {
         },
       },
     ]);
-  // The channel's creator while in it, unless the owner turned that off, and the owner and admins. The owner can only be
+  // As the server has it: only while in the channel, and not as a guest
+  const isCreator = !!mem && channel.created_by === uid && me.role === "member";
+  // The channel's creator, unless the owner turned that off, and the owner and admins. The owner can only be
   // removed from public channels, if they allowed it (remove_channel_member() checks all of it too).
-  const manages = isAdmin(me) || (!!mem && channel.created_by === uid && me.role === "member" && can(me, company, "remove_from_channels"));
+  const manages = isAdmin(me) || (isCreator && can(me, company, "remove_from_channels"));
   const canRemove = (m: string) => !isDM && !general && manages && m !== uid && (profiles[m]?.role !== "owner" || (channel.kind === "public" && can(me, company, "remove_owner")));
   const removePerson = (m: string) =>
     Alert.alert(
@@ -149,7 +151,7 @@ export default function Details() {
         },
       },
     ]);
-  // Owner and admins (delete_channel() checks too)
+  // The channel's creator, and the owner and admins (delete_channel() checks too)
   const remove = () =>
     Alert.alert(`Delete #${channel.name}?`, "This permanently deletes the channel for everyone, with every message and file in it. This can't be undone. Archive it instead to keep the history.", [
       { text: "Cancel", style: "cancel" },
@@ -260,7 +262,7 @@ export default function Details() {
             {channel.kind === "public" && !general && mem && <GhostButton icon="lock" title="Make private" onPress={makePrivate} />}
             {!isDM && !general && <GhostButton icon="archive" title={channel.archived ? "Unarchive" : "Archive"} onPress={archive} />}
             {!isDM && !general && mem && <GhostButton title="Leave channel" danger onPress={leave} />}
-            {!isDM && !general && isAdmin(me) && <GhostButton icon="trash-2" title="Delete channel" danger onPress={remove} />}
+            {!isDM && !general && (isAdmin(me) || isCreator) && <GhostButton icon="trash-2" title="Delete channel" danger onPress={remove} />}
           </>
         )}
         {tab === "members" && (

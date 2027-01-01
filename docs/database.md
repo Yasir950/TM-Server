@@ -39,6 +39,8 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261231160000_task_file_limit](../supabase/migrations/20261231160000_task_file_limit.sql) | Files on tasks can be up to 1 MB |
 | [20270101000000_task_comment_mentions](../supabase/migrations/20270101000000_task_comment_mentions.sql) | Mentions in task comments |
 | [20270101010000_board_column_colors](../supabase/migrations/20270101010000_board_column_colors.sql) | Board column colors |
+| [20270101020000_channel_creator_deletes](../supabase/migrations/20270101020000_channel_creator_deletes.sql) | A channel's creator can delete it |
+| [20270101030000_task_card_colors](../supabase/migrations/20270101030000_task_card_colors.sql) | Task colors |
 
 ## Tables by domain
 
@@ -120,7 +122,7 @@ Typical patterns: channel-scoped tables use `can_read` / `is_member`; company-sc
 | `create_company`, `switch_company`, `find_company`, `request_join`, `review_join`, `leave_company`, `delete_company` | Company lifecycle |
 | `invite_members`, `create_invite_link`, `accept_invite`, `invite_info`, `revoke_invite`, `pending_invites`, `claim_invite_emails` | Invitations |
 | `set_member_role`, `set_member_status`, `remove_member`, `transfer_ownership`, `company_directory` | Member management |
-| `create_channel`, `delete_channel` (20261231050000), `remove_channel_member` (20261231090000), `get_or_create_dm`, `convert_dm_to_channel`, `toggle_pin` | Channels and messages |
+| `create_channel`, `delete_channel` (20270101020000), `remove_channel_member` (20261231090000), `get_or_create_dm`, `convert_dm_to_channel`, `toggle_pin` | Channels and messages |
 | `unread_counts`, `channel_previews`, `my_threads`, `thread_unreads`, `follows_thread` | Sidebar and threads |
 | `fire_reminders`, `apply_retention`, `fire_meetings` | Background jobs (also callable by clients for their own data) |
 | `schedule_meeting`, `respond_meeting`, `cancel_meeting` | Meetings |
