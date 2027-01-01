@@ -4,6 +4,7 @@ import { Fragment, useCallback, useState } from "react";
 import { supabase, companyHeaders, isAdmin } from "@/lib/supabase";
 import { Modal, btn, btnGhost } from "../ui";
 import { Icon } from "../icons";
+import { setAdminTab } from "./adminTab";
 import { useChat } from "./store";
 
 // AI summary of a conversation, or of one thread when threadId is given. Errors come back as readable text.
@@ -53,7 +54,7 @@ function AiUpgradeNote({ feature }: { feature: string }) {
         {feature} {feature.endsWith("s") ? "are" : "is"} part of the Pro plan. {admin ? "Upgrade in Admin > Plan to turn it on for everyone." : "Ask an owner or admin to upgrade your company."}
       </p>
       {admin && (
-        <button className={btn} onClick={() => setView("admin")}>
+        <button className={btn} onClick={() => (setAdminTab("plan"), setView("admin"))}>
           Open Admin
         </button>
       )}

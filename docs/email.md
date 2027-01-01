@@ -131,7 +131,7 @@ Setup steps (from [.env.example](../.env.example)):
 
 ## Limitations and notes
 
-- No unsubscribe links or preference centre; the digest footer points to Admin > Activity tracking.
+- No unsubscribe links or preference centre; the digest footer points to Admin > Tracking.
 - No delivery tracking, bounces handling or retry queue; failures are only logged on the server.
 - `CONTACT_EMAIL` falls back to a hard-coded personal address if unset; set it explicitly in production.
 - Auth templates must be kept in sync by hand between the repo and the Supabase dashboard.

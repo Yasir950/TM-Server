@@ -5,6 +5,7 @@ import { supabase, displayName, friendlyError, isAdmin, type Project, type TaskP
 import { calendarDate } from "@/lib/format";
 import { askConfirm, btn, btnGhost, input, inputBase, showAlert } from "../ui";
 import { Icon } from "../icons";
+import { AdminCard } from "./AdminCard";
 import { useChat } from "./store";
 import { PRIORITIES, STATUSES, TYPES } from "./Projects";
 
@@ -242,9 +243,11 @@ export function WorkspaceAutomation({ notify }: { notify: (s: string, error?: bo
   const zone = settings && !zones.includes(settings.timezone) ? [settings.timezone, ...zones] : zones;
 
   return (
-    <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
-      <h2 className="text-sm font-semibold text-zinc-500">Task automation</h2>
-      <p className="mt-0.5 mb-2 text-xs text-zinc-400">These rules cover every project. Rules for one project, task templates and repeating tasks are in that project&apos;s settings. Managers are a project&apos;s lead and admins. Being assigned a task always notifies.</p>
+    <AdminCard
+      icon="checkSquare"
+      title="Task automation"
+      hint={<>These rules cover every project. Rules for one project, task templates and repeating tasks are in that project&apos;s settings. Managers are a project&apos;s lead and admins. Being assigned a task always notifies.</>}
+    >
       <ul className="divide-y divide-tm-line">
         {rules?.map((r) => <RuleRow key={r.id} rule={r} templates={[]} canEdit onChanged={reload} />)}
         {rules?.length === 0 && <li className="py-2 text-sm text-zinc-400">No rules yet</li>}
@@ -282,7 +285,7 @@ export function WorkspaceAutomation({ notify }: { notify: (s: string, error?: bo
           <p className="text-xs text-zinc-400">Reports go to workspace admins and project admins, in the app and by email, for the projects they manage.</p>
         </div>
       )}
-    </section>
+    </AdminCard>
   );
 }
 

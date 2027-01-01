@@ -5,6 +5,7 @@ import { friendlyError, supabase } from "@/lib/supabase";
 import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { Modal, btn, btnGhost, showAlert } from "../ui";
 import { Icon } from "../icons";
+import { setAdminTab } from "./adminTab";
 import { useChat } from "./store";
 
 // The moments a Free workspace reaches a cap: what happened, and what Pro changes about it
@@ -55,6 +56,7 @@ function Actions({ onDone, children }: { onDone?: () => void; children?: React.R
     );
   const upgrade = () => {
     localStorage.setItem("tm-plan-intent", "pro");
+    setAdminTab("plan");
     setView("admin");
     window.dispatchEvent(new Event("tm-plan-ask"));
     onDone?.();
@@ -139,7 +141,7 @@ export function PlanBanner() {
   return (
     <div role="status" className={`flex shrink-0 items-center gap-3 px-4 py-2 text-sm ${state === "grace" ? "bg-red-600 text-white" : "bg-tm-blue-light text-tm-blue-dark"}`}>
       <span className="min-w-0 flex-1">{text}</span>
-      <button className="shrink-0 font-semibold underline" onClick={() => setView("admin")}>
+      <button className="shrink-0 font-semibold underline" onClick={() => (setAdminTab("plan"), setView("admin"))}>
         {state === "grace" ? "Update card" : "See plan"}
       </button>
       {state !== "grace" && (

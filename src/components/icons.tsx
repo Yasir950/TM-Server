@@ -1,5 +1,32 @@
 // Stroke icons drawn on a 24px grid (Lucide style), inlined so no icon package is needed
 const paths = {
+  palette: (
+    <>
+      <path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4.5 4H15a2 2 0 0 0-1.5 3.3c.9 1 .2 2.7-1.5 2.7Z" />
+      <path d="M7.5 12.5h.01M9 8h.01M14 6.8h.01M17.5 10h.01" />
+    </>
+  ),
+  chart: <path d="M4 20V10m5.3 10V4m5.4 16v-7M20 20V7" />,
+  creditCard: (
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M2 10h20M6 15h4" />
+    </>
+  ),
+  database: (
+    <>
+      <ellipse cx="12" cy="5" rx="8" ry="3" />
+      <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5" />
+      <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+    </>
+  ),
+  pipette: (
+    <>
+      <path d="m2 22 1-1h3l9-9" />
+      <path d="M3 21v-3l9-9" />
+      <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
+    </>
+  ),
   panelLeft: (
     <>
       <rect x="3" y="3" width="18" height="18" rx="2" />

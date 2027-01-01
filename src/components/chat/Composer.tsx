@@ -10,6 +10,7 @@ import { Avatar, EmojiPopover } from "../ui";
 import { Icon, type IconName } from "../icons";
 import { promptUpgrade } from "./Upgrade";
 import { pickFromDrive, useDrive } from "./Integrations";
+import { setAdminTab } from "./adminTab";
 import { useChat } from "./store";
 import { CHANNEL_ONLY, COMMANDS, runCommand } from "./commands";
 import { draftKey as draftKeyFor, readDraft, writeDraft } from "./drafts";
@@ -447,6 +448,7 @@ function ComposerBox({ channelId, parentId, placeholder, onSent, onTyping, alsoS
                         className="font-medium text-tm-blue hover:underline"
                         onClick={() => {
                           setAiMenu(false);
+                          setAdminTab("plan");
                           setView("admin");
                         }}
                       >

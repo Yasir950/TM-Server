@@ -10,7 +10,7 @@ in the web app, which the desktop app loads. The feature is gated to the Pro pla
 
 ### Owners and admins
 
-**Admin > Activity tracking** (`TrackingSettingsCard`) is shown as a "Locked" upsell card when the plan lacks
+**Admin > Tracking** (`TrackingSettingsCard`) is shown as a "Locked" upsell card when the plan lacks
 `employee_tracking`. On Pro it offers:
 
 | Setting | Options | Default |

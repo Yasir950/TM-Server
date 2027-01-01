@@ -9,6 +9,11 @@
 @theme inline {
   --color-tm-navy: var(--tm-navy); /* Wordmark navy */
   --color-tm-rail: var(--tm-rail); /* App chrome: top bar, rail, sidebar */
+  /* What sits on the chrome. The --tm-* ones are set only for a workspace with its own color (lib/brand-color.ts) */
+  --color-tm-on-rail: var(--tm-on-rail, #ffffff); /* Text and icons */
+  --color-tm-rail-muted: var(--tm-rail-muted, rgb(255 255 255 / 0.7)); /* Quieter text and icons */
+  --color-tm-rail-tint: var(--tm-rail-tint, #ffffff); /* Laid over at 10-20%: hovered and active buttons, hairlines */
+  --color-tm-rail-accent: var(--tm-rail-accent, #00c4ed); /* Focus ring */
   --color-tm-brand: var(--tm-brand); /* Brand blue: icons, indicators, graphics; never white body text on it */
   --color-tm-blue: var(--tm-blue); /* Primary: buttons, links, active text */
   --color-tm-blue-dark: var(--tm-blue-dark); /* Primary hover */
@@ -156,30 +161,32 @@
   background-color: #b91c1c;
 }
 
-/* The navy sidebar (both modes): white names, #C7CBF0 secondary text, white overlays for hover and active rows */
+/* The sidebar (both modes): navy with white names, #C7CBF0 secondary text and white overlays for hover and active rows,
+   or the workspace's own color with what lib/brand-color.ts works out for it */
 .tm-sidebar {
-  --tm-card: rgb(255 255 255 / 0.14);
-  --tm-surface: rgb(255 255 255 / 0.08);
-  --tm-line: rgb(255 255 255 / 0.14);
-  --tm-blue: #8cc4ff;
-  --tm-blue-dark: #ffffff;
-  --tm-blue-light: rgb(255 255 255 / 0.12);
-  --tm-on-blue: #06182e;
-  --tm-ink: #ffffff;
+  --tm-card: color-mix(in srgb, var(--tm-rail-tint, #fff) 14%, transparent);
+  --tm-surface: color-mix(in srgb, var(--tm-rail-tint, #fff) 8%, transparent);
+  --tm-line: color-mix(in srgb, var(--tm-rail-tint, #fff) 14%, transparent);
+  --tm-blue: var(--tm-rail-link, #8cc4ff);
+  --tm-blue-dark: var(--tm-on-rail, #ffffff);
+  --tm-blue-light: color-mix(in srgb, var(--tm-rail-tint, #fff) 12%, transparent);
+  --tm-on-blue: var(--tm-rail-on-link, #06182e);
+  --tm-cyan: var(--tm-rail-accent, #00c4ed);
+  --tm-ink: var(--tm-on-rail, #ffffff);
   --tm-ring: var(--tm-rail);
-  --tm-focus: #00c4ed;
-  --color-zinc-50: rgb(255 255 255 / 0.05);
-  --color-zinc-100: rgb(255 255 255 / 0.08);
-  --color-zinc-200: rgb(255 255 255 / 0.16);
-  --color-zinc-300: rgb(255 255 255 / 0.3);
-  --color-zinc-400: #c7cbf0;
-  --color-zinc-500: #c7cbf0;
-  --color-zinc-600: #e4e6f8;
-  --color-zinc-700: #ffffff;
-  --color-zinc-800: #ffffff;
-  --color-zinc-900: #ffffff;
+  --tm-focus: var(--tm-rail-accent, #00c4ed);
+  --color-zinc-50: color-mix(in srgb, var(--tm-rail-tint, #fff) 5%, transparent);
+  --color-zinc-100: color-mix(in srgb, var(--tm-rail-tint, #fff) 8%, transparent);
+  --color-zinc-200: color-mix(in srgb, var(--tm-rail-tint, #fff) 16%, transparent);
+  --color-zinc-300: color-mix(in srgb, var(--tm-rail-tint, #fff) 30%, transparent);
+  --color-zinc-400: var(--tm-rail-muted, #c7cbf0);
+  --color-zinc-500: var(--tm-rail-muted, #c7cbf0);
+  --color-zinc-600: var(--tm-on-rail, #e4e6f8);
+  --color-zinc-700: var(--tm-on-rail, #ffffff);
+  --color-zinc-800: var(--tm-on-rail, #ffffff);
+  --color-zinc-900: var(--tm-on-rail, #ffffff);
   background: var(--tm-rail);
-  color: #ffffff;
+  color: var(--tm-on-rail, #ffffff);
 }
 
 body {
@@ -362,13 +369,13 @@ html:has(.tm-screen) {
 /* Navy chrome: a faint white thumb instead of the grey one */
 .tm-sidebar *,
 .tm-sidebar {
-  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+  scrollbar-color: color-mix(in srgb, var(--tm-rail-tint, #fff) 18%, transparent) transparent;
 }
 .tm-sidebar ::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.18);
+  background: color-mix(in srgb, var(--tm-rail-tint, #fff) 18%, transparent);
 }
 .tm-sidebar ::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.32);
+  background: color-mix(in srgb, var(--tm-rail-tint, #fff) 32%, transparent);
 }
 
 @keyframes tm-fade-up {

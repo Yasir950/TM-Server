@@ -8,16 +8,15 @@ import { signOut } from "@/lib/push";
 import { exportWorkspace } from "@/lib/export";
 import { useCustomEmoji } from "@/lib/emoji";
 import { LoadingScreen, Logo, Modal, askConfirm, btn, btnGhost, input, inputBase } from "../ui";
+import { brandVars } from "@/lib/brand-color";
+import { ColorPicker } from "../ColorPicker";
+import { Icon } from "../icons";
+import { AdminCard } from "./AdminCard";
+import type { AdminTab } from "./adminTab";
+import { CompanyLogo } from "./Company";
 import { useChat } from "./store";
 import { Locked } from "./Locked";
 
-const Card = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
-  <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
-    <h2 className="text-sm font-semibold text-zinc-500">{title}</h2>
-    {hint && <p className="mt-0.5 mb-3 text-xs text-zinc-400">{hint}</p>}
-    {children}
-  </section>
-);
 const select = "rounded-lg border border-tm-line bg-tm-card px-2 py-2 text-sm";
 type Notify = (s: string, error?: boolean) => void;
 
@@ -165,7 +164,8 @@ export function SecurityGate({ children }: { children: React.ReactNode }) {
 
 // Admin cards ---------------------------------------------------------------
 
-export function ProAdminCards({ notify }: { notify: Notify }) {
+// The Pro cards of one section of Admin (Admin.tsx)
+export function ProAdminCards({ section, notify }: { section: AdminTab; notify: Notify }) {
   const { me, company, plan, reload } = useChat();
   if (!company || !plan) return null;
   const owner = me.role === "owner";
@@ -177,11 +177,11 @@ export function ProAdminCards({ notify }: { notify: Notify }) {
   };
   return (
     <>
-      {plan.roles ? <Permissions company={company} owner={owner} save={save} /> : <Locked title="Roles and permissions">Make people admins or guests, and choose who can create channels, invite, remove members and change settings. On Free, everyone except the owner has the same permissions.</Locked>}
-      {plan.two_factor ? <SignInRules company={company} owner={owner} save={save} /> : <Locked title="Sign-in security">Require two-step sign-in, or sign-in with Google or Microsoft, for everyone in the workspace.</Locked>}
-      {plan.branding ? <Branding company={company} save={save} /> : <Locked title="Branding">Show your own logo and color in the app instead of Workchime&apos;s.</Locked>}
-      {plan.custom_emoji ? <EmojiCard notify={notify} /> : <Locked title="Custom emoji">Add your own emoji for messages and reactions.</Locked>}
-      {plan.data_export || (owner && plan.state === "downgraded") ? <ExportCard notify={notify} /> : <Locked title="Data export">Download the workspace&apos;s channels, messages and files.</Locked>}
+      {section === "members" && (plan.roles ? <Permissions company={company} owner={owner} save={save} /> : <Locked title="Roles and permissions">Make people admins or guests, and choose who can create channels, invite, remove members and change settings. On Free, everyone except the owner has the same permissions.</Locked>)}
+      {section === "security" && (plan.two_factor ? <SignInRules company={company} owner={owner} save={save} /> : <Locked title="Sign-in security">Require two-step sign-in, or sign-in with Google or Microsoft, for everyone in the workspace.</Locked>)}
+      {section === "branding" && (plan.branding ? <Branding company={company} save={save} /> : <Locked title="Branding">Show your own logo and color in the app instead of Workchime&apos;s.</Locked>)}
+      {section === "branding" && (plan.custom_emoji ? <EmojiCard notify={notify} /> : <Locked title="Custom emoji">Add your own emoji for messages and reactions.</Locked>)}
+      {section === "data" && (plan.data_export || (owner && plan.state === "downgraded") ? <ExportCard notify={notify} /> : <Locked title="Data export">Download the workspace&apos;s channels, messages and files.</Locked>)}
     </>
   );
 }
@@ -189,8 +189,8 @@ export function ProAdminCards({ notify }: { notify: Notify }) {
 function Permissions({ company, owner, save }: { company: Company; owner: boolean; save: (p: Partial<Company>) => void }) {
   const p = company.permissions ?? {};
   const row = (label: string, value: string, options: [string, string][], onChange: (v: string) => void) => (
-    <label key={label} className="flex items-center gap-3 py-1.5 text-sm">
-      <span className="flex-1">{label}</span>
+    <label key={label} className="flex flex-col gap-1.5 py-1.5 text-sm sm:flex-row sm:items-center sm:gap-3">
+      <span className="sm:flex-1">{label}</span>
       <select className={select} value={value} disabled={!owner} onChange={(e) => onChange(e.target.value)}>
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
@@ -199,14 +199,14 @@ function Permissions({ company, owner, save }: { company: Company; owner: boolea
   const set = (k: string) => (v: string) => save({ permissions: { ...p, [k]: v } });
   const admins: [string, string][] = [["admin", "Owner and admins"], ["owner", "Owner only"]];
   return (
-    <Card title="Roles and permissions" hint={`Give people a role under Members. Guests only see the channels they're added to.${owner ? "" : " Only the owner can change this."}`}>
+    <AdminCard icon="settings" title="Roles and permissions" hint={`Give people a role in the list below. Guests only see the channels they're added to.${owner ? "" : " Only the owner can change this."}`}>
       {row("Create channels", p.create_channels ?? "member", [["member", "Everyone except guests"], ...admins], set("create_channels"))}
       {row("Invite people", company.members_can_invite ? "member" : "admin", [["member", "Everyone except guests"], admins[0]], (v) => save({ members_can_invite: v === "member" }))}
       {row("Remove and deactivate members", p.remove_members ?? "admin", admins, set("remove_members"))}
       {row("Remove people from channels", p.remove_from_channels ?? "member", [["member", "Channel creator, owner and admins"], admins[0]], set("remove_from_channels"))}
       {row("Remove the owner from public channels", p.remove_owner ?? "owner", [["owner", "Not allowed"], ["member", "Anyone who can remove people"]], set("remove_owner"))}
       {row("Change workspace settings", p.change_settings ?? "admin", admins, set("change_settings"))}
-    </Card>
+    </AdminCard>
   );
 }
 
@@ -220,7 +220,7 @@ function SignInRules({ company, owner, save }: { company: Company; owner: boolea
   };
   const providers = SSO.concat(company.require_sso && !SSO.includes(company.require_sso) ? [company.require_sso] : []);
   return (
-    <Card title="Sign-in security" hint={owner ? "Applies to every member, on every device." : "Only the owner can change this."}>
+    <AdminCard icon="lock" title="Sign-in security" hint={owner ? "Applies to every member, on every device." : "Only the owner can change this."}>
       <label className="flex items-center gap-2 py-1.5 text-sm">
         <input type="checkbox" disabled={!owner} checked={company.require_2fa} onChange={(e) => (e.target.checked ? turnOn() : save({ require_2fa: false }, "Two-step sign-in is no longer required"))} />
         Require two-step sign-in (authenticator app)
@@ -246,28 +246,51 @@ function SignInRules({ company, owner, save }: { company: Company; owner: boolea
           <TwoStep onDone={() => (setVerify(false), save({ require_2fa: true }, "Two-step sign-in is now required"))} />
         </Modal>
       )}
-    </Card>
+    </AdminCard>
   );
 }
 
-// White text on the color has to stay readable (WCAG AA, 4.5:1)
-export function readableOnWhite(hex: string) {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5;
-}
+// Starting points for the workspace color; any other works too (lib/brand-color.ts)
+const BRAND_PRESETS: [string, string][] = [
+  ["#0b105f", "Navy"],
+  ["#0563ce", "Blue"],
+  ["#0e7490", "Teal"],
+  ["#166534", "Green"],
+  ["#b91c1c", "Red"],
+  ["#6d28d9", "Purple"],
+  ["#fbbf24", "Amber"],
+  ["#dbeafe", "Sky"],
+];
 
 function Branding({ company, save }: { company: Company; save: (p: Partial<Company>, ok?: string) => void }) {
   const [color, setColor] = useState(company.brand_color ?? "#0b105f");
-  const ok = readableOnWhite(color);
   return (
-    <Card title="Branding" hint="Your name, logo and color, shown to members instead of Workchime's. Name and logo are under Company.">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <input type="color" aria-label="Workspace color" value={color} onChange={(e) => setColor(e.target.value)} className="h-9 w-14 cursor-pointer rounded-lg border border-tm-line bg-tm-card" />
-        <button className={btn} disabled={!ok || color === company.brand_color} onClick={() => save({ brand_color: color }, "Color saved")}>Save color</button>
-        {company.brand_color && <button className={btnGhost} onClick={() => save({ brand_color: null }, "Color reset")}>Reset</button>}
-        {!ok && <span className="text-xs text-red-600">Pick a darker color so white text stays readable on it.</span>}
+    <AdminCard icon="palette" title="Branding" hint="Your name, logo and color, shown to members instead of Workchime's. Name and logo are under Company.">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-4">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <ColorPicker label="Workspace color" value={color} onChange={setColor} presets={BRAND_PRESETS} />
+          <button className={btn} disabled={color === company.brand_color} onClick={() => save({ brand_color: color }, "Color saved")}>Save color</button>
+          {company.brand_color && <button className={btnGhost} onClick={() => (setColor("#0b105f"), save({ brand_color: null }, "Color reset"))}>Reset</button>}
+        </div>
+        <BrandPreview company={company} color={color} />
       </div>
-    </Card>
+    </AdminCard>
+  );
+}
+
+// The sidebar in the color being picked, before it is saved
+function BrandPreview({ company, color }: { company: Company; color: string }) {
+  const row = "flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs";
+  return (
+    <div role="img" aria-label="Preview of the sidebar in this color" style={brandVars(color) as React.CSSProperties} className="tm-sidebar w-full max-w-xs rounded-xl border border-tm-line p-3">
+      <div className="mb-2 flex items-center gap-2 px-1">
+        <CompanyLogo company={company} size={24} />
+        <span className="truncate text-sm font-semibold">{company.name}</span>
+      </div>
+      <div className={`${row} bg-tm-card font-semibold shadow-[inset_3px_0_0_var(--tm-cyan)]`}><Icon name="hash" size={14} /> general</div>
+      <div className={`${row} text-zinc-600`}><Icon name="hash" size={14} className="text-zinc-400" /> announcements</div>
+      <div className={`${row} text-zinc-400`}><Icon name="plus" size={14} /> Browse channels</div>
+    </div>
   );
 }
 
@@ -296,7 +319,7 @@ function EmojiCard({ notify }: { notify: Notify }) {
     await reload();
   };
   return (
-    <Card title="Custom emoji" hint="Type :name: in a message, or pick one as a reaction.">
+    <AdminCard icon="smile" title="Custom emoji" hint="Type :name: in a message, or pick one as a reaction.">
       <div className="flex flex-wrap gap-2">
         {Object.entries(emoji).map(([n, url]) => (
           <span key={n} className="flex items-center gap-1.5 rounded-lg bg-tm-surface px-2 py-1 text-xs">
@@ -322,14 +345,14 @@ function EmojiCard({ notify }: { notify: Notify }) {
         <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Emoji image" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="max-w-56 text-xs" />
         <button className={btn} disabled={busy || !file || !/^[a-z0-9_+-]{2,32}$/.test(clean)}>{busy ? "Adding…" : "Add"}</button>
       </form>
-    </Card>
+    </AdminCard>
   );
 }
 
 function ExportCard({ notify }: { notify: Notify }) {
   const [status, setStatus] = useState<string | null>(null);
   return (
-    <Card title="Data export" hint="A ZIP with the members, channels and messages as JSON, and a list of files with download links that work for 7 days. Direct messages are left out, except your own. Every export is recorded.">
+    <AdminCard icon="download" title="Data export" hint="A ZIP with the members, channels and messages as JSON, and a list of files with download links that work for 7 days. Direct messages are left out, except your own. Every export is recorded.">
       <button
         className={btn}
         disabled={status !== null}
@@ -346,7 +369,7 @@ function ExportCard({ notify }: { notify: Notify }) {
       >
         {status ?? "Export data"}
       </button>
-    </Card>
+    </AdminCard>
   );
 }
 

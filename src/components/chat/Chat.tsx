@@ -303,8 +303,8 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
 
   return (
     <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar" : ""} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
-      {/* Lines up over the 64px rail on desktop */}
-      <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:border-r md:border-white/10 md:shadow-[1px_0_1px_rgb(0_0_0/0.3)]">
+      {/* Lines up over the 64px rail on desktop. Its divider covers the bar's own margins too, so it meets the rail's in one line */}
+      <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:after:absolute md:after:-inset-y-2 md:after:right-0 md:after:w-px md:after:bg-tm-rail-tint/15">
         <Mark size={32} className="rounded-[25%]" animated />
       </span>
       <div className="min-w-0 shrink-0 sm:max-w-[38vw] sm:shrink md:w-56 md:max-w-none md:shrink-0">
@@ -312,10 +312,10 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
       </div>
       {/* History arrows are desktop chrome; phones go back with each screen's own back button */}
       <div className="hidden shrink-0 items-center md:flex">
-        <button type="button" onClick={goBack} disabled={!canGoBack} title="Go back" aria-label="Go back" className="flex h-8 w-7 items-center justify-center rounded-md text-white/55 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent">
+        <button type="button" onClick={goBack} disabled={!canGoBack} title="Go back" aria-label="Go back" className="flex h-8 w-7 items-center justify-center rounded-md text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail disabled:cursor-not-allowed disabled:text-tm-on-rail/40 disabled:hover:bg-transparent">
           <Icon name="arrowLeft" size={18} />
         </button>
-        <button type="button" onClick={goForward} disabled={!canGoForward} title="Go forward" aria-label="Go forward" className="flex h-8 w-7 items-center justify-center rounded-md text-white/55 transition hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:text-white/25 disabled:hover:bg-transparent">
+        <button type="button" onClick={goForward} disabled={!canGoForward} title="Go forward" aria-label="Go forward" className="flex h-8 w-7 items-center justify-center rounded-md text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail disabled:cursor-not-allowed disabled:text-tm-on-rail/40 disabled:hover:bg-transparent">
           <Icon name="arrowRight" size={18} />
         </button>
       </div>
@@ -326,14 +326,14 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
         aria-label={sidebarOpen ? "Hide conversations sidebar" : "Show conversations sidebar"}
         aria-expanded={sidebarOpen}
         aria-controls="conversation-sidebar"
-        className="relative z-10 hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/65 transition hover:bg-white/10 hover:text-white md:flex"
+        className="relative z-10 hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail md:flex"
       >
         <Icon name="panelLeft" size={18} className={sidebarOpen ? "" : "rotate-180"} />
       </button>
       {/* The input drops its own outline (it would sit inside the pill), so the pill carries the keyboard focus ring:
           cyan, which shows against the navy bar where the usual focus blue barely did */}
       <form
-        className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-white transition focus-within:bg-tm-card focus-within:text-zinc-900 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-tm-cyan"
+        className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-tm-rail-tint/15 bg-tm-rail-tint/10 px-2.5 py-1 text-tm-on-rail transition focus-within:bg-tm-card focus-within:text-zinc-900 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-tm-rail-accent"
         onSubmit={(e) => {
           e.preventDefault();
           if (q.trim()) setView("search", q.trim());
@@ -347,7 +347,7 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
           placeholder="Search messages  ·  from:@name  in:#channel  has:link"
           aria-label="Search messages"
           aria-keyshortcuts="Control+G Meta+G"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-current placeholder:opacity-60"
+          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-current placeholder:opacity-80"
         />
         {/* The chip names this box's own shortcut. It used to say "Ctrl K" and open the conversation switcher, which
             isn't search; the switcher keeps Ctrl/Cmd+K and its own button */}
@@ -361,7 +361,7 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
         title={`Jump to a conversation (${MOD_KEY} K)`}
         aria-label="Jump to a conversation"
         aria-keyshortcuts="Control+K Meta+K"
-        className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/65 transition hover:bg-white/10 hover:text-white md:flex"
+        className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-md text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail md:flex"
       >
         <Icon name="messages" size={18} />
       </button>
@@ -374,7 +374,7 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
       )}
       {windowControls && (
         <div className="tm-desktop-window-controls fixed right-0 top-0 z-50 flex h-7 items-stretch">
-          <button type="button" onClick={() => windowControls.minimize()} title="Minimize" aria-label="Minimize window" className="flex w-[34px] items-center justify-center text-white/75 transition hover:bg-white/10 hover:text-white">
+          <button type="button" onClick={() => windowControls.minimize()} title="Minimize" aria-label="Minimize window" className="flex w-[34px] items-center justify-center text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail">
             <Icon name="windowMinimize" size={11} />
           </button>
           <button
@@ -382,11 +382,11 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
             onClick={() => windowControls.toggleMaximize()}
             title={maximized ? "Restore" : "Maximize"}
             aria-label={maximized ? "Restore window" : "Maximize window"}
-            className="flex w-[34px] items-center justify-center text-white/75 transition hover:bg-white/10 hover:text-white"
+            className="flex w-[34px] items-center justify-center text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail"
           >
             <Icon name={maximized ? "windowRestore" : "windowMaximize"} size={11} />
           </button>
-          <button type="button" onClick={() => windowControls.close()} title="Close" aria-label="Close window" className="flex w-[34px] items-center justify-center text-white/75 transition hover:bg-red-600 hover:text-white">
+          <button type="button" onClick={() => windowControls.close()} title="Close" aria-label="Close window" className="flex w-[34px] items-center justify-center text-tm-rail-muted transition hover:bg-red-600 hover:text-white">
             <Icon name="x" size={13} />
           </button>
         </div>
@@ -478,12 +478,12 @@ function ProfileMenu({ placement }: { placement: "header" | "rail" }) {
           aria-haspopup="true"
           aria-expanded={menu}
           title="Profile and preferences"
-          className={placement === "rail" ? "flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-white/10" : "tm-hit flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-white/10"}
+          className={placement === "rail" ? "flex h-9 w-9 items-center justify-center rounded-xl transition hover:bg-tm-rail-tint/10" : "tm-hit flex items-center gap-2 rounded-xl px-2 py-1 transition hover:bg-tm-rail-tint/10"}
         >
-          {placement === "header" && status && <span title={status.text}>{status.emoji || <Icon name="messages" size={16} className="text-white/80" />}</span>}
+          {placement === "header" && status && <span title={status.text}>{status.emoji || <Icon name="messages" size={16} className="text-tm-rail-muted" />}</span>}
           {placement === "header" && dnd && (
             <span title={dndTitle(me)}>
-              <Icon name="moon" size={16} className="text-white/80" />
+              <Icon name="moon" size={16} className="text-tm-rail-muted" />
             </span>
           )}
           <Avatar profile={me} size={30} online />
@@ -582,7 +582,7 @@ function ThemeToggle() {
       onClick={() => setThemePref(dark ? "light" : "dark")}
       title={label}
       aria-label={label}
-      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white/70 transition hover:bg-white/10 hover:text-white md:mt-auto md:mb-2 md:flex"
+      className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-tm-rail-muted transition hover:bg-tm-rail-tint/10 hover:text-tm-on-rail md:mt-auto md:mb-2 md:flex"
     >
       <Icon name={dark ? "sun" : "moon"} size={20} />
     </button>
@@ -710,7 +710,7 @@ function Rail({ tab, onTab, className, tracked }: { tab: Tab; onTab: (t: Tab, cl
       {/* Bottom tab bar on phones, left rail from md up */}
       <nav
         aria-label="Main"
-        className={`${className} relative z-10 shrink-0 justify-around gap-0.5 overflow-hidden bg-tm-rail px-0.5 md:overflow-x-hidden md:overflow-y-auto md:px-0 border-t border-white/10 md:border-t-0 md:border-r md:shadow-[1px_0_1px_rgb(0_0_0/0.3)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
+        className={`${className} relative z-10 shrink-0 justify-around gap-0.5 overflow-hidden bg-tm-rail px-0.5 md:overflow-x-hidden md:overflow-y-auto md:px-0 border-t border-tm-rail-tint/15 md:border-t-0 md:border-r pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] md:w-16 md:flex-col md:items-center md:justify-start md:gap-1 md:pt-3 md:pb-1`}
       >
         <RailButton active={!railView && tab === "home"} onClick={() => tabTo("home")} icon="home" label="Home" dot={homeUnread} />
         <RailButton active={!railView && tab === "dms"} onClick={() => tabTo("dms")} icon="dms" label="DMs" count={dmUnread} />
@@ -731,7 +731,7 @@ const RailButton = ({ active, onClick, icon, label, count, dot }: { active: bool
   <button onClick={onClick} title={label} aria-current={active ? "page" : undefined} className="group flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl text-[10px] font-semibold min-[400px]:text-[11px] md:min-h-[52px] md:flex-none">
     <span
       className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition min-[400px]:h-10 min-[400px]:w-10 md:h-9 md:w-9 ${
-        active ? "bg-white/20 text-white" : "text-white/70 group-hover:bg-white/10 group-hover:text-white"
+        active ? "bg-tm-rail-tint/20 text-tm-on-rail" : "text-tm-rail-muted group-hover:bg-tm-rail-tint/10 group-hover:text-tm-on-rail"
       }`}
     >
       <Icon name={icon} size={20} />
@@ -742,12 +742,12 @@ const RailButton = ({ active, onClick, icon, label, count, dot }: { active: bool
       )}
       {/* Read out with the label, as the count is; the bare dot said nothing to a screen reader */}
       {!count && dot && (
-        <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-tm-card" style={railRing}>
+        <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-tm-on-rail" style={railRing}>
           <span className="sr-only">New messages</span>
         </span>
       )}
     </span>
-    <span className={`max-w-full truncate text-center leading-3 md:max-w-14 md:overflow-visible md:text-[9px] md:whitespace-normal ${active ? "text-white" : "text-white/70 group-hover:text-white"}`}>{label}</span>
+    <span className={`max-w-full truncate text-center leading-3 md:max-w-14 md:overflow-visible md:text-[9px] md:whitespace-normal ${active ? "text-tm-on-rail" : "text-tm-rail-muted group-hover:text-tm-on-rail"}`}>{label}</span>
   </button>
 );
 
@@ -790,7 +790,7 @@ function DmList({ onNew }: { onNew: () => void }) {
       <PanelHeader
         title="Direct messages"
         action={
-          <button onClick={onNew} title="New message" aria-label="New message" className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-tm-card hover:text-white">
+          <button onClick={onNew} title="New message" aria-label="New message" className="rounded-lg p-1.5 text-zinc-500 transition hover:bg-tm-card hover:text-tm-on-rail">
             <Icon name="plus" size={18} />
           </button>
         }
@@ -857,7 +857,7 @@ function DmList({ onNew }: { onNew: () => void }) {
                   onClick={() => closeDm(c.id)}
                   title="Close conversation"
                   aria-label={`Close conversation with ${channelTitle(c)}`}
-                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-white"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-tm-on-rail"
                 >
                   <Icon name="x" size={14} />
                 </button>
@@ -1052,7 +1052,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
       aria-hidden={collapsed}
       inert={collapsed}
       style={{ "--sidebar-width": `${width}px` } as React.CSSProperties}
-      className={`${className} tm-sidebar w-full shrink-0 flex-col overflow-hidden px-2 pt-3 md:border-r md:border-white/10 md:p-2 ${
+      className={`${className} tm-sidebar w-full shrink-0 flex-col overflow-hidden px-2 pt-3 md:border-r md:border-tm-rail-tint/10 md:p-2 ${
         resizing ? "transition-none" : "transition-[width,flex-basis] duration-200 ease-in-out"
       } ${collapsed ? "md:w-0 md:basis-0 md:border-0 md:p-0" : "md:w-[var(--sidebar-width)] md:basis-[var(--sidebar-width)]"}`}
     >
@@ -1113,7 +1113,7 @@ function Sidebar({ tab, className, collapsed, width, resizing }: { tab: Tab; cla
           <SidebarProjects renderSection={(children, onAdd) => <Section title="Projects" onAdd={onAdd}>{children}</Section>} />
           <Section title="Channels" onAdd={can(me, company, "create_channels") ? () => setModal("create") : undefined} whenCollapsed={rooms.filter(stillShown).map(renderItem)}>
             {rooms.map(renderItem)}
-            <button onClick={() => setModal("browse")} className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-tm-surface hover:text-white">
+            <button onClick={() => setModal("browse")} className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-500 transition hover:bg-tm-surface hover:text-tm-on-rail">
               + Browse channels
             </button>
           </Section>
@@ -1143,7 +1143,7 @@ const NavButton = ({ active, onClick, icon, label, badge }: { active: boolean; o
     onClick={onClick}
     aria-current={active ? "page" : undefined}
     className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-[15px] transition md:py-1.5 ${
-      active ? "bg-tm-card font-semibold text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : badge ? "font-bold text-zinc-900 hover:bg-tm-surface" : "text-zinc-600 hover:bg-tm-surface"
+      active ? "bg-tm-card font-semibold text-tm-on-rail shadow-[inset_3px_0_0_var(--tm-cyan)]" : badge ? "font-bold text-zinc-900 hover:bg-tm-surface" : "text-zinc-600 hover:bg-tm-surface"
     }`}
   >
     <span className="flex w-5 justify-center">
@@ -1173,7 +1173,7 @@ function Section({ title, onAdd, children, whenCollapsed }: { title: string; onA
           {title}
         </button>
         {onAdd && (
-          <button onClick={onAdd} className="rounded-md px-1.5 text-base leading-none transition hover:bg-tm-card hover:text-white" title={`Add to ${title.toLowerCase()}`} aria-label={`Add to ${title.toLowerCase()}`}>
+          <button onClick={onAdd} className="rounded-md px-1.5 text-base leading-none transition hover:bg-tm-card hover:text-tm-on-rail" title={`Add to ${title.toLowerCase()}`} aria-label={`Add to ${title.toLowerCase()}`}>
             +
           </button>
         )}
@@ -1205,7 +1205,7 @@ function Item({ id, icon, label, status, onClose }: { id: string; icon: React.Re
         onClick={() => setActive(id)}
         aria-current={active ? "page" : undefined}
         className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition md:py-1.5 ${
-          active ? "bg-tm-card text-white shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-600 hover:bg-tm-surface"
+          active ? "bg-tm-card text-tm-on-rail shadow-[inset_3px_0_0_var(--tm-cyan)]" : "text-zinc-600 hover:bg-tm-surface"
         } ${muted && !active ? "opacity-50" : ""} ${onClose ? "group-hover:pr-8 group-has-[:focus-visible]:pr-8" : ""}`}
       >
         <span className="flex w-5 shrink-0 justify-center text-zinc-400">{icon}</span>
@@ -1238,7 +1238,7 @@ function Item({ id, icon, label, status, onClose }: { id: string; icon: React.Re
             </span>
           )}
           {!active && !muted && threadReplies && !u?.unread && (
-            <span className="h-2 w-2 shrink-0 rounded-full bg-white" title="New replies in threads you follow">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-tm-on-rail" title="New replies in threads you follow">
               <span className="sr-only">New replies in threads you follow</span>
             </span>
           )}
@@ -1250,7 +1250,7 @@ function Item({ id, icon, label, status, onClose }: { id: string; icon: React.Re
           onClick={onClose}
           title="Close conversation"
           aria-label={`Close conversation with ${label}`}
-          className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-white"
+          className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-1 invisible text-zinc-400 transition group-hover:visible group-has-[:focus-visible]:visible hover:bg-tm-card hover:text-tm-on-rail"
         >
           <Icon name="x" size={13} />
         </button>

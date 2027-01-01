@@ -27,16 +27,30 @@ so every admin/owner check passes for them.
 The view itself does no permission check. Every action is enforced in Postgres (RPCs raising `admins only`, or RLS
 policies based on `is_admin()` / `is_company_admin()`), so a non-admin who reached the view would get errors, not data.
 
-### Sections, in page order (web)
+### Sections (web)
 
-1. **Plan** card ([Plan.tsx](../src/components/chat/Plan.tsx)): plan name and price, upgrade request, usage meters.
-2. **Analytics**: four counters and two charts.
-3. **Members**: role selector per member.
-4. **Message retention** (Pro only).
-5. **Activity tracking** settings ([Tracking.tsx](../src/components/chat/Tracking.tsx) `TrackingSettingsCard`,
-   documented in [Employee tracking](employee-tracking.md)).
-6. **Workflow Builder**.
-7. **Data loss prevention** and **Events API** side by side (Pro only).
+A small bar of tabs at the top of the page (the sidebar stays beside it), one section at a time ([Admin.tsx](../src/components/chat/Admin.tsx) `TABS`):
+
+| Tab | What is there |
+|---|---|
+| Overview | four counters, two charts, and a link to open reports when there are any |
+| Plan | plan, billing and usage meters ([Plan.tsx](../src/components/chat/Plan.tsx)) |
+| Members | roles and permissions, and a role selector per member |
+| Security | reports (the tab shows how many are open), sign-in rules, data loss prevention |
+| Branding | workspace color with a preview, custom emoji |
+| Data | message and file retention, data export |
+| Tracking | activity tracking settings ([Employee tracking](employee-tracking.md)) |
+| Automation | Workflow Builder, task automation |
+| Integrations | connected tools, Events API |
+
+The open tab is kept in [adminTab.ts](../src/components/chat/adminTab.ts), outside the page: a button elsewhere calls
+`setAdminTab("plan")` and then `setView("admin")` to open the right one, and coming back to Admin returns to the last.
+
+### Workspace color
+
+Any color can be picked. [brand-color.ts](../src/lib/brand-color.ts) works out what sits on it in the top bar, rail and
+sidebar: white or black text, whichever reads better, with quieter text, row highlights and accents to match, so text is
+always at least 4.5:1. Without a color, the navy defaults in `globals.css` apply.
 
 Results of every action are shown in a single notice (the `notice` state) floating at the bottom of the window, so
 it is visible wherever the page is scrolled; it fades after a few seconds.
