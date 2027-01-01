@@ -327,8 +327,8 @@ export function WorkspacePicker() {
       {/* shrink-0: with overflow-hidden, a short window would otherwise squeeze the card and cut off its last row */}
       <div className="tm-raised mt-8 w-full max-w-lg shrink-0 overflow-hidden rounded-2xl border border-tm-line bg-tm-card">
         {/* The app's navy chrome (top bar, rail, sidebar) heads the list */}
-        <div className="bg-tm-rail px-5 py-3 text-sm text-white/70">
-          Workspaces for <b className="text-white">{email}</b>
+        <div className="bg-tm-rail px-5 py-3 text-sm text-tm-rail-muted">
+          Workspaces for <b className="text-tm-on-rail">{email}</b>
         </div>
         <ul className="divide-y divide-tm-line">
           {companies.map((c) => {
@@ -430,14 +430,14 @@ export function CompanySwitcher() {
   const elsewhere = others.some((c) => companyUnread[c.id]?.unread || companyUnread[c.id]?.mentions);
   return (
     <div className="relative min-w-0" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
-      <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-white/10">
+      <button onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} className="flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-tm-rail-tint/10">
         <span className="relative shrink-0">
           <CompanyLogo company={company} size={32} />
           {elsewhere && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-tm-rail" aria-label="New activity in another workspace" />}
         </span>
         {/* Phones show just the logo: the name would truncate to nothing beside the search field */}
-        <span className="hidden truncate text-lg font-semibold text-white sm:inline">{company?.name}</span>
-        <Icon name="chevronDown" size={16} className="shrink-0 text-white/60" />
+        <span className="hidden truncate text-lg font-semibold text-tm-on-rail sm:inline">{company?.name}</span>
+        <Icon name="chevronDown" size={16} className="shrink-0 text-tm-rail-muted" />
       </button>
       {open && (
         <div className="tm-pop tm-float absolute top-10 left-0 z-40 w-64 max-w-[calc(100vw-1rem)] rounded-2xl bg-tm-card p-2 text-sm" onMouseLeave={() => setOpen(false)}>

@@ -5,6 +5,7 @@ import { supabase, companyHeaders, displayName, friendlyError, isAdmin, type Tas
 import { calendarDate, dayLabel, plural, timeOf } from "@/lib/format";
 import { askConfirm, btn, btnGhost, showAlert } from "../ui";
 import { Icon } from "../icons";
+import { AdminCard } from "./AdminCard";
 import { useChat } from "./store";
 
 // Google Calendar, Google Drive and GitHub (docs/integrations.md): the Admin card, each person's calendar in Meetings,
@@ -177,8 +178,7 @@ export function IntegrationsCard({ notify }: { notify: (s: string, error?: boole
     .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
 
   return (
-    <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
-      <h2 className="text-sm font-semibold text-zinc-500">Integrations</h2>
+    <AdminCard icon="link" title="Integrations" hint="Connect the tools your team already uses.">
       <div className="divide-y divide-tm-line">
         {settings &&
           PROVIDERS.map((p) => {
@@ -263,7 +263,7 @@ export function IntegrationsCard({ notify }: { notify: (s: string, error?: boole
             );
           })}
       </div>
-    </section>
+    </AdminCard>
   );
 }
 

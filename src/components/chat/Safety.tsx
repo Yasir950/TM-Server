@@ -114,12 +114,13 @@ type Report = {
 };
 
 // One company's reports (the Admin page), or without companyId every company's (Super admin)
-export function Reports({ companyId, notify }: { companyId?: string; notify: (text: string, error?: boolean) => void }) {
+// onOpen: told how many are open, each time they load
+export function Reports({ companyId, notify, onOpen }: { onOpen?: (open: number) => void; companyId?: string; notify: (text: string, error?: boolean) => void }) {
   const [rows, setRows] = useState<Report[] | null>(null);
   const [showDone, setShowDone] = useState(false);
   const load = useCallback(
-    () => supabase.rpc("list_reports", { p_company: companyId ?? null }).then(({ data, error }) => (error ? (setRows([]), notify(friendlyError(error), true)) : setRows((data as Report[]) ?? []))),
-    [companyId, notify],
+    () => supabase.rpc("list_reports", { p_company: companyId ?? null }).then(({ data, error }) => (error ? (setRows([]), notify(friendlyError(error), true)) : (setRows((data as Report[]) ?? []), onOpen?.(((data as Report[]) ?? []).filter((r) => !r.resolved_at).length)))),
+    [companyId, notify, onOpen],
   );
   useEffect(() => {
     load();

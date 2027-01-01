@@ -21,7 +21,8 @@ export function MobileBack({ onClick }: { onClick?: () => void }) {
   );
 }
 
-export function ViewShell({ icon, title, subtitle, action, children }: { icon: IconName; title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode }) {
+// nav: a bar that stays under the header while the page scrolls; page: which of its pages is open, each starting at the top
+export function ViewShell({ icon, title, subtitle, action, nav, page, children }: { icon: IconName; title: string; subtitle?: string; action?: React.ReactNode; nav?: React.ReactNode; page?: string; children: React.ReactNode }) {
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-tm-line px-3 md:px-6">
@@ -31,7 +32,8 @@ export function ViewShell({ icon, title, subtitle, action, children }: { icon: I
         {subtitle && <span className="hidden truncate text-sm text-zinc-400 sm:inline">{subtitle}</span>}
         {action && <span className="ml-auto shrink-0">{action}</span>}
       </header>
-      <div className="tm-fade flex-1 space-y-2 overflow-y-auto p-3 md:p-6">{children}</div>
+      {nav}
+      <div key={page} className={`tm-fade flex-1 space-y-2 overflow-y-auto p-3 md:p-6 ${nav ? "bg-tm-page" : ""}`}>{children}</div>
     </>
   );
 }

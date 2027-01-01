@@ -80,7 +80,7 @@ The channel header (web: the title button, which opens the About tab, or the mem
 
 - The person who created the channel (while they are in it, and not a guest) and the workspace owner and admins (only the owner on Free) can remove someone from it in the **Members** tab, after a confirmation. It calls `remove_channel_member(p_channel, p_user)` ([channel_removal_settings](../supabase/migrations/20261231090000_channel_removal_settings.sql)); the audit log records `member.removed`.
 - It isn't available in DMs or `#general`, or for yourself (use **Leave channel**). The workspace owner can't be removed from private channels, nor from public ones unless they allow it.
-- The owner has two settings for this on Pro, in **Admin > Roles and permissions** on web and desktop (stored in `companies.permissions`; Free uses the defaults):
+- The owner has two settings for this on Pro, in **Admin > Members** on web and desktop (stored in `companies.permissions`; Free uses the defaults):
   - **Remove people from channels** (`remove_from_channels`): the channel's creator, owner and admins (default), or only the owner and admins.
   - **Remove the owner from public channels** (`remove_owner`): not allowed (default), or anyone who can remove people from the channel.
 - The removed person's lists reload at once. A private channel becomes unavailable to them until a member adds them back; a public one they can join again. Their messages stay.

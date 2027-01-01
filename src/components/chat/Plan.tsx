@@ -5,6 +5,8 @@ import { supabase, companyHeaders, fmtBytes, isAdmin, type Plan } from "@/lib/su
 import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { btn, btnGhost } from "../ui";
 import { Icon } from "../icons";
+import { AdminCard } from "./AdminCard";
+import { setAdminTab } from "./adminTab";
 import { useChat } from "./store";
 import { useStartTrial } from "./Upgrade";
 
@@ -52,6 +54,7 @@ export function PlanIntent() {
     url.searchParams.delete("billing");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     if (!isAdmin(me)) return;
+    setAdminTab("plan");
     setView("admin");
     if (back === "success") {
       for (const s of [1, 3, 6, 12, 25]) {
@@ -65,6 +68,7 @@ export function PlanIntent() {
   useEffect(() => {
     if (localStorage.getItem("tm-plan-intent") !== "pro" || !plan) return;
     if (plan.id !== "free" || !isAdmin(me)) return localStorage.removeItem("tm-plan-intent");
+    setAdminTab("plan");
     setView("admin");
   }, [me, plan, setView]);
   return null;
@@ -186,11 +190,10 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
   };
 
   return (
-    <section ref={card} className="rounded-2xl border border-tm-line bg-tm-card p-5">
+    <AdminCard ref={card} icon="creditCard" title="Plan">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-[10rem] flex-1">
-          <h2 className="text-sm font-semibold text-zinc-500">Plan</h2>
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+          <p className="flex flex-wrap items-baseline gap-x-2">
             <span className="text-2xl font-semibold">{state === "trial" ? "Pro trial" : plan.name}</span>
             <span className="text-sm whitespace-nowrap text-zinc-500">
               {plan.id === "free" ? "$0 forever" : state === "trial" ? "free, no card needed" : plan.complimentary ? "complimentary" : `$${PRO_PRICE} / user / month or $${PRO_PRICE_YEARLY} / year`}
@@ -303,6 +306,6 @@ export default function PlanCard({ notify }: { notify: (s: string, error?: boole
           </span>
         ))}
       </div>
-    </section>
+    </AdminCard>
   );
 }

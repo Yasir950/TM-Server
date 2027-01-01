@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase, type Workflow } from "@/lib/supabase";
 import { btn, input, inputBase } from "../ui";
+import { AdminCard } from "./AdminCard";
 import { useChat } from "./store";
 import { usageChanged } from "./Plan";
 import { Locked } from "./Locked";
@@ -14,34 +15,22 @@ const EVENTS = ["message.posted", "channel.created", "member.joined"];
 const select = "rounded-lg border border-tm-line bg-tm-card px-2 py-2 text-sm";
 const remove = "text-xs text-zinc-400 hover:text-red-600";
 
-const Card = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
-  <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
-    <h2 className="text-sm font-semibold text-zinc-500">{title}</h2>
-    {hint && <p className="mt-0.5 mb-3 text-xs text-zinc-400">{hint}</p>}
-    {children}
-  </section>
-);
 
-// Phase 3 admin cards: Workflow Builder, DLP, Events API
+// Workflow Builder, DLP and the Events API, each in its own section of Admin.
 // DLP and the Events API need a plan that includes them (Admin > Plan)
-export default function AdminPlatform({ notify }: { notify: (s: string, error?: boolean) => void }) {
+type Notify = (s: string, error?: boolean) => void;
+
+export function DlpCard({ notify }: { notify: Notify }) {
   const { plan } = useChat();
-  return (
-    <>
-      <Workflows notify={notify} />
-      <div className="grid gap-2 lg:grid-cols-2">
-        {plan?.dlp ? <Dlp notify={notify} /> : <Locked title="Data loss prevention">Block or redact sensitive content like card numbers before it&apos;s posted.</Locked>}
-        {plan?.events_api ? (
-          <Events notify={notify} />
-        ) : (
-          <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>
-        )}
-      </div>
-    </>
-  );
+  return plan?.dlp ? <Dlp notify={notify} /> : <Locked title="Data loss prevention">Block or redact sensitive content like card numbers before it&apos;s posted.</Locked>;
 }
 
-function Workflows({ notify }: { notify: (s: string, error?: boolean) => void }) {
+export function EventsCard({ notify }: { notify: Notify }) {
+  const { plan } = useChat();
+  return plan?.events_api ? <Events notify={notify} /> : <Locked title="Events API">Send signed callbacks to your own systems when messages are posted, channels are created or people join.</Locked>;
+}
+
+export function Workflows({ notify }: { notify: Notify }) {
   const { channels, memberships } = useChat();
   const rooms = Object.values(channels).filter((c) => c.kind !== "dm" && !c.archived && memberships[c.id]);
   const [list, setList] = useState<Workflow[]>([]);
@@ -71,7 +60,7 @@ function Workflows({ notify }: { notify: (s: string, error?: boolean) => void })
   };
 
   return (
-    <Card title="Workflow Builder" hint="Automatic replies in channels you belong to. Use {user} to mention whoever triggered the workflow.">
+    <AdminCard icon="zap" title="Workflow Builder" hint="Automatic replies in channels you belong to. Use {user} to mention whoever triggered the workflow.">
       <ul className="mb-3 divide-y divide-tm-line text-sm">
         {list.map((w) => (
           <li key={w.id} className="flex items-center gap-3 py-2">
@@ -109,11 +98,11 @@ function Workflows({ notify }: { notify: (s: string, error?: boolean) => void })
           Add workflow
         </button>
       </div>
-    </Card>
+    </AdminCard>
   );
 }
 
-function Dlp({ notify }: { notify: (s: string, error?: boolean) => void }) {
+function Dlp({ notify }: { notify: Notify }) {
   const [rules, setRules] = useState<DlpRule[]>([]);
   const [f, setF] = useState({ name: "", pattern: "", action: "block" });
   const load = () => supabase.from("dlp_rules").select("*").order("created_at").then(({ data }) => setRules(data ?? []));
@@ -129,7 +118,7 @@ function Dlp({ notify }: { notify: (s: string, error?: boolean) => void }) {
   };
 
   return (
-    <Card title="Data loss prevention" hint="Messages matching a pattern (case-insensitive regex) are blocked or have the match redacted.">
+    <AdminCard icon="ban" title="Data loss prevention" hint="Messages matching a pattern (case-insensitive regex) are blocked or have the match redacted.">
       <ul className="mb-3 divide-y divide-tm-line text-sm">
         {rules.map((r) => (
           <li key={r.id} className="flex items-center gap-2 py-2">
@@ -156,11 +145,11 @@ function Dlp({ notify }: { notify: (s: string, error?: boolean) => void }) {
           Add
         </button>
       </div>
-    </Card>
+    </AdminCard>
   );
 }
 
-function Events({ notify }: { notify: (s: string, error?: boolean) => void }) {
+function Events({ notify }: { notify: Notify }) {
   const [subs, setSubs] = useState<Sub[]>([]);
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState<string[]>(["message.posted"]);
@@ -178,7 +167,7 @@ function Events({ notify }: { notify: (s: string, error?: boolean) => void }) {
   };
 
   return (
-    <Card title="Events API" hint="Events are POSTed as JSON to your HTTPS endpoint, signed with X-TM-Signature (hex HMAC-SHA256 of the body). Requires pg_net.">
+    <AdminCard icon="code" title="Events API" hint="Events are POSTed as JSON to your HTTPS endpoint, signed with X-TM-Signature (hex HMAC-SHA256 of the body). Requires pg_net.">
       <ul className="mb-3 divide-y divide-tm-line text-sm">
         {subs.map((s) => (
           <li key={s.id} className="py-2">
@@ -210,6 +199,6 @@ function Events({ notify }: { notify: (s: string, error?: boolean) => void }) {
           Subscribe
         </button>
       </div>
-    </Card>
+    </AdminCard>
   );
 }

@@ -10,6 +10,8 @@ import { enablePush, focusApp } from "@/lib/push";
 import { appPath } from "@/lib/domains";
 import { askConfirm, LoadingScreen, showAlert } from "../ui";
 import { promptUpgrade } from "./Upgrade";
+import { brandVars } from "@/lib/brand-color";
+import { setAdminTab } from "./adminTab";
 import { connectedMessage } from "./Integrations";
 import { emitResync, onResync } from "./useMessages";
 
@@ -293,8 +295,9 @@ export function ChatProvider({ session, children }: { session: Session; children
   useEffect(() => {
     if (!brandColor) return;
     const root = document.documentElement.style;
-    root.setProperty("--tm-rail", brandColor);
-    return () => void root.removeProperty("--tm-rail");
+    const vars = Object.entries(brandVars(brandColor));
+    for (const [name, value] of vars) root.setProperty(name, value);
+    return () => vars.forEach(([name]) => root.removeProperty(name));
   }, [brandColor]);
   const [needsPick, setNeedsPick] = useState(false);
   // Read by the realtime handlers, which outlive the render that set it
@@ -861,6 +864,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       }
       const connected = connectedMessage(params.get("connected") ?? "");
       if (connected) {
+        if (connected.view === "admin") setAdminTab("integrations");
         setView(connected.view);
         showAlert(connected.text, connected.title);
       }

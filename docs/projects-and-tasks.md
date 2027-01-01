@@ -157,7 +157,7 @@ Someone who leaves the project or the workspace is taken off its open tasks (`pr
 - `due_date` is the day. `due_at` is the exact time, when one was given; each person sees it in their own time zone.
 - The start date can't be after the due date.
 - The reminder goes to everyone assigned, or to the reporter when nobody is, in the app and as a push. It is sent once, and not for a finished task or an archived project. Changing the due date, time or reminder sets it again.
-- Without a due time, the reminder counts from the hour of the workspace's daily run (**Admin > Task automation**) on the due date. A later change to that hour or time zone doesn't move reminders already set.
+- Without a due time, the reminder counts from the hour of the workspace's daily run (**Admin > Automation**) on the due date. A later change to that hour or time zone doesn't move reminders already set.
 - `fire_task_reminders()` sends them every minute through pg_cron. Rules such as *due soon* are separate, so a task can get both.
 
 ### Label colors
@@ -201,7 +201,7 @@ Project settings > **Automation** (web and desktop):
 - **Templates** create one or more tasks at once: with *Create now*, on a schedule (daily, weekly or monthly, every N), or from a rule. Any project member can use one; project admins manage them.
 - **Rules** run when a task's status changes, it is blocked, it is due soon or it is overdue. They notify the assignee, reporter or managers (the project's lead and admins), in the app and optionally by email. A status rule can create tasks from a template instead.
 
-Rules for every project, the time and time zone of the daily run, and the weekly and monthly reports are in **Admin > Task automation**. Every workspace starts with three rules: one day before the due date → assignee; overdue → assignee and managers; status changes → reporter. Nobody is notified about their own change, and each due date is notified once.
+Rules for every project, the time and time zone of the daily run, and the weekly and monthly reports are in **Admin > Automation**. Every workspace starts with three rules: one day before the due date → assignee; overdue → assignee and managers; status changes → reporter. Nobody is notified about their own change, and each due date is notified once.
 
 The daily part is `run_task_automation()`, every 15 minutes through pg_cron, once a day per workspace from its chosen hour.
 

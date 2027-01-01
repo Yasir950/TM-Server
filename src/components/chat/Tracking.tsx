@@ -10,6 +10,8 @@ import { supabase, displayName, isAdmin, friendlyError, type Profile } from "@/l
 import { Avatar, Modal, askConfirm, showAlert, Skeleton, btn, btnGhost, inputBase } from "../ui";
 import { plural } from "@/lib/format";
 import { Icon } from "../icons";
+import { AdminCard } from "./AdminCard";
+import { setAdminTab } from "./adminTab";
 import { useChat } from "./store";
 import { EmptyState, ViewShell } from "./Views";
 import { Locked } from "./Locked";
@@ -218,12 +220,16 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string, error?: b
   };
 
   return (
-    <section className="rounded-2xl border border-tm-line bg-tm-card p-5">
-      <h2 className="mb-1 text-sm font-semibold text-zinc-500">Activity tracking</h2>
-      <p className="mb-4 text-xs text-zinc-400">
+    <AdminCard
+      icon="eye"
+      title="Activity tracking"
+      hint={
+        <>
         The Workchime desktop app takes a screenshot of each tracked member&apos;s screens while they&apos;re active. They&apos;re told, and the app shows it in the tray. Only owners and
         admins see the screenshots; members can see their own. Screenshots are never emailed. Check that tracking is allowed where your team works, and tell them before turning it on.
-      </p>
+        </>
+      }
+    >
       {!settings || !tracked ? (
         <Skeleton className="h-24 w-full" />
       ) : (
@@ -286,7 +292,7 @@ export function TrackingSettingsCard({ notify }: { notify: (s: string, error?: b
           </div>
         </div>
       )}
-    </section>
+    </AdminCard>
   );
 }
 
@@ -365,7 +371,7 @@ export default function TrackingView() {
       {admin && enabled === false && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900">
           <span className="flex-1">Tracking is off for your company. Turn it on and choose who is tracked in Admin.</span>
-          <button className={btnGhost} onClick={() => setView("admin")}>
+          <button className={btnGhost} onClick={() => (setAdminTab("tracking"), setView("admin"))}>
             Open Admin
           </button>
         </div>

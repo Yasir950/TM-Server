@@ -94,7 +94,7 @@ function projectReport(d: ProjectReport) {
     p.name,
     [`${p.completed} completed`, `${p.created} created`, `${p.done} of ${p.total} done`, p.overdue && `${p.overdue} overdue`, p.blocked && `${p.blocked} blocked`].filter(Boolean).join(" · "),
   ]);
-  const footer = `You're getting this because you manage projects in ${d.company}. Admins can turn reports off in Admin > Task automation.`;
+  const footer = `You're getting this because you manage projects in ${d.company}. Admins can turn reports off in Admin > Automation.`;
   const text = [d.heading, d.company, "", `${d.summary}.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open the report: ${url}`, "", footer].join("\n");
   return { subject: `${d.heading} (${d.company})`, text, html: renderEmail({ eyebrow: d.company, title: d.heading, intro: `${d.summary}.`, rows, button: { label: "Open report", url }, footer }) };
 }
@@ -127,7 +127,7 @@ function trackingDigest(d: TrackingDigest) {
     intro: "Active time recorded by the desktop app for the members you track. Screenshots are only viewable in the app.",
     rows,
     button: { label: "Open activity tracker", url },
-    footer: `You're getting this because you're an owner or admin of ${d.company} in ${APP_NAME}. Turn it off in Admin > Activity tracking.`,
+    footer: `You're getting this because you're an owner or admin of ${d.company} in ${APP_NAME}. Turn it off in Admin > Tracking.`,
   });
   return { subject, text, html };
 }
