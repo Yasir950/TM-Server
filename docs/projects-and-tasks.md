@@ -48,6 +48,7 @@ Opening a project shows `ProjectBoard`:
 - **Board mode**: four columns, *To do*, *In progress*, *In review* and *Done*, each with a count. From the `md` breakpoint up the columns share the available width (14-20rem each), so all four fit beside the sidebar; narrower than that, the board scrolls sideways. Cards show the title, up to 3 labels, the type icon, the key (struck through when done), the due date (red when overdue), the priority icon and the assignee avatar.
   - **Drag and drop** (HTML5 drag events) moves a card between columns and reorders it within a column. The new `position` is the midpoint between its neighbours in the *full* column, so cards hidden by a filter keep their order.
   - **Quick add** ("+ Create" at the foot of each column): type a title (up to 300 characters) and press Enter. The task is added to the end of that column and the field stays focused for the next title. Esc cancels.
+  - **Column colors**: project managers can give each column one of eight light backgrounds, or the default, with the palette button in its header. Everyone in the project sees them, on mobile too. My tasks, which spans projects, keeps the default.
 - **List mode** (`TaskTable`): a table with Key, Summary, Status, Priority, Assignee, Due and Updated columns. Click a header to sort; it defaults to key, descending. The status can be changed inline from a dropdown. A long unbroken word in a title wraps instead of pushing the Due and Updated columns off screen. With no rows, a project says either "No tasks in this project yet." with a **Create a task** button (when the user can add tasks), or "No tasks match these filters." with **Clear filters**.
 - **Due dates** read "Mar 5", with the year added when it isn't the current year ("Mar 5, 2027"), on cards and in the list alike; the full date is in the tooltip. The task's History always shows the year.
 - The board/list choice is remembered per browser in `localStorage` (`tm:board-mode` for project boards, `tm:my-tasks-mode` for My tasks). The toggle is shown at every width (icons only below `lg`).
@@ -311,6 +312,7 @@ All tables and functions below are defined in [20261104020000_projects_tasks.sql
 | `lead_id` | FK profiles, set null; must be a project member when changed |
 | `created_by` | defaults to `auth.uid()`; immutable |
 | `archived` | boolean |
+| `column_colors` | board column backgrounds, `{"<status>": "<color>"}`, checked by `valid_column_colors()` |
 | `next_number` | next task number; only changed by the tasks trigger |
 | `created_at` | immutable |
 
@@ -451,7 +453,7 @@ Projects and tasks are included on every plan; [src/lib/plans.ts](../src/lib/pla
 | Area | Web / desktop | Mobile (Expo) |
 | --- | --- | --- |
 | Entry points | Sidebar *Projects* section, *Tasks* rail button, Activity feed, toasts, `?task=` links | Home tab shortcuts "Projects" (`/projects`) and "My tasks" (`/tasks`); Activity tab; push opens `/task/<id>` ([mobile/lib/push.ts](../mobile/lib/push.ts)) |
-| Board | Four columns side by side, drag and drop, quick add per column, board/list toggle | One status at a time via segmented tabs with counts; no drag; the status chip on each row (`TaskRow`) moves the task and sets `position` to now, so it goes to the end of the new column |
+| Board | Four columns side by side, drag and drop, quick add per column, board/list toggle | One status at a time via segmented tabs with counts; column colors show behind the list but are set on the web; no drag; the status chip on each row (`TaskRow`) moves the task and sets `position` to now, so it goes to the end of the new column |
 | List view | Sortable table | Not available; rows only |
 | Filters | Search, assignee avatars, Unassigned, Only my tasks, type | Search, assignee avatars, Unassigned, type chips; no "Only my tasks" |
 | My tasks | Table or cross-project board | Open rows plus a collapsible Done section; no board |
@@ -481,6 +483,7 @@ The desktop (Electron) app loads the web app, so it behaves like the web. See [D
 - [20261231140000_task_details.sql](../supabase/migrations/20261231140000_task_details.sql): several assignees, start date, due time, reminders, label colors and checklists. Shared parts of the UI are in [TaskDetails.tsx](../src/components/chat/TaskDetails.tsx) and [mobile/components/TaskDetails.tsx](../mobile/components/TaskDetails.tsx)
 - [20261231150000_task_fields_files.sql](../supabase/migrations/20261231150000_task_fields_files.sql): custom fields, attachments and covers. The UI is in [TaskFields.tsx](../src/components/chat/TaskFields.tsx) and [TaskFiles.tsx](../src/components/chat/TaskFiles.tsx), and in the files of the same names in [mobile/components](../mobile/components).
 - [20261231160000_task_file_limit.sql](../supabase/migrations/20261231160000_task_file_limit.sql): the 1 MB limit for each attachment.
+- [20270101010000_board_column_colors.sql](../supabase/migrations/20270101010000_board_column_colors.sql): board column colors. The picker is [ColumnColor.tsx](../src/components/chat/ColumnColor.tsx).
 - [20270101000000_task_comment_mentions.sql](../supabase/migrations/20270101000000_task_comment_mentions.sql): mentions in comments. The UI is in [TaskMentions.tsx](../src/components/chat/TaskMentions.tsx), and in the file of the same name in [mobile/components](../mobile/components).
 - [20261231100000_message_tasks.sql](../supabase/migrations/20261231100000_message_tasks.sql), [20261231110000_task_automation.sql](../supabase/migrations/20261231110000_task_automation.sql), [20261231120000_project_analytics.sql](../supabase/migrations/20261231120000_project_analytics.sql): tasks from messages, automation, reports.
 - [mobile/lib/tasks.ts](../mobile/lib/tasks.ts): shared labels, colors, `suggestKey`, `canManage`, `writableProjects` and `useLiveTasks` for mobile.

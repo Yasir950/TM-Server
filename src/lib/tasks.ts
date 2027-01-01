@@ -73,6 +73,13 @@ export const labelColor = (project: Pick<Project, "project_labels"> | null | und
   return color ? LABEL_COLORS[color] : undefined;
 };
 
+// Board columns -----------------------------------------------------------------------------------------------------
+
+// Backgrounds a project's board columns can have, mixed thinly into the surface color so they stay light (and dark in dark mode).
+// The names are checked by valid_column_colors() in the database.
+export const COLUMN_COLORS: Record<string, string> = { blue: "#3b82f6", teal: "#14b8a6", green: "#22c55e", yellow: "#eab308", orange: "#f97316", red: "#ef4444", pink: "#ec4899", purple: "#8b5cf6" };
+export const columnTint = (name?: string | null) => (name && COLUMN_COLORS[name] ? `color-mix(in srgb, ${COLUMN_COLORS[name]} 18%, var(--tm-surface))` : undefined);
+
 // Custom fields ---------------------------------------------------------------------------------------------------
 
 export const FIELD_KINDS: { id: FieldKind; label: string }[] = [

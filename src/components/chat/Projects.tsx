@@ -23,11 +23,12 @@ import { Avatar, askConfirm, askText, CardSkeleton, showAlert, Modal, Tabs, btn,
 import { Icon, type IconName } from "../icons";
 import { useChat } from "./store";
 import { EmptyState, MobileBack, ViewShell } from "./Views";
+import { ColumnColor } from "./ColumnColor";
 import { CommentText, MentionInput, useMentionable } from "./TaskMentions";
 import { nameMentions, resolveMentions } from "@/lib/mentions";
 import { appHref } from "@/lib/domains";
 import { suggestTask, taskFromMessage } from "@/lib/message-task";
-import { datesLabel, dueLabel, dueSort, historyField, overdue, type TaskDates } from "@/lib/tasks";
+import { columnTint, datesLabel, dueLabel, dueSort, historyField, overdue, type TaskDates } from "@/lib/tasks";
 import { AssigneePicker, AssigneeStack, assigneeNames, ChecklistCount, Checklists, DatesFields, LabelChip, Labels, Markdown, MarkdownEditor, useChecklists } from "./TaskDetails";
 import { FieldChips, ProjectFields, TaskFields } from "./TaskFields";
 import { AttachmentCount, Attachments, CoverPicker, TaskCover } from "./TaskFiles";
@@ -689,6 +690,22 @@ function Board({
   onAdded?: (t: Task) => void;
   className?: string;
 }) {
+  const { reloadProjects } = useChat();
+  const canPaint = useCanManage(project) && !project?.archived;
+  // Shown at once; null again when the saved colors are loaded. The pickers wait meanwhile.
+  const [painting, setPainting] = useState<Project["column_colors"] | null>(null);
+  const colors = painting ?? project?.column_colors ?? {};
+  const paint = async (s: TaskStatus, color: string | null) => {
+    if (!project) return;
+    const next = { ...colors };
+    if (color) next[s] = color;
+    else delete next[s];
+    setPainting(next);
+    const { error } = await supabase.from("projects").update({ column_colors: next }).eq("id", project.id);
+    if (error) showAlert(error.message, "Couldn't change the color");
+    else await reloadProjects();
+    setPainting(null);
+  };
   const [drag, setDrag] = useState<string | null>(null);
   // Where the dragged card would land: before a card, or at the end of a column (before = null)
   const [over, setOver] = useState<{ status: TaskStatus; before: string | null } | null>(null);
@@ -736,12 +753,14 @@ function Board({
             }}
             // From md up the four columns share the width (between 14rem and 20rem each) instead of a fixed 18rem, which
             // was wider than the content area beside the sidebar on a 1536px window and always clipped "Done"
-            className={`flex w-[min(17rem,calc(100vw-3rem))] shrink-0 snap-start flex-col rounded-2xl transition md:w-auto md:max-w-80 md:min-w-56 md:flex-1 ${target ? "bg-tm-blue-light/70" : "bg-tm-surface"}`}
+            style={target ? undefined : { background: columnTint(colors[s]) }}
+            className={`relative flex w-[min(17rem,calc(100vw-3rem))] shrink-0 snap-start flex-col rounded-2xl transition md:w-auto md:max-w-80 md:min-w-56 md:flex-1 ${target ? "bg-tm-blue-light/70" : "bg-tm-surface"}`}
           >
             <div className="flex items-center gap-2 px-3 pt-3 pb-2">
               <span className="text-xs font-semibold tracking-wide text-zinc-500 uppercase">{label}</span>
               <span className="rounded-full bg-tm-card px-1.5 text-xs font-semibold text-zinc-500">{items.length}</span>
               {s === "done" && <Icon name="check" size={14} className="text-tm-green" />}
+              {canPaint && <ColumnColor label={label} value={colors[s]} onChange={(c) => paint(s, c)} disabled={!!painting} />}
             </div>
             <div className="flex-1 space-y-2 overflow-y-auto px-2 pb-2">
               {items.map((t) => (
@@ -761,7 +780,7 @@ function Board({
                 </div>
               ))}
               {project && target && over?.before === null && <div className="h-0.5 rounded-full bg-tm-blue" />}
-              {items.length === 0 && !drag && <p className="px-2 py-6 text-center text-xs text-zinc-400">No tasks</p>}
+              {items.length === 0 && !drag && <p className="px-2 py-6 text-center text-xs text-zinc-500">No tasks</p>}
             </div>
             {canAdd && project && onAdded && <QuickAdd project={project} status={s} after={all.filter((t) => t.status === s)} onAdded={onAdded} />}
           </section>
