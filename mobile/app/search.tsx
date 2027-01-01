@@ -41,21 +41,31 @@ export default function Search() {
   const { me, profiles, channels, memberships, superAdmin, channelTitle, plan } = useChat();
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
+  // What the messages below were searched for: follows the typing after a short pause, so results preview live
+  const [searched, setSearched] = useState("");
   const [results, setResults] = useState<Message[] | null>(null);
 
   useEffect(() => {
-    if (!submitted.trim()) return setResults(null);
+    const t = setTimeout(() => query.trim().length !== 1 && setSearched(query), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  useEffect(() => {
+    if (!searched.trim()) return setResults(null);
     let live = true;
     (async () => {
       const none = "00000000-0000-0000-0000-000000000000";
-      let text = submitted;
+      let text = searched;
       // Only the current workspace: RLS also lets through public channels of the person's other companies.
-      // Any channel here the person can read is searched, not only those they have joined.
+      // Only conversations they are in, unless in:#channel names another public channel. Super admins search everything
+      // in the company they opened, as their lists show it.
+      const mine = !superAdmin && !/\bin:#?[\w-]+/i.test(text);
       let q = supabase
         .from("messages")
-        .select("*, channels!inner(company_id, name)")
+        .select(mine ? "*, channels!inner(company_id, name, channel_members!inner(user_id))" : "*, channels!inner(company_id, name)")
         .eq("channels.company_id", me.current_company_id ?? none)
         .is("deleted_at", null);
+      if (mine) q = q.eq("channels.channel_members.user_id", me.id);
       const take = (re: RegExp) => {
         const m = text.match(re);
         if (m) text = text.replace(m[0], " ");
@@ -86,17 +96,22 @@ export default function Search() {
     return () => {
       live = false;
     };
-  }, [submitted, profiles, me.current_company_id]);
+  }, [searched, profiles, me.id, me.current_company_id, superAdmin]);
 
+  // Searches right away, without the pause, and hides the jump rows
+  const submit = (q: string) => {
+    setSubmitted(q);
+    setSearched(q);
+  };
   const toggle = (f: string) => {
     const words = query.split(/\s+/).filter(Boolean);
     const next = words.includes(f) ? words.filter((w) => w !== f).join(" ") : [...words, f].join(" ");
     setQuery(next);
-    setSubmitted(next);
+    submit(next);
   };
 
-  // Quick jump while typing, before searching messages
-  const ql = query.toLowerCase().trim();
+  // Quick jump while typing, above the message previews
+  const ql = query.toLowerCase().trim().replace(/^[@#]/, "");
   const jump =
     ql && !/:/.test(ql) && query !== submitted
       ? [
@@ -114,7 +129,7 @@ export default function Search() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <View style={{ padding: 12, gap: 8 }}>
-        <TextInput style={field} autoFocus placeholder="Search messages, channels and people" value={query} onChangeText={setQuery} onSubmitEditing={() => setSubmitted(query)} returnKeyType="search" autoCapitalize="none" />
+        <TextInput style={field} autoFocus placeholder="Search messages, channels and people" value={query} onChangeText={setQuery} onSubmitEditing={() => submit(query)} returnKeyType="search" autoCapitalize="none" />
         <ScrollView horizontal contentContainerStyle={{ gap: 6 }} showsHorizontalScrollIndicator={false}>
           {FILTERS.map((f) => {
             const on = query.split(/\s+/).includes(f);
@@ -127,30 +142,26 @@ export default function Search() {
         </ScrollView>
         <Text style={{ color: C.muted, fontSize: 11 }}>Also: from:@name in:#channel before:/after:/on:YYYY-MM-DD "exact phrase" -exclude</Text>
       </View>
-      {jump.length > 0 ? (
-        <ScrollView keyboardShouldPersistTaps="handled">
-          {jump.map((j) => (
-            <Pressable key={j.key} onPress={j.go} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 }}>
-              {/* The icon was a literal "#" for every conversation: DMs and private channels too, and doubled with "#name" */}
-              {j.p ? <Avatar p={j.p} size={28} /> : <View style={{ width: 28, alignItems: "center" }}><Icon name={channelIcon(j.kind)} size={18} /></View>}
-              <Text style={{ fontSize: 16 }}>{j.label}</Text>
-            </Pressable>
-          ))}
-          <Text onPress={() => setSubmitted(query)} style={{ color: C.blue, padding: 16, fontWeight: "600" }}>
-            Search messages for “{query}”
-          </Text>
-        </ScrollView>
-      ) : (
-        <FlatList
-          data={results ?? []}
-          keyExtractor={(m) => m.id}
-          keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={results ? <Text style={{ color: C.muted, paddingHorizontal: 16 }}>{`${results.length}${results.length === 50 ? "+" : ""} messages`}</Text> : undefined}
-          ListEmptyComponent={results ? <Empty icon="search" text="No messages matched. Try fewer words, or modifiers like from:@name, in:#channel, has:link." /> : undefined}
-          ListFooterComponent={results && plan?.history_days ? <Text style={{ color: C.muted, fontSize: 12, textAlign: "center", padding: 16 }}>Search covers the last {plan.history_days} days. Older messages are kept{showsPlans ? " and come back on Pro ($5 per user a month)" : ""}.</Text> : undefined}
-          renderItem={({ item }) => <ResultCard m={item} />}
-        />
-      )}
+      <FlatList
+        data={results ?? []}
+        keyExtractor={(m) => m.id}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <>
+            {jump.map((j) => (
+              <Pressable key={j.key} onPress={j.go} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10 }}>
+                {/* The icon was a literal "#" for every conversation: DMs and private channels too, and doubled with "#name" */}
+                {j.p ? <Avatar p={j.p} size={28} /> : <View style={{ width: 28, alignItems: "center" }}><Icon name={channelIcon(j.kind)} size={18} /></View>}
+                <Text style={{ fontSize: 16 }}>{j.label}</Text>
+              </Pressable>
+            ))}
+            {results && <Text style={{ color: C.muted, paddingHorizontal: 16, paddingTop: jump.length ? 12 : 0 }}>{`${results.length}${results.length === 50 ? "+" : ""} messages`}</Text>}
+          </>
+        }
+        ListEmptyComponent={results ? <Empty icon="search" text="No messages matched in your channels and DMs. Try fewer words, or in:#channel to search a public channel you haven't joined." /> : undefined}
+        ListFooterComponent={results && plan?.history_days ? <Text style={{ color: C.muted, fontSize: 12, textAlign: "center", padding: 16 }}>Search covers the last {plan.history_days} days. Older messages are kept{showsPlans ? " and come back on Pro ($5 per user a month)" : ""}.</Text> : undefined}
+        renderItem={({ item }) => <ResultCard m={item} />}
+      />
     </View>
   );
 }

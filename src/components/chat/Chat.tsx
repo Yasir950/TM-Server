@@ -9,6 +9,7 @@ import { InCallIcon } from "./InCall";
 import { dmClosed, isSelfDm, useChat, useCloseDm, type ChatTab, type Toast } from "./store";
 import { draftKey, readDraft, useDraftChannels } from "./drafts";
 import ChannelView from "./ChannelView";
+import SearchBox from "./SearchBox";
 import ThreadPanel from "./ThreadPanel";
 import { BrowseChannels, ChannelDetails, CreateChannel, NewDM } from "./Modals";
 import { QuickSwitcher, RemindersView, SavedView, SearchView, StatusModal, ThreadsView } from "./Views";
@@ -289,9 +290,7 @@ function Empty() {
 }
 
 function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwitcher: () => void; onToggleSidebar: () => void; sidebarOpen: boolean; className: string }) {
-  const { setView, query, canGoBack, canGoForward, goBack, goForward } = useChat();
-  const [draft, setDraft] = useState({ query, text: query });
-  const q = draft.query === query ? draft.text : query;
+  const { canGoBack, canGoForward, goBack, goForward } = useChat();
   const windowControls = window.workchime?.windowControls;
   const desktopTitlebar = !!windowControls;
   const [maximized, setMaximized] = useState(false);
@@ -305,7 +304,7 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
   }, []);
 
   return (
-    <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar" : ""} mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
+    <header className={`${className} ${desktopTitlebar ? "tm-desktop-titlebar" : ""} relative mt-2 mb-2 h-10 shrink-0 items-center gap-2 bg-tm-rail px-2 md:gap-3 md:px-3`}>
       {/* Lines up over the 64px rail on desktop. Its divider covers the bar's own margins too, so it meets the rail's in one line */}
       <span className="relative z-10 flex shrink-0 items-center justify-center md:-ml-3 md:w-16 md:self-stretch md:after:absolute md:after:-inset-y-2 md:after:right-0 md:after:w-px md:after:bg-tm-rail-tint/15">
         <Mark size={32} className="rounded-[25%]" animated />
@@ -333,31 +332,7 @@ function TopBar({ onSwitcher, onToggleSidebar, sidebarOpen, className }: { onSwi
       >
         <Icon name="panelLeft" size={18} className={sidebarOpen ? "" : "rotate-180"} />
       </button>
-      {/* The input drops its own outline (it would sit inside the pill), so the pill carries the keyboard focus ring:
-          cyan, which shows against the navy bar where the usual focus blue barely did */}
-      <form
-        className="mx-auto flex min-w-0 w-full max-w-xl items-center gap-2 rounded-lg border border-tm-rail-tint/15 bg-tm-rail-tint/10 px-2.5 py-1 text-tm-on-rail transition focus-within:bg-tm-card focus-within:text-zinc-900 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-tm-rail-accent"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (q.trim()) setView("search", q.trim());
-        }}
-      >
-        <Icon name="search" size={16} className="opacity-60" />
-        <input
-          value={q}
-          onChange={(e) => setDraft({ query, text: e.target.value })}
-          id="message-search"
-          placeholder="Search messages  ·  from:@name  in:#channel  has:link"
-          aria-label="Search messages"
-          aria-keyshortcuts="Control+G Meta+G"
-          className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-current placeholder:opacity-80"
-        />
-        {/* The chip names this box's own shortcut. It used to say "Ctrl K" and open the conversation switcher, which
-            isn't search; the switcher keeps Ctrl/Cmd+K and its own button */}
-        <kbd aria-hidden className="hidden rounded-md border md:block border-current/20 px-1.5 py-0.5 font-mono text-[11px] opacity-60">
-          {MOD_KEY} G
-        </kbd>
-      </form>
+      <SearchBox modKey={MOD_KEY} />
       <button
         type="button"
         onClick={onSwitcher}

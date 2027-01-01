@@ -90,9 +90,11 @@ The bookmark action toggles a row in `saved_items`. The **Saved** view (web) and
 - `fire_reminders()` posts "⏰ Reminder: <text>" with `bot_name = 'Reminders'` into the user's self-DM (creating it if needed) and sets `done_at`. It runs every minute through `pg_cron` when that extension is available, and every signed-in client also calls it every 30 s for its own reminders.
 
 ### Search
-Opened from the search box (Ctrl/Cmd+G focuses it; the chip in the box shows that shortcut). It returns the 50 newest matches (Postgres full-text search on the `fts` column with the `simple` config), skipping deleted messages. RLS and the plan's history window apply. Results come from the current workspace only: every conversation you are in, plus its public channels you have not joined (opening one of those shows it read-only with a **Join channel** button).
+Opened from the search box (Ctrl/Cmd+G focuses it; the chip in the box shows that shortcut). It returns the 50 newest matches (Postgres full-text search on the `fts` column with the `simple` config), skipping deleted messages. RLS and the plan's history window apply. Results come from the current workspace only, and only from the channels and DMs you are in. `in:#channel` also searches a public channel you have not joined (opening a result shows it read-only with a **Join channel** button). Super admins search every conversation of the company they opened.
 
-On the web, the words are turned into a `to_tsquery` (`searchQuery` in `Views.tsx`):
+While you type, the web search box ([SearchBox.tsx](../src/components/chat/SearchBox.tsx)) lists up to 4 matching conversations, 4 people and the 5 newest matching messages (from two characters, after a 250 ms pause). `@name` lists people and `#name` channels. Arrow keys pick a row, Enter opens it (the first row is the full results page) and Esc closes the list. Mobile shows matching conversations, people and messages on the search screen as you type.
+
+On the web, the words are turned into a `to_tsquery` (`searchQuery` in [search.ts](../src/lib/search.ts)):
 
 - Every word is a prefix and all words are required: `check list` finds "checklist items". Text splits on anything but letters, digits and `_`, so `re-test` searches for `re` and `test`.
 - `"exact phrase"`: those words next to each other, in that order (whole words).
