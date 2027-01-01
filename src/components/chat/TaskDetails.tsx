@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase, displayName, type Checklist, type ChecklistItem, type Profile, type Project, type Task } from "@/lib/supabase";
 import { renderBody } from "@/lib/format";
 import { LABEL_COLORS, dueColumns, dueDay, dueTime, labelColor, markdownBlocks, overdue, reminderOptions, reminderPassed, reminderWithoutTime, type TaskDates } from "@/lib/tasks";
@@ -419,38 +419,66 @@ export const ChecklistCount = ({ task }: { task: Pick<Task, "checklist_total" | 
     </span>
   ) : null;
 
-// `reload` reads them again; the dialog also does so whenever the task changes, which any change to a checklist does
-export function Checklists({ taskId, lists, setLists, reload, readOnly }: { taskId: string; lists: Checklist[]; setLists: React.Dispatch<React.SetStateAction<Checklist[]>>; reload: () => void; readOnly?: boolean }) {
+// A task's checklists, shown as changed before the database answers. Every change updates the task, which reloads them, so
+// a reload can hold values from before the latest click. `load` therefore drops a result that is no longer the newest or
+// that a change overtook, and `save` sends changes one at a time, in order, and reloads after the last.
+export function useChecklists(taskId: string) {
+  const [lists, setLists] = useState<Checklist[]>([]);
+  const latest = useRef(0);
+  const pending = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const load = useCallback(async () => {
+    if (pending.current) return;
+    const mine = ++latest.current;
+    const { data, error } = await supabase.from("task_checklists").select("*, task_checklist_items(*)").eq("task_id", taskId).order("position");
+    if (!error && mine === latest.current) setLists((data as Checklist[]) ?? []);
+  }, [taskId]);
+  const save = useCallback(
+    <T,>(change: () => PromiseLike<T>): Promise<T> => {
+      pending.current++;
+      latest.current++;
+      const result = queue.current.then(change).finally(() => {
+        if (!--pending.current) load();
+      });
+      queue.current = result.catch(() => {});
+      return result;
+    },
+    [load],
+  );
+  return { lists, setLists, load, save };
+}
+
+export function Checklists({ taskId, lists, setLists, save, readOnly }: { taskId: string; lists: Checklist[]; setLists: React.Dispatch<React.SetStateAction<Checklist[]>>; save: ReturnType<typeof useChecklists>["save"]; readOnly?: boolean }) {
   const [busy, setBusy] = useState(false);
   const failed = (message: string) => {
     showAlert(/project is archived/i.test(message) ? "This project is archived, so its tasks can't be changed." : message);
-    reload();
   };
   const addList = async () => {
     setBusy(true);
     const position = Math.max(0, ...lists.map((l) => l.position)) + 1;
-    const { error } = await supabase.from("task_checklists").insert({ task_id: taskId, position });
+    const { error } = await save(() => supabase.from("task_checklists").insert({ task_id: taskId, position }));
     setBusy(false);
     if (error) return failed(error.message);
-    reload();
   };
   const patchItems = (listId: string, fn: (items: ChecklistItem[]) => ChecklistItem[]) => setLists((ls) => ls.map((l) => (l.id === listId ? { ...l, task_checklist_items: fn(l.task_checklist_items) } : l)));
   const saveItem = async (item: ChecklistItem, patch: Partial<Pick<ChecklistItem, "done" | "body">>) => {
     patchItems(item.checklist_id, (items) => items.map((i) => (i.id === item.id ? { ...i, ...patch } : i)));
-    const { error } = await supabase.from("task_checklist_items").update(patch).eq("id", item.id);
+    const { error } = await save(() => supabase.from("task_checklist_items").update(patch).eq("id", item.id));
     if (error) failed(error.message);
   };
   const removeItem = async (item: ChecklistItem) => {
     patchItems(item.checklist_id, (items) => items.filter((i) => i.id !== item.id));
-    const { error } = await supabase.from("task_checklist_items").delete().eq("id", item.id);
+    const { error } = await save(() => supabase.from("task_checklist_items").delete().eq("id", item.id));
     if (error) failed(error.message);
   };
   const addItems = async (list: Checklist, texts: string[]) => {
     const start = Math.max(0, ...list.task_checklist_items.map((i) => i.position)) + 1;
-    const { data, error } = await supabase
-      .from("task_checklist_items")
-      .insert(texts.map((body, n) => ({ checklist_id: list.id, body, position: start + n })))
-      .select();
+    const { data, error } = await save(() =>
+      supabase
+        .from("task_checklist_items")
+        .insert(texts.map((body, n) => ({ checklist_id: list.id, body, position: start + n })))
+        .select(),
+    );
     if (error) {
       failed(error.message);
       return false;
@@ -462,13 +490,13 @@ export function Checklists({ taskId, lists, setLists, reload, readOnly }: { task
   };
   const rename = async (list: Checklist, title: string) => {
     setLists((ls) => ls.map((l) => (l.id === list.id ? { ...l, title } : l)));
-    const { error } = await supabase.from("task_checklists").update({ title }).eq("id", list.id);
+    const { error } = await save(() => supabase.from("task_checklists").update({ title }).eq("id", list.id));
     if (error) failed(error.message);
   };
   const removeList = async (list: Checklist) => {
     if (list.task_checklist_items.length && !(await askConfirm(`Delete "${list.title}" and its items?`, { title: "Delete checklist", confirmLabel: "Delete", danger: true }))) return;
     setLists((ls) => ls.filter((l) => l.id !== list.id));
-    const { error } = await supabase.from("task_checklists").delete().eq("id", list.id);
+    const { error } = await save(() => supabase.from("task_checklists").delete().eq("id", list.id));
     if (error) failed(error.message);
   };
 

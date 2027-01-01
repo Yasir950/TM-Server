@@ -36,7 +36,8 @@ Workchime tells people about new messages, thread replies, mentions, task assign
 | Task assigned to someone else | The new assignee | Saved notification, plus a toast or system notification | Push (unless DND) and email |
 | Task status changed, blocked, due soon or overdue | Whoever the [automation rules](projects-and-tasks.md#automation) name, except the person who made the change | Saved notification, plus a toast or system notification | Push (unless DND), and email if the rule says so |
 | Weekly or monthly project report (off by default) | People who manage a project | Saved notification, plus a toast or system notification | Push (unless DND) and email |
-| Comment on a task | The task's assignee and reporter, except the commenter and anyone in DND | Nothing in the open app (no saved notification row) | Push only |
+| Mention in a task comment | The person mentioned, if they can open the project | Saved notification, plus a toast or system notification | Push (unless DND) |
+| Comment on a task | The task's assignees and reporter, except the commenter, anyone mentioned and anyone in DND | Nothing in the open app (no saved notification row) | Push only |
 | Incoming call (Meet/huddle ring) | People rung by the caller who are active members of the call's company and not in DND | In-app ring dialog. Desktop shows its incoming-call window. A system notification appears if the window is not focused (web only). | `push_ring()` RPC |
 | Caller hangs up before anyone answers | The people who were rung | Ring dialog closes | `push_cancel_ring()`: the ringing notification turns into "Missed call from …" |
 | Call answered or declined on one device | The callee's own other devices | Stops ringing (realtime) | `push_ring_handled()`: the service worker closes the ring and says "Answered/Declined on another device" |

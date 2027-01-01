@@ -12,7 +12,7 @@ import { showsPlans } from "@/lib/runtime";
 import { supabase, displayName, fmtBytes, type Attachment, type Message } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { mentionText, resolveMentions } from "@/lib/format";
-import { CHANNEL_ONLY, COMMANDS, runCommand } from "@/lib/commands";
+import { commandPicks, runCommand } from "@/lib/commands";
 import { draftKey as draftKeyFor, writeDraft } from "@/lib/drafts";
 import { friendlyError } from "@/lib/errors";
 import { readFile, storageName } from "@/lib/files";
@@ -96,8 +96,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
       ].slice(0, 6)
     : [];
   // Channel-only commands aren't offered in DMs; the list stays closed for text a command just failed on
-  const commands =
-    /^\/\w*$/.test(text) && text !== commandsHiddenFor ? COMMANDS.filter(([cmd]) => cmd.startsWith(text.toLowerCase()) && !(c?.kind === "dm" && CHANNEL_ONLY.has(cmd))) : [];
+  const commands = text !== commandsHiddenFor ? commandPicks(text, c?.kind === "dm") : [];
   // Summaries are a paid feature: say so in the list rather than fail after it is picked
   const aiLocked = plan?.ai_summaries === false;
 
@@ -232,7 +231,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
       setFiles((f) => [...sentFiles, ...f]);
       if (sentAlso) setAlsoSend(true);
       if (sentText.trim().startsWith("/")) setCommandsHiddenFor(sentText);
-      Alert.alert("Couldn't send", problem(e));
+      Alert.alert(sentText.trim().startsWith("/") ? "That didn't work" : "Couldn't send", problem(e));
     } finally {
       setSending(false);
     }
@@ -286,7 +285,7 @@ export default function Composer({ channelId, parentId, onSent, onTyping }: Prop
               {x.handle && <Text style={{ color: C.muted }}>@{x.username}</Text>}
             </Pressable>
           ))}
-          {commands.map(([cmd, hint]) => (
+          {commands.map(({ label: cmd, hint }) => (
             <Pressable key={cmd} onPress={() => setText(`${cmd} `)} style={s.option}>
               <Text style={{ fontWeight: "700" }}>{cmd}</Text>
               <Text style={{ color: C.muted, flex: 1 }} numberOfLines={1}>

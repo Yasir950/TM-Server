@@ -124,7 +124,7 @@ export default function Reminders() {
           <TextInput style={field} placeholder="Remind me to…" value={text} onChangeText={setText} />
           <WhenPicker value={at} onChange={setAt} />
           <Button title="Add reminder" disabled={!text.trim()} onPress={add} />
-          <Text style={{ color: C.muted, fontSize: 12 }}>Or type /remind me in 20m &lt;text&gt; in any conversation.</Text>
+          <Text style={{ color: C.muted, fontSize: 12 }}>Or type /remind in any conversation.</Text>
         </>
       )}
       {!!error && <Text style={{ color: C.red }}>{error}</Text>}

@@ -90,6 +90,23 @@ export function nameMentions(body: string, people: MentionPerson[]): string {
   return resolveMentions(named, people).body === body ? named : body;
 }
 
+// A stored body cut at its mentions: plain text, and the person in place of each @username
+export function mentionParts<P extends MentionPerson>(body: string, people: P[]): (string | P)[] {
+  const byUsername = new Map(people.map((p) => [p.username.toLowerCase(), p]));
+  const parts: (string | P)[] = [];
+  let last = 0;
+  for (const m of body.matchAll(/(^|\s)@([\w.-]+)/g)) {
+    let name = m[2];
+    while (name && !byUsername.has(name.toLowerCase()) && /[.-]$/.test(name)) name = name.slice(0, -1);
+    const p = byUsername.get(name.toLowerCase());
+    if (!p) continue;
+    const at = m.index! + m[1].length;
+    parts.push(body.slice(last, at), p);
+    last = at + 1 + name.length;
+  }
+  return [...parts, body.slice(last)];
+}
+
 // The database refuses assignees outside the project (tasks_before): say what to do instead of the raw error
 export const taskError = (msg: string) =>
   /can only be assigned to people in the project/i.test(msg)

@@ -365,9 +365,10 @@ export type TaskActivity = { id: number; task_id: string; user_id: string | null
 // A pull request, issue or commit on GitHub that mentions a task (supabase/migrations/*_integrations.sql)
 export type TaskLink = { id: string; task_id: string; kind: "pull_request" | "issue" | "commit"; url: string; ref: string; repo: string; title: string; state: "" | "open" | "draft" | "merged" | "closed"; author: string; updated_at: string };
 
-export type NotificationKind = "task_assigned" | "task_status" | "task_blocked" | "task_due" | "task_overdue" | "project_report";
+export type NotificationKind = "task_assigned" | "task_status" | "task_blocked" | "task_due" | "task_overdue" | "project_report" | "task_mention";
 export const NOTIFICATION_LABEL: Record<NotificationKind, string> = {
   task_assigned: "Task assigned to you",
+  task_mention: "Mentioned you on a task",
   task_status: "Task status changed",
   task_blocked: "Task blocked",
   task_due: "Task due soon",

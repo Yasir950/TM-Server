@@ -544,7 +544,7 @@ export function ChatProvider({ session, children }: { session: Session; children
       supabase.from("user_blocks").select("blocked_id"),
       supabase.from("custom_emoji").select("name, url").eq("company_id", co ?? crypto.randomUUID()).order("name"),
     ]);
-    // Super admins get every conversation in the company so they can open any of them; the sidebar still lists only their own
+    // Super admins get every conversation in the company so they can open any of them; the sidebar lists them all
     const chanQuery = supabase.from("channels").select("*").eq("company_id", co ?? crypto.randomUUID());
     const { data: chans } = await (sa ? chanQuery : chanQuery.in("id", (allMems ?? []).map((m) => m.channel_id)));
     const { data: dmRows } = await supabase

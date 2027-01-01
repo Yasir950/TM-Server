@@ -36,6 +36,8 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261231130000_integrations](../supabase/migrations/20261231130000_integrations.sql) | Google Calendar, Google Drive and GitHub |
 | [20261231140000_task_details](../supabase/migrations/20261231140000_task_details.sql) | Several assignees, start dates, due times, reminders, label colors, checklists |
 | [20261231150000_task_fields_files](../supabase/migrations/20261231150000_task_fields_files.sql) | Custom fields, attachments and covers on tasks |
+| [20261231160000_task_file_limit](../supabase/migrations/20261231160000_task_file_limit.sql) | Files on tasks can be up to 1 MB |
+| [20270101000000_task_comment_mentions](../supabase/migrations/20270101000000_task_comment_mentions.sql) | Mentions in task comments |
 
 ## Tables by domain
 
@@ -167,7 +169,7 @@ Scheduled with pg_cron only if the extension is available (the migrations check 
 | Bucket | Public | Size limit | Types | Migration |
 | --- | --- | --- | --- | --- |
 | `attachments` | no | 50 MB, raised to 1 GB | any | 20261102000000, 20261104010000. Paths are `<channel id>/<uuid>/<name>` |
-| `task-files` | no | 1 GB | any | 20261231150000. Paths are `<project id>/<task id>/<uuid>/<name>` |
+| `task-files` | no | 1 MB | any | 20261231150000, 20261231160000. Paths are `<project id>/<task id>/<uuid>/<name>` |
 | `avatars` | yes | 5 MB | jpeg, png, webp | 20261102050000 |
 | `screenshots` | no | 3 MB | jpeg | 20261217000000 |
 

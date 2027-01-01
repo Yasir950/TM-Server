@@ -9,7 +9,7 @@ import { useChat } from "@/lib/store";
 import { showsPlans } from "@/lib/runtime";
 import { friendlyError } from "@/lib/errors";
 import { openFile, readFile, storageName, useSignedUrl } from "@/lib/files";
-import { LABEL_COLORS, TASK_FILES, canCover, when } from "@/lib/tasks";
+import { LABEL_COLORS, TASK_FILES, TASK_FILE_MAX, canCover, when } from "@/lib/tasks";
 import ImageViewer from "./ImageViewer";
 import { GhostButton, Label, TapText, useColors } from "./ui";
 import { Icon } from "./Icon";
@@ -83,8 +83,7 @@ export function Attachments({ task, files, reload, canManage, readOnly, onCover 
   };
   // Undefined once it is attached, or what went wrong
   const uploadOne = async (f: Picked): Promise<string | undefined> => {
-    const max = plan?.max_file_bytes;
-    const tooBig = (size: number) => (max && size > max ? `${f.name} is ${fmtBytes(size)}. Files on the ${plan.name} plan can be up to ${fmtBytes(max)}.` : undefined);
+    const tooBig = (size: number) => (size > TASK_FILE_MAX ? `${f.name} is too large. Files on a task can be up to ${fmtBytes(TASK_FILE_MAX)}.` : undefined);
     if (tooBig(f.size)) return tooBig(f.size);
     const data = await readFile(f.uri);
     if (tooBig(data.byteLength)) return tooBig(data.byteLength);
@@ -172,7 +171,7 @@ export function Attachments({ task, files, reload, canManage, readOnly, onCover 
         </View>
       ))}
       {!!uploading && <Text style={{ color: C.muted }}>Uploading {uploading}…</Text>}
-      {!readOnly && !uploading && <GhostButton icon="paperclip" title="Attach files" onPress={attach} />}
+      {!readOnly && !uploading && <GhostButton icon="paperclip" title={`Attach files (up to ${fmtBytes(TASK_FILE_MAX)} each)`} onPress={attach} />}
     </View>
   );
 }

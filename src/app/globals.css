@@ -366,16 +366,16 @@ html:has(.tm-screen) {
   background: var(--color-zinc-300);
   border-radius: 4px;
 }
-/* Navy chrome: a faint white thumb instead of the grey one */
+/* Navy chrome (sidebar and icon rail): still scrolls, without a visible bar */
+.tm-sidebar,
 .tm-sidebar *,
-.tm-sidebar {
-  scrollbar-color: color-mix(in srgb, var(--tm-rail-tint, #fff) 18%, transparent) transparent;
+.tm-rail-nav {
+  scrollbar-width: none;
 }
-.tm-sidebar ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--tm-rail-tint, #fff) 18%, transparent);
-}
-.tm-sidebar ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--tm-rail-tint, #fff) 32%, transparent);
+.tm-sidebar::-webkit-scrollbar,
+.tm-sidebar *::-webkit-scrollbar,
+.tm-rail-nav::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes tm-fade-up {

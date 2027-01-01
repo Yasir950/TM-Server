@@ -60,15 +60,16 @@ export default function Home() {
 function ChannelList() {
   const s = useStyles();
   const C = useColors();
-  const { channels, memberships, previews, channelTitle, reload } = useChat();
+  const { channels, memberships, superAdmin, previews, channelTitle, reload } = useChat();
   const [refreshing, setRefreshing] = useState(false);
-  const list = Object.values(channels).filter((c) => !c.archived && memberships[c.id] && !(c.kind === "dm" && dmClosed(memberships[c.id], previews[c.id])));
+  // Super admins see every conversation of the company they opened, including those they are not a member of
+  const list = Object.values(channels).filter((c) => !c.archived && (memberships[c.id] || superAdmin) && !(c.kind === "dm" && dmClosed(memberships[c.id], previews[c.id])));
   const byName = (a: (typeof list)[0], b: (typeof list)[0]) => channelTitle(a).localeCompare(channelTitle(b));
   const recent = (a: (typeof list)[0], b: (typeof list)[0]) => (previews[b.id]?.created_at ?? b.created_at).localeCompare(previews[a.id]?.created_at ?? a.created_at);
   const sections = [
-    { title: "Starred", data: list.filter((c) => memberships[c.id].starred).sort(byName) },
-    { title: "Channels", data: list.filter((c) => c.kind !== "dm" && !memberships[c.id].starred).sort(byName) },
-    { title: "Direct messages", data: list.filter((c) => c.kind === "dm" && !memberships[c.id].starred).sort(recent).slice(0, 15) },
+    { title: "Starred", data: list.filter((c) => memberships[c.id]?.starred).sort(byName) },
+    { title: "Channels", data: list.filter((c) => c.kind !== "dm" && !memberships[c.id]?.starred).sort(byName) },
+    { title: "Direct messages", data: list.filter((c) => c.kind === "dm" && !memberships[c.id]?.starred).sort(recent).slice(0, 15) },
   ].filter((x) => x.data.length);
 
   return (

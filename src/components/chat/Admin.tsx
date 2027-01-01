@@ -85,7 +85,7 @@ function AdminNav({ tab, openReports }: { tab: AdminTab; openReports: number }) 
 }
 
 export default function AdminView() {
-  const { me, profiles, company, plan, reload } = useChat();
+  const { me, profiles, members, company, plan, reload } = useChat();
   const [stats, setStats] = useState<Stats | null>(null);
   const [retention, setRetention] = useState(company?.retention_days?.toString() ?? "");
   const [fileRetention, setFileRetention] = useState(company?.file_retention_days?.toString() ?? "");
@@ -228,7 +228,9 @@ export default function AdminView() {
             <ProAdminCards section="members" notify={setNotice} />
             <AdminCard icon="users" title="Members">
               <ul className="divide-y divide-tm-line">
+                {/* A super admin viewing the company is in profiles too, but isn't one of its members */}
                 {Object.values(profiles)
+                  .filter((p) => members[p.id])
                   .sort((a, b) => displayName(a).localeCompare(displayName(b)))
                   .map((p) => (
                     <li key={p.id} className="flex items-center gap-3 py-2">

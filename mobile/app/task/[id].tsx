@@ -3,11 +3,13 @@ import { Alert, Pressable, ScrollView, Switch, View } from "react-native";
 import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { supabase, displayName, webAppUrl, type Checklist, type FieldValue, type Project, type ProjectField, type Task, type TaskActivity, type TaskAttachment, type TaskComment, type TaskStatus } from "@/lib/supabase";
+import { supabase, displayName, webAppUrl, type FieldValue, type Project, type ProjectField, type Task, type TaskActivity, type TaskAttachment, type TaskComment, type TaskStatus } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
 import { PRIORITIES, STATUSES, TYPES, canManage, dayText, historyField, priorityOf, statusLabel, typeOf, when } from "@/lib/tasks";
 import Choice from "@/components/Choice";
-import { AssigneePicker, Checklists, DatesFields, Labels, Markdown, SavingInput } from "@/components/TaskDetails";
+import { AssigneePicker, Checklists, DatesFields, Labels, Markdown, SavingInput, useChecklists } from "@/components/TaskDetails";
+import { CommentText, MentionInput, useMentionable } from "@/components/TaskMentions";
+import { nameMentions, resolveMentions } from "@/lib/format";
 import { TaskFields } from "@/components/TaskFields";
 import { Attachments, CoverPicker, TaskCover } from "@/components/TaskFiles";
 import { Avatar, Empty, GhostButton, Label, Segmented, TapText, useColors, useField } from "@/components/ui";
@@ -30,7 +32,6 @@ export default function TaskScreen() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [writing, setWriting] = useState(false);
-  const [checklists, setChecklists] = useState<Checklist[]>([]);
   const [files, setFiles] = useState<TaskAttachment[]>([]);
   // Typing and the other person's saves: a title or description someone else saves must not wipe what is being typed.
   // `*Synced` is the last version known from the database; a draft still equal to it is untouched and follows live
@@ -46,16 +47,7 @@ export default function TaskScreen() {
     if (unreadHere) markNotificationsRead(unreadHere.split(","));
   }, [unreadHere, markNotificationsRead]);
 
-  const loadChecklists = useCallback(
-    () =>
-      supabase
-        .from("task_checklists")
-        .select("*, task_checklist_items(*)")
-        .eq("task_id", id)
-        .order("position")
-        .then(({ data, error }) => !error && setChecklists((data as Checklist[]) ?? [])),
-    [id],
-  );
+  const { lists: checklists, setLists: setChecklists, load: loadChecklists, save: saveChecklist } = useChecklists(id);
   const loadFiles = useCallback(
     () =>
       supabase
@@ -327,7 +319,7 @@ export default function TaskScreen() {
           </View>
         )}
       </View>
-      <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} reload={loadChecklists} readOnly={readOnly} />
+      <Checklists taskId={task.id} lists={checklists} setLists={setChecklists} save={saveChecklist} readOnly={readOnly} />
       </View>
       <Attachments task={task} files={files} reload={loadFiles} canManage={manage} readOnly={readOnly} onCover={(cover_path) => save(cover_path ? { cover_path, cover_color: null } : { cover_path })} />
       <Text style={{ color: C.muted, fontSize: 12 }}>
@@ -343,27 +335,27 @@ export default function TaskScreen() {
         value={tab}
         onChange={setTab}
       />
-      {tab === "comments" ? <Comments taskId={task.id} comments={comments} canModerate={manage} readOnly={readOnly} /> : <History activity={activity} />}
+      {tab === "comments" ? <Comments taskId={task.id} project={project} comments={comments} canModerate={manage} readOnly={readOnly} /> : <History activity={activity} />}
     </ScrollView>
   );
 }
 
-function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string; comments: TaskComment[]; canModerate: boolean; readOnly: boolean }) {
+function Comments({ taskId, project, comments, canModerate, readOnly }: { taskId: string; project?: Project; comments: TaskComment[]; canModerate: boolean; readOnly: boolean }) {
   const C = useColors();
-  const field = useField();
   const { me, profiles } = useChat();
   const [body, setBody] = useState("");
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
+  const people = useMentionable(project);
 
   async function post() {
     if (!body.trim()) return;
-    const { error } = await supabase.from("task_comments").insert({ task_id: taskId, body: body.trim() });
+    const { error } = await supabase.from("task_comments").insert({ task_id: taskId, body: resolveMentions(body.trim(), people).body });
     if (error) return Alert.alert("Couldn't comment", taskError(error.message));
     setBody("");
   }
   const saveEdit = async () => {
     if (!editing?.body.trim()) return;
-    const { error } = await supabase.from("task_comments").update({ body: editing.body.trim() }).eq("id", editing.id);
+    const { error } = await supabase.from("task_comments").update({ body: resolveMentions(editing.body.trim(), people).body }).eq("id", editing.id);
     if (error) return Alert.alert("Couldn't save", taskError(error.message));
     setEditing(null);
   };
@@ -378,7 +370,7 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
       {!readOnly && (
       <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
         <Avatar p={me} size={30} />
-        <TextInput style={[field, { flex: 1 }]} multiline placeholder="Add a comment" value={body} onChangeText={setBody} />
+        <MentionInput placeholder="Add a comment" value={body} onChange={setBody} people={people} />
         <Text style={{ color: C.blue, fontWeight: "700", padding: 8 }} onPress={post}>
           Post
         </Text>
@@ -398,7 +390,7 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
             </Text>
             {editing?.id === c.id ? (
               <>
-                <TextInput style={field} multiline value={editing.body} onChangeText={(b) => setEditing({ id: c.id, body: b })} />
+                <MentionInput value={editing.body} onChange={(b) => setEditing({ id: c.id, body: b })} people={people} />
                 <View style={{ flexDirection: "row", gap: 16 }}>
                   <TapText style={{ color: C.blue, fontWeight: "600" }} onPress={saveEdit}>
                     Save
@@ -409,12 +401,12 @@ function Comments({ taskId, comments, canModerate, readOnly }: { taskId: string;
                 </View>
               </>
             ) : (
-              <Text>{c.body}</Text>
+              <CommentText body={c.body} />
             )}
             {editing?.id !== c.id && !readOnly && (c.user_id === me.id || canModerate) && (
               <View style={{ flexDirection: "row", gap: 16 }}>
                 {c.user_id === me.id && (
-                  <TapText style={{ color: C.muted, fontSize: 12 }} onPress={() => setEditing({ id: c.id, body: c.body })}>
+                  <TapText style={{ color: C.muted, fontSize: 12 }} onPress={() => setEditing({ id: c.id, body: nameMentions(c.body, people) })}>
                     Edit
                   </TapText>
                 )}
