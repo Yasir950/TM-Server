@@ -306,6 +306,8 @@ export type Project = {
   archived: boolean;
   // When the project should be finished; past it with open tasks, Reports calls it delayed
   target_date: string | null;
+  // Board column backgrounds (COLUMN_COLORS in lib/tasks.ts); a column not in it has the default
+  column_colors: Partial<Record<TaskStatus, string>>;
   next_number: number;
   created_at: string;
   project_members: ProjectMember[];

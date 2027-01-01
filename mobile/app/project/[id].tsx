@@ -4,7 +4,7 @@ import { Text, TextInput } from "@/components/Text";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { supabase, type Task, type TaskStatus, type TaskType } from "@/lib/supabase";
 import { useChat } from "@/lib/store";
-import { STATUSES, TYPES, canManage, useLiveTasks } from "@/lib/tasks";
+import { STATUSES, TYPES, canManage, columnTint, useLiveTasks } from "@/lib/tasks";
 import { taskError } from "@/lib/format";
 import TaskRow from "@/components/TaskRow";
 import { Avatar, Empty, Segmented, useColors, useField } from "@/components/ui";
@@ -90,7 +90,8 @@ export default function ProjectBoard() {
       <FlatList
         data={column}
         keyExtractor={(t) => t.id}
-        contentContainerStyle={{ padding: 12, paddingTop: 0, gap: 8 }}
+        style={{ backgroundColor: columnTint(project.column_colors?.[status]) }}
+        contentContainerStyle={{ padding: 12, paddingTop: project.column_colors?.[status] ? 12 : 0, gap: 8 }}
         ListEmptyComponent={tasks ? <Empty icon="layers" text={canAdd ? "Nothing here. Tap + to add a task." : project.archived ? "This archived project has no tasks here." : "Nothing here."} /> : undefined}
         renderItem={({ item }) => <TaskRow task={item} project={project} onStatus={project.archived ? undefined : (s) => update(item.id, { status: s, position: Date.now() / 1000 })} />}
       />

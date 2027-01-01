@@ -38,6 +38,7 @@ Workchime stores everything in one Supabase Postgres database. The schema is bui
 | [20261231150000_task_fields_files](../supabase/migrations/20261231150000_task_fields_files.sql) | Custom fields, attachments and covers on tasks |
 | [20261231160000_task_file_limit](../supabase/migrations/20261231160000_task_file_limit.sql) | Files on tasks can be up to 1 MB |
 | [20270101000000_task_comment_mentions](../supabase/migrations/20270101000000_task_comment_mentions.sql) | Mentions in task comments |
+| [20270101010000_board_column_colors](../supabase/migrations/20270101010000_board_column_colors.sql) | Board column colors |
 
 ## Tables by domain
 
