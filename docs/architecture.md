@@ -411,7 +411,7 @@ delivers Web Push to home-screen apps.
 `updateViaCache: "none"`) once notification permission is granted, subscribes with `NEXT_PUBLIC_VAPID_PUBLIC_KEY`
 (re-subscribing if the key changed), and saves the subscription with RPC `save_push_subscription`. It does nothing in
 the desktop app (`window.workchime` present) or without a VAPID key. `signOut()` deletes the subscription
-(`delete_push_subscription`) before signing out.
+(`delete_push_subscription`) before signing out. It signs out this device only (`scope: "local"`).
 
 The service worker:
 

@@ -60,14 +60,14 @@ export async function enablePush() {
   } catch {}
 }
 
-// Stops pushes for this user on this browser, then signs out
+// Stops pushes for this user on this browser, then signs out here only: other devices stay signed in
 export async function signOut() {
   try {
     const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription();
     if (sub) await supabase.rpc("delete_push_subscription", { p_endpoint: sub.endpoint });
   } catch {}
   forgetWorkspaceChoice();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
 }
 
 // Brings the app forward from a notification click, including out of the desktop tray

@@ -123,7 +123,7 @@ On `notificationclick`, the service worker focuses an existing app window and po
 
 - `setNotificationHandler` shows banners and list entries while the app is open, but without sound or badge.
 - `enablePush()` does nothing in Expo Go, on web or in a simulator (`supportsNativePush`, `Device.isDevice`). On Android it creates the channels `messages` (HIGH) and `calls` (MAX). It requests permission, gets an Expo push token for the EAS project id and calls `save_device_token(token, platform, device)`. `device` is a per-installation UUID kept in AsyncStorage under `tm:device`. On iOS it also registers a PushKit VoIP token through `setVoipTokenHandler` ([callkit.ts](../mobile/lib/callkit.ts)) as `platform = 'ios_voip'`.
-- `signOut()` deletes both tokens (`delete_device_token`) before signing out.
+- `signOut()` deletes both tokens (`delete_device_token`) before signing out. It signs out this device only.
 - `routeFor(url)` maps push links to screens: `?task=` goes to `/task/<id>`, `?ring=` to `/call/<channel>`, `?t=` to `/t/<thread>?c=`, `?m=` to `/c/<channel>?m=`, and `?c=` to `/c/<channel>`.
 - `PushSignals` in [mobile/app/_layout.tsx](../mobile/app/_layout.tsx) handles a tapped notification. A `call` push opens the ring screen while it is still live and the conversation after that. Any other push goes through `routeFor`.
 - The app icon badge is set by `Notifications.setBadgeCountAsync()` in [mobile/lib/store.tsx](../mobile/lib/store.tsx). It counts unread DMs plus channel mentions plus thread mentions, excluding muted conversations.

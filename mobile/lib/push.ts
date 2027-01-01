@@ -52,14 +52,14 @@ export async function enablePush() {
   askFullScreenCallsOnce();
 }
 
-// Stops pushes to this device for this user, then signs out
+// Stops pushes to this device for this user, then signs out here only: other devices stay signed in
 export async function signOut() {
   for (const t of [token, voip]) if (t) await supabase.rpc("delete_device_token", { p_token: t }).then(() => {}, () => {});
   token = null;
   voip = null;
   resetSaved();
   await forgetWorkspaceChoice();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
 }
 
 // Push links look like /?c=<channel>&m=<message>[&t=<thread>]; returns the screen to open
