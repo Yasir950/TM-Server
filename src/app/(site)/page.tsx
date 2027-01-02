@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { APP_NAME, APP_STORE_URL, PLAY_STORE_URL } from "@/lib/brand";
+import { APP_NAME, PLAY_STORE_URL } from "@/lib/brand";
 import { ForwardArrow, Icon, type IconName } from "@/components/icons";
 import { AppWindow, ProjectWindow, CallMockup, SummaryMockup, TrackerMockup, WorkflowMockup, Devices } from "@/components/site/Mockups";
 import Reviews from "@/components/site/Reviews";
@@ -229,7 +229,7 @@ export default function Home() {
             <h2 className="mt-3 text-3xl font-bold tracking-tight sm:text-5xl">At your desk, in the browser, on your phone</h2>
             <p className="mt-5 text-lg leading-8 text-zinc-600">
               Use {APP_NAME} in any modern browser, install the desktop app for Windows or macOS, or
-              {PLAY_STORE_URL || APP_STORE_URL ? " get the app for iPhone and Android" : " add it to your phone's home screen, with native apps for iPhone and Android on the way"}.
+              {PLAY_STORE_URL ? " get the app for iPhone and Android" : " get the iPhone app, with the Android app on the way"}.
               Sign in once with an emailed code, and notifications and calls follow you, even when the app is closed.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">

@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { APP_NAME, APP_STORE_URL, DESKTOP_MAC_URL, DESKTOP_WIN_URL, PLAY_STORE_URL } from "@/lib/brand";
+import { APP_NAME, DESKTOP_MAC_URL, DESKTOP_WIN_URL } from "@/lib/brand";
 import { Icon } from "@/components/icons";
 import { SIGN_IN, btnPrimary, btnOutline, Eyebrow, Mark, Check, CtaBand, StoreBadges } from "@/components/site/Site";
 
 export const metadata: Metadata = {
   title: "Download",
-  description: `Get ${APP_NAME} for Windows and macOS, use it in your browser, or add it to your phone's home screen.`,
+  description: `Get ${APP_NAME} for Windows, macOS and iPhone, use it in your browser, or add it to your phone's home screen.`,
 };
 
 function WindowsLogo() {
@@ -93,7 +93,7 @@ export default function Download() {
             <div className="mt-5 flex flex-wrap gap-3">
               <StoreBadges />
             </div>
-            <p className="mt-6 text-sm font-semibold text-zinc-900">{PLAY_STORE_URL && APP_STORE_URL ? "Or add it to your home screen" : "Until then, add it to your home screen"}</p>
+            <p className="mt-6 text-sm font-semibold text-zinc-900">Or add it to your home screen</p>
             <ol className="mt-4 space-y-4 text-zinc-600">
               {[
                 `Open ${APP_NAME} in Safari (iPhone) or Chrome (Android) and sign in.`,

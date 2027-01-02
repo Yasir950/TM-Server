@@ -68,7 +68,7 @@ npm start              # expo start; also android / ios / typecheck
 | `METERED_TURN_DOMAIN`, `METERED_TURN_API_KEY` | Optional | turn | Alternative TURN provider |
 | `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, `NEXT_PUBLIC_TURN_CREDENTIAL` | Optional | [Huddle.tsx](../src/components/chat/Huddle.tsx) | Self-hosted TURN, baked into the bundle at build time |
 | `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Optional | [brand.ts](../src/lib/brand.ts) | Installer links; default to `public/download/` |
-| `NEXT_PUBLIC_PLAY_STORE_URL`, `NEXT_PUBLIC_APP_STORE_URL` | Optional | brand.ts | Store badges; "Coming soon" until set |
+| `NEXT_PUBLIC_PLAY_STORE_URL`, `NEXT_PUBLIC_APP_STORE_URL` | Optional | brand.ts | Store badges. App Store defaults to the live listing; Google Play shows "Coming soon" until set |
 
 ### Desktop
 

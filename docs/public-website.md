@@ -93,7 +93,7 @@ curl -X POST https://workchime.app/api/contact -H 'Content-Type: application/jso
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Reading and writing reviews and contact requests |
 | `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_APP_URL` | Site/app origins (links, redirects) |
 | `NEXT_PUBLIC_DESKTOP_WIN_URL`, `NEXT_PUBLIC_DESKTOP_MAC_URL` | Installer links (default: `Workchime-Setup.exe` and `Workchime.dmg` on the GitHub `desktop-latest` release) |
-| `NEXT_PUBLIC_PLAY_STORE_URL`, `NEXT_PUBLIC_APP_STORE_URL` | Store badges; empty shows "Coming soon" |
+| `NEXT_PUBLIC_PLAY_STORE_URL`, `NEXT_PUBLIC_APP_STORE_URL` | Store badges. App Store defaults to the live listing; Google Play shows "Coming soon" until set |
 | `RESEND_API_KEY`, `CONTACT_EMAIL` | Notification emails ([Email](email.md)) |
 
 ## Code map

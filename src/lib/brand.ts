@@ -10,12 +10,11 @@ export const DESKTOP_RELEASE = "https://github.com/Yasir950/TM-Server/releases/d
 export const DESKTOP_WIN_URL = process.env.NEXT_PUBLIC_DESKTOP_WIN_URL?.trim() || `${DESKTOP_RELEASE}/Workchime-Setup.exe`;
 export const DESKTOP_MAC_URL = process.env.NEXT_PUBLIC_DESKTOP_MAC_URL?.trim() || `${DESKTOP_RELEASE}/Workchime.dmg`;
 
-// Mobile app store listings (mobile/, bundle id app.workchime.mobile). Leave unset until the app is live in that
-// store: the download page then shows the badge as "Coming soon" instead of linking to a listing that doesn't exist.
+// Mobile app store listings (mobile/, bundle id app.workchime.mobile). The App Store one is live. Leave
+// Google Play unset until it is too: its badge then says "Coming soon" instead of linking to a listing that doesn't exist.
 // Google Play: https://play.google.com/store/apps/details?id=app.workchime.mobile
-// App Store: https://apps.apple.com/app/id<numeric App Store id from App Store Connect>
 export const PLAY_STORE_URL = process.env.NEXT_PUBLIC_PLAY_STORE_URL || "";
-export const APP_STORE_URL = process.env.NEXT_PUBLIC_APP_STORE_URL || "";
+export const APP_STORE_URL = process.env.NEXT_PUBLIC_APP_STORE_URL?.trim() || "https://apps.apple.com/us/app/workchime/id6852318000";
 
 // Pro support on WhatsApp: +1 (315) 277-3691. The mobile app has its own copy (mobile/app/support.tsx).
 export const SUPPORT_WHATSAPP_URL = "https://wa.me/13152773691";
