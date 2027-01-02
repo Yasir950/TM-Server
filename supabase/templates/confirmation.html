@@ -9,44 +9,53 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <title>[Workchime] Sign-up verification code</title>
+    <style>@media (max-width:520px){h1{font-size:24px!important}.wc-pad{padding-left:20px!important;padding-right:20px!important}.wc-logo{width:150px!important}.wc-icon{display:none!important}}</style>
   </head>
-  <body style="margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#14283d;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#ffffff;">
+  <body style="margin:0;padding:0;background:#f2f6ff;font-family:Arial,Helvetica,sans-serif;color:#17223d;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f2f6ff;">
       <tr>
-        <td align="center" style="padding:32px 16px;">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:640px;">
+        <td align="center" style="padding:24px 12px;">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px;background:#ffffff;border-top:5px solid #0755f4;border-radius:14px;">
             <tr>
-              <td align="center" style="padding:0 0 16px;">
-                <a href="https://www.workchime.app" style="text-decoration:none;">
-                  <img src="https://www.workchime.app/asset/icon-192.png" width="48" height="48" alt="Workchime" style="display:block;width:48px;height:48px;border:0;">
-                </a>
+              <td class="wc-pad" style="padding:25px 34px;border-bottom:1px solid #e0e6ed;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td align="left">
+                      <a href="https://www.workchime.app" style="text-decoration:none;">
+                        <img class="wc-logo" src="https://www.workchime.app/logo.png" width="262" alt="Workchime" style="display:block;width:262px;height:auto;border:0;">
+                      </a>
+                    </td>
+                    <td align="right" style="padding-left:16px;color:#52617a;font-size:13px;letter-spacing:1.1px;line-height:1.5;text-transform:uppercase;">Verify email</td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>
-              <td align="center" style="padding:0 0 24px;">
-                <h1 style="margin:0;color:#14283d;font-size:26px;font-weight:400;line-height:1.35;word-break:break-word;">Please confirm your email, <strong style="font-weight:600;">{{ .Email }}</strong></h1>
+              <td class="wc-pad" style="padding:34px;">
+                <h1 style="margin:0 0 29px;color:#17223d;font-size:30px;line-height:1.16;letter-spacing:-0.8px;word-break:break-word;">Please confirm your email, <strong style="font-weight:700;">{{ .Email }}</strong></h1>
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid #dce4ed;border-radius:12px;">
+                  <tr>
+                    <td class="wc-icon" width="68" style="padding:22px 0 22px 22px;vertical-align:top;">
+                      <img src="https://www.workchime.app/email/verify.png" width="68" height="68" alt="" style="display:block;width:68px;height:68px;border:0;">
+                    </td>
+                    <td style="padding:22px 22px 22px 20px;color:#59677e;font-size:17px;line-height:1.55;">
+                      <p style="margin:0 0 16px;">Here is your Workchime sign-up verification code:</p>
+                      <!-- Mail apps run no scripts, so an email can't copy anything itself (no copy button is possible). Tapping the code
+                           selects all of it (user-select: all), Gmail adds its own "Copy code" button to code emails (helped by a
+                           subject with "code" in it), and iPhone/Mac offer the code "From Mail" on the sign-in field -->
+                      <p style="margin:0 0 16px;text-align:center;color:#17223d;font-family:Consolas,Menlo,'Courier New',monospace;font-size:30px;line-height:1.4;letter-spacing:5px;"><span style="-webkit-user-select:all;user-select:all;cursor:pointer;">{{ .Token }}</span></p>
+                      <p style="margin:0 0 16px;">This code is valid for <strong>10 minutes</strong> and can only be used once.</p>
+                      <p style="margin:0 0 16px;"><strong>Please don’t share this code with anyone.</strong> We’ll never ask for it by phone, chat or email.</p>
+                      <p style="margin:0;">Thanks,<br>The Workchime Team</p>
+                    </td>
+                  </tr>
+                </table>
               </td>
             </tr>
             <tr>
-              <td style="padding:24px;background:#ffffff;border:1px solid #d8e0e8;border-radius:6px;font-size:16px;line-height:1.5;">
-                <p style="margin:0 0 16px;">Here is your Workchime sign-up verification code:</p>
-                <!-- Mail apps run no scripts, so an email can't copy anything itself (no copy button is possible). Tapping the code
-                     selects all of it (user-select: all), Gmail adds its own "Copy code" button to code emails (helped by a
-                     subject with "code" in it), and iPhone/Mac offer the code "From Mail" on the sign-in field -->
-                <p style="margin:0 0 16px;text-align:center;color:#14283d;font-family:Consolas,Menlo,'Courier New',monospace;font-size:30px;line-height:1.4;letter-spacing:5px;"><span style="-webkit-user-select:all;user-select:all;cursor:pointer;">{{ .Token }}</span></p>
-                <p style="margin:0 0 16px;">This code is valid for <strong>10 minutes</strong> and can only be used once.</p>
-                <p style="margin:0 0 16px;"><strong>Please don’t share this code with anyone.</strong> We’ll never ask for it by phone, chat or email.</p>
-                <p style="margin:0;">Thanks,<br>The Workchime Team</p>
-              </td>
-            </tr>
-            <tr>
-              <td align="center" style="padding:24px 12px 0;color:#64778a;font-size:12px;line-height:1.5;">
-                You’re receiving this email because someone started creating a Workchime account with this address. If this wasn’t you, you can safely ignore it. No account is made without the code.
-              </td>
-            </tr>
-            <tr>
-              <td align="center" style="padding:16px 12px 0;color:#64778a;font-size:12px;line-height:1.5;">
-                Workchime · Where your team talks, meets and gets work done
+              <td align="center" style="padding:15px 24px 24px;color:#66758b;font-size:12px;line-height:1.8;">
+                You’re receiving this email because someone started creating a Workchime account with this address. If this wasn’t you, you can safely ignore it. No account is made without the code.<br>
+                &copy; 2027 Workchime, LLC. A Robb Consulting Group Co. All rights reserved.
               </td>
             </tr>
           </table>

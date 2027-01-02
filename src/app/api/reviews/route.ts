@@ -58,9 +58,10 @@ export async function POST(req: NextRequest) {
 
   const stars = `${"★".repeat(rating)}${"☆".repeat(5 - rating)}`;
   const content: EmailContent = {
+    icon: "message",
     eyebrow: "New review",
     title: `${row.name} left a ${rating}-star review`,
-    extraHtml: `<p style="margin:0 0 18px;color:#f5a524;font-size:24px;letter-spacing:2px;">${stars}</p>`,
+    extraHtml: `<p style="margin:0;color:#f5a524;font-size:24px;letter-spacing:2px;">${stars}</p>`,
     rows: [
       ["Name", row.name],
       ["Company", row.company],

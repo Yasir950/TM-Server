@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { APP_NAME } from "@/lib/brand";
 import { PRO_PRICE, PRO_PRICE_YEARLY } from "@/lib/plans";
 import { mailConfigured, sendMail } from "@/lib/mailer";
-import { renderEmail } from "@/lib/email-layout";
+import { renderEmail, type EmailIcon } from "@/lib/email-layout";
 
 // Called by email_to() in the database over pg_net, never by browsers:
 // POST {"to": "...", "template": "task_assigned", "data": {...}} with X-Push-Secret matching PUSH_SECRET.
@@ -51,6 +51,7 @@ function taskAssigned(d: TaskAssigned) {
     `Open the task: ${url}`,
   ].join("\n");
   const html = renderEmail({
+    icon: "task",
     eyebrow: d.key,
     title: d.title,
     intro: `${d.actor} assigned you a task.`,
@@ -75,7 +76,7 @@ function taskNotice(d: TaskNotice) {
   ];
   const footer = `You're getting this because of a task automation rule in ${APP_NAME}. Your workspace or project admin can change it.`;
   const text = [`Hi ${d.name || "there"},`, "", d.heading, d.title, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open the task: ${url}`, "", footer].join("\n");
-  return { subject: `${d.heading}: ${d.title}`, text, html: renderEmail({ eyebrow: d.key, title: d.title, intro: `${d.heading}.`, rows, button: { label: "Open task", url }, footer }) };
+  return { subject: `${d.heading}: ${d.title}`, text, html: renderEmail({ icon: "task", eyebrow: d.key, title: d.title, intro: `${d.heading}.`, rows, button: { label: "Open task", url }, footer }) };
 }
 
 // Weekly and monthly project reports (send_project_reports())
@@ -96,7 +97,7 @@ function projectReport(d: ProjectReport) {
   ]);
   const footer = `You're getting this because you manage projects in ${d.company}. Admins can turn reports off in Admin > Automation.`;
   const text = [d.heading, d.company, "", `${d.summary}.`, "", ...rows.map(([k, v]) => `${k}: ${v}`), "", `Open the report: ${url}`, "", footer].join("\n");
-  return { subject: `${d.heading} (${d.company})`, text, html: renderEmail({ eyebrow: d.company, title: d.heading, intro: `${d.summary}.`, rows, button: { label: "Open report", url }, footer }) };
+  return { subject: `${d.heading} (${d.company})`, text, html: renderEmail({ icon: "chart", eyebrow: d.company, title: d.heading, intro: `${d.summary}.`, rows, button: { label: "Open report", url }, footer }) };
 }
 
 // Activity tracker daily summary (tracking_daily() in the database): hours only, never screenshots
@@ -122,6 +123,7 @@ function trackingDigest(d: TrackingDigest) {
     `Screenshots are in the app, under Activity tracker: ${url}`,
   ].join("\n");
   const html = renderEmail({
+    icon: "chart",
     eyebrow: "Activity tracker",
     title: `${d.company}: last 24 hours`,
     intro: "Active time recorded by the desktop app for the members you track. Screenshots are only viewable in the app.",
@@ -137,8 +139,9 @@ type Billing = { company: string; path: string; app_url: string; grace_ends_at?:
 const longDay = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "");
 const KEPT = "Nothing was deleted. Messages older than 90 days are hidden, files are read-only above 5 GB, and members beyond the first 10 can read but not post. You can still export your data.";
 
-const BILLING: Record<string, (d: Billing) => { subject: string; eyebrow: string; title: string; intro: string; label: string }> = {
+const BILLING: Record<string, (d: Billing) => { icon: EmailIcon; subject: string; eyebrow: string; title: string; intro: string; label: string }> = {
   payment_failed: (d) => ({
+    icon: "alert",
     subject: `Payment failed for ${d.company}`,
     eyebrow: "Billing",
     title: "Your payment didn't go through",
@@ -146,6 +149,7 @@ const BILLING: Record<string, (d: Billing) => { subject: string; eyebrow: string
     label: "Update card",
   }),
   payment_recovered: (d) => ({
+    icon: "receipt",
     subject: `${d.company} is back on Pro`,
     eyebrow: "Billing",
     title: "Payment received, thank you",
@@ -153,6 +157,7 @@ const BILLING: Record<string, (d: Billing) => { subject: string; eyebrow: string
     label: "View billing",
   }),
   downgraded: (d) => ({
+    icon: "alert",
     subject: `${d.company} now has the Free limits`,
     eyebrow: "Billing",
     title: `${d.company} moved off Pro`,
@@ -160,6 +165,7 @@ const BILLING: Record<string, (d: Billing) => { subject: string; eyebrow: string
     label: "Return to Pro",
   }),
   trial_ending: (d) => ({
+    icon: "clock",
     subject: `Your Pro trial for ${d.company} ends ${longDay(d.trial_ends_at)}`,
     eyebrow: "Pro trial",
     title: "Your trial is about to end",
@@ -167,6 +173,7 @@ const BILLING: Record<string, (d: Billing) => { subject: string; eyebrow: string
     label: "See plans",
   }),
   trial_ended: (d) => ({
+    icon: "clock",
     subject: `The Pro trial for ${d.company} has ended`,
     eyebrow: "Pro trial",
     title: "Your trial has ended",
@@ -179,7 +186,7 @@ function billing(template: string, d: Billing) {
   const c = BILLING[template](d);
   const url = `${d.app_url}${d.path}`;
   const footer = `You're getting this because you own ${d.company} in ${APP_NAME}.`;
-  return { subject: c.subject, text: [c.title, "", c.intro, "", `${c.label}: ${url}`, "", footer].join("\n"), html: renderEmail({ eyebrow: c.eyebrow, title: c.title, intro: c.intro, button: { label: c.label, url }, footer }) };
+  return { subject: c.subject, text: [c.title, "", c.intro, "", `${c.label}: ${url}`, "", footer].join("\n"), html: renderEmail({ icon: c.icon, eyebrow: c.eyebrow, title: c.title, intro: c.intro, button: { label: c.label, url }, footer }) };
 }
 
 const TEMPLATES: Record<string, (d: unknown) => { subject: string; text: string; html: string }> = {

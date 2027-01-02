@@ -38,13 +38,14 @@ Server-only module. Every app email goes through it.
 
 ### Layout ([email-layout.ts](../src/lib/email-layout.ts))
 
-`renderEmail(content)` produces a table-based, inline-styled HTML email (logo from `${SITE_ORIGIN}/logo.png`, white card on `#f3f6fa`) styled to match the Supabase auth templates. `renderText(content)` produces the plain-text alternative. `EmailContent` fields:
+`renderEmail(content)` produces a table-based, inline-styled HTML email in the design of the mockups in [docs/html](html/): logo and eyebrow in the header, then the title, a details box with an icon, and the button, on a white card with a blue top edge. The logo loads from `${SITE_ORIGIN}/logo.png` and the icons from `${SITE_ORIGIN}/email/<icon>.png` ([public/email](../public/email/)), since Gmail drops inline SVG. The Supabase auth templates use the same design. `renderText(content)` produces the plain-text alternative. `EmailContent` fields:
 
 | Field | Purpose |
 | --- | --- |
-| `eyebrow` | Small line above the title |
+| `icon` | Icon beside the details; a bell when not set |
+| `eyebrow` | Short label opposite the logo |
 | `title` | Heading (also the HTML `<title>`) |
-| `intro` | Paragraph under the title |
+| `intro` | Paragraph that opens the details box under the title |
 | `rows` | Label/value table; empty values are dropped |
 | `quote` | Quoted user text (message, review, task description) |
 | `extraHtml` | Caller-escaped HTML placed above the rows |

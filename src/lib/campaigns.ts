@@ -26,8 +26,8 @@ export const CAMPAIGNS: Campaign[] = [
       eyebrow: "Merry Christmas 🎄",
       title: "Your gift: 3 months of Pro, free",
       intro: `Hi ${firstName || "there"}, thank you for working with us this year. To celebrate, your company gets ${APP_NAME} Pro free for the next 3 months. There's nothing to set up and no card needed: it's already switched on.`,
-      extraHtml: `<p style="margin:0 0 10px;color:#102f4f;font-size:15px;font-weight:700;">What's included with Pro</p>
-<ul style="margin:0 0 24px;padding:0 0 0 20px;color:#425466;font-size:15px;line-height:1.8;">${perks.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`,
+      extraHtml: `<p style="margin:0 0 10px;color:#17223d;font-size:15px;font-weight:700;">What's included with Pro</p>
+<ul style="margin:0;padding:0 0 0 20px;color:#59677e;font-size:15px;line-height:1.8;">${perks.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>`,
       button: { label: `Open ${APP_NAME}`, url: APP_ORIGIN },
       secondary: {
         text: `Enjoying ${APP_NAME}? Don't forget to share your review. It takes a minute and helps other teams find us.`,

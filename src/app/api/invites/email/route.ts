@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
   for (const i of (data ?? []) as Claimed[]) {
     const url = joinUrl(req, i.token);
     const content: EmailContent = {
+      icon: "invite",
       eyebrow: "Invitation",
       title: `Join ${i.company_name} on ${APP_NAME}`,
       intro: `${i.inviter || "A teammate"} invited you to join ${i.company_name} on ${APP_NAME} as ${roleLabel[i.role] ?? "a member"}. Create a free account or sign in with this email address (${i.email}), and you'll be added to the company.`,

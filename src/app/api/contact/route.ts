@@ -68,6 +68,7 @@ export async function POST(req: NextRequest) {
     const emailed = await sendEmail(
       `[${APP_NAME}] ${info.priority ? "[Priority] " : ""}Support: ${info.company}`,
       {
+        icon: "support",
         eyebrow: info.priority ? "Priority support" : "Support",
         title: `${info.name} needs help`,
         intro: `Reply to this email to answer. Target: ${info.priority ? "4 business hours" : "2 business days"}.`,
@@ -104,6 +105,7 @@ export async function POST(req: NextRequest) {
   const emailed = await sendEmail(
     `[${APP_NAME}] ${LABEL[kind]} from ${row.name}${row.company ? `, ${row.company}` : ""}`,
     {
+      icon: "message",
       eyebrow: LABEL[kind],
       title: `New message from ${row.name}`,
       intro: "Reply to this email to answer them directly.",
